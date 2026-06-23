@@ -1,0 +1,9 @@
+[package]
+name = "tavern-account"
+description = "Account management: SRP login, registration, and server-rendered UI."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+license.workspace = true
+repository.workspace = true

@@ -1,0 +1,9 @@
+[package]
+name = "tavern-core"
+description = "Core domain types, errors, configuration, and crypto helpers."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+license.workspace = true
+repository.workspace = true

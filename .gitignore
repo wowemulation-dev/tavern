@@ -7,3 +7,6 @@
 
 # Added by cargo
 /target
+
+# Agent instructions — deliberately local until finalized.
+/AGENTS.md

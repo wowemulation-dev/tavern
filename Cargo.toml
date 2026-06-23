@@ -1,0 +1,61 @@
+[workspace]
+members = ["crates/*", "bin/*"]
+resolver = "2"
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.85"
+authors = ["Daniel S. Reichenbach <danielsreichenbach@tuta.com>"]
+license = "AGPL-3.0-only"
+repository = "https://github.com/wowemulation-dev/tavern"
+
+[workspace.dependencies]
+# Internal crates
+tavern-core = { path = "crates/tavern-core" }
+tavern-db = { path = "crates/tavern-db" }
+tavern-oauth = { path = "crates/tavern-oauth" }
+tavern-account = { path = "crates/tavern-account" }
+
+# Async runtime
+tokio = { version = "1", features = ["full"] }
+
+# Web framework
+axum = "0.8"
+
+# Database
+sqlx = { version = "0.8", default-features = false, features = [
+    "runtime-tokio-rustls",
+    "postgres",
+    "chrono",
+    "uuid",
+    "migrate",
+    "macros",
+] }
+
+# Serialization
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+
+# Error handling
+thiserror = "2"
+anyhow = "1"
+
+# Templating
+askama = "0.12"
+
+# Crypto and randomness
+jsonwebtoken = "9"
+rand = "0.8"
+
+# Observability
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+
+# Common utilities
+chrono = { version = "0.4", default-features = false, features = ["serde", "clock"] }
+uuid = { version = "1", features = ["v4", "serde"] }
+
+[profile.dev]
+# Faster incremental dev builds; backtraces still resolve to line numbers.
+debug = "line-tables-only"

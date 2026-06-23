@@ -1,0 +1,9 @@
+[package]
+name = "oauth-server"
+description = "OAuth 2.0 / OpenID Connect provider binary (replaces oauth.battle.net)."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+license.workspace = true
+repository.workspace = true

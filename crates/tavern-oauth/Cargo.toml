@@ -1,0 +1,9 @@
+[package]
+name = "tavern-oauth"
+description = "OAuth 2.0 / OpenID Connect provider router."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+license.workspace = true
+repository.workspace = true
