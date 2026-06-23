@@ -59,6 +59,27 @@ Server-negotiated, returned by `POST /login/srp`:
 
 The v1 prime differs (`BnetSRP6v1Base::N`, also 1024-bit). Tavern targets v2.
 
+## Byte-order conventions (three distinct ones)
+
+TrinityCore's `BigNumber`/SRP6 mixes byte orders; replicating them exactly is
+what makes verifiers interoperate. Validated against both the C++ `srp_reference`
+tool and the pure-Python `contrib/srp_reference/srp_reference.py`.
+
+1. **Verifier / credential output is little-endian**, exact significant byte
+   length, no padding to N's size. This is `ToByteVector` + `ByteArrayToHexStr`.
+   The stored `verifier` and the hex served in challenges use this encoding.
+   Internally Tavern holds the verifier as a big-endian `BigInt` (the natural
+   math representation); it must reverse to little-endian when serializing to
+   the wire or the `credentials` table to match clients and TrinityCore.
+2. **v2 private exponent `x` is big-endian, signed** (the `0x80` sign hack is
+   `int.from_bytes(..., signed=True)`); **v1 `x` is little-endian**. Same
+   function name, opposite conventions. Tavern implements v2.
+3. **All internal SRP math** (k, u, M1/M2 evidence) is **big-endian**, padded
+   to the 256-byte field width (`BN_bn2binpad`, `littleEndian=false`).
+
+The `%(N-1)` reduction is `BN_nnmod` — always non-negative — matching Python's
+floored `%` and Tavern's normalize-after-mod.
+
 ## Algorithm (exact, from TrinityCore `BnetSRP6v2`)
 
 ### Verifier (registration)
@@ -113,13 +134,14 @@ and accepts only if they are equal. It rejects `A mod N == 0` and `u mod N == 0`
 
 Pure, no I/O, unit-tested. New modules under `tavern-core/src/`:
 
-- `srp/mod.rs` — public API: `Verifier`, `ServerSession`, `SrpError`.
+- `srp/mod.rs` — public API: `compute_verifier`, `ServerSession`.
 - `srp/groups.rs` — the 2048-bit prime `AC6BDB41...73` (TrinityCore `N`) and
   `g = 2`.
-- `srp/kdf.rs` — `compute_x(password, salt, username, iterations)` via
-  PBKDF2-HMAC-SHA-512, with the little-endian + 0x80 sign fix + `mod (N-1)`.
-- `srp/math.rs` — big-integer modPow, the 256-byte little-endian padded-pair
-  hashing, and the evidence-vector encoding.
+- `srp/kdf.rs` — `compute_x(srp_username, password, salt, iterations)` via
+  PBKDF2-HMAC-SHA-512, big-endian signed interpretation + `mod (N-1)`.
+- `srp/encoding.rs` — big-endian encodings: fixed 256-byte padding for k/u,
+  the two's-complement evidence vector for M1/M2, and the SRP username
+  identity.
 
 ### Dependencies
 
@@ -131,13 +153,18 @@ Pure, no I/O, unit-tested. New modules under `tavern-core/src/`:
 
 ### Verification
 
-- A **golden vector**: implement the same algorithm and confirm verifier/M1
-  match TrinityCore for a fixed `(username, password, salt, b)` tuple. This is
-  the strongest test — cross-implementation byte equality.
-- Property test: `register(password)` then `login(password)` succeeds;
-  `login(wrong_password)` fails; `A mod N == 0` is rejected.
-- Confirm the padded-pair hashing and little-endian evidence encoding against
-  `ToByteArray<256>(false)`.
+- **Authoritative cross-check**: `tavern-core` computes the v2 verifier for
+  all 10 TrinityCore reference combos (fixed zero salt) and asserts byte
+  equality with both `build/.../srp_reference` (C++) and
+  `contrib/srp_reference/srp_reference.py` (pure stdlib). The reference value
+  is little-endian hex, so the test reverses to big-endian before comparing as
+  integers. This is the strongest available test — cross-implementation
+  equality against the byte-accurate source.
+- A self-consistent round-trip: an independent client code path and the server
+  agree on the shared secret; wrong passwords, degenerate `A`, and replayed
+  sessions are rejected.
+- The padded-pair hashing and evidence encoding are big-endian, matching
+  `ToByteArray<256>(false)` / `BN_bn2binpad`.
 
 ## Open question resolved
 
