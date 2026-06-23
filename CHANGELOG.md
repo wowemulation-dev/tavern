@@ -11,12 +11,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - OAuth / OIDC implementation documentation (`docs/oauth-oidc-implementation.md`)
 - Protocol overview document (`docs/protocol-overview.md`)
+- Architecture document (`docs/architecture.md`)
+- Implementation plan (`docs/plan.md`)
+- Cargo workspace skeleton: `tavern-core`, `tavern-db`, `tavern-oauth`, and
+  `tavern-account` library crates, plus `oauth-server` and `account-server`
+  binaries
 - Discord, license, and status badges in README
-- "How It Works", "How It Provides", and "For Developers" sections to README
+- "What It Provides", "How It Works", and "For Developers" sections to README
 
 ### Changed
 
 - Renamed `LICENSE` to `LICENSE.md`
-- Rewrote README: clarified preservation scope, restructured goals and tech stack sections, updated license description
+- Rewrote README: clarified preservation scope, restructured goals and tech
+  stack sections, updated license description
 
-### Changed
+### Removed
+
+### Fixed
+
+- README status badge image
+
+### Security
