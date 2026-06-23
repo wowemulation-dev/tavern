@@ -192,13 +192,17 @@ generation's transport delegates to.
 
 **Build:**
 
-- Registration: create the account, compute and store the BnetSRP6v2 verifier
-  (M4), create a game-account record.
+- Registration: create the account and a game-account record. Store
+  credentials in **both** schemes so any client line can log in: a BnetSRP6v2
+  verifier (M4) for the 2.5+/3.4/4.4 lines, and a `sha_pass_hash`
+  (`SHA256(hex(SHA256(name)) + ":" + UPPER(password))`) for the Vanilla
+  plaintext line.
 - The shared `mint_login_ticket(account_id)` module, returning an opaque ticket
   stored via the `service_tickets` repository (M6). All transports call this.
 - Browser web login as the first transport: `GET /login/{locale}/`,
   `POST /login/srp` (challenge), `POST /login/{locale}/password` (verify proof,
-  mint a ticket, start a session).
+  mint a ticket, start a session), `GET /login/ticket-login`. Routed by path
+  regardless of host prefix (single-host deployment at `account.wowemu.dev`).
 
 **Verify:**
 
@@ -258,6 +262,8 @@ covered by any library anyway.
   `urn:ietf:params:oauth:grant-type:token-exchange` grant exchanging a BGS JWT
   for a DPLT.
 - `GET /userinfo`, `POST /revoke`, `POST /v2/check_token`.
+- Issuer is `https://oauth.wowemu.dev` (the deployment host); the discovery
+  document and `iss` claim use it.
 
 **Verify:**
 
@@ -274,11 +280,22 @@ covered by any library anyway.
 
 **Build:**
 
-- `/api/*` endpoints: `user`, `details`, `security`, `privacy`, `overview`,
-  `games-and-subs`, `env`, `location/country-list`.
+- `/api/*` endpoints, the complete captured surface grouped by concern:
+  - Account: `user`, `details`, `details/address` (GET + PUT),
+    `details/battletag/rules`.
+  - Security and privacy: `security`, `privacy`, `privacy/profile`, `passkeys`,
+    `approvals`, `account-connections`.
+  - Games and entitlements: `overview`, `games-and-subs`, `classic-games`,
+    `game-account/creation/rules`, `time-gated-games`.
+  - Locale and region: `env`, `location/url`, `location/country-list`,
+    `location/country-address-metadata`.
+  - Communications: `communication-preferences`.
+  - Commerce (return empty/stubbed): `transactions`, `wallet`, `external-subs`,
+    `vc/lastUsed`, `vc/ecosystem`.
 - `askama` templates: login page, registration flow, dashboard, security
   (password change).
-- Password change: re-verify the old password, rewrite the SRP verifier.
+- Password change: re-verify the old password, rewrite both the SRP verifier
+  and the `sha_pass_hash`.
 
 **Verify:**
 
