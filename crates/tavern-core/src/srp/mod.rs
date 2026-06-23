@@ -272,8 +272,7 @@ mod tests {
         let v = compute_verifier(&group, LOGIN, PASSWORD, &salt, ITER);
 
         // Fixed private values for determinism in this test.
-        let mut session =
-            ServerSession::with_private_b(&group, &v, BigInt::from(123_456_789u32));
+        let mut session = ServerSession::with_private_b(&group, &v, BigInt::from(123_456_789u32));
         let public_b = session.public_b().clone();
 
         let client = Client::new(&group, BigInt::from(987_654_321u32));
@@ -337,7 +336,10 @@ mod tests {
         let client = Client::new(&group, client_a);
         let (big_a, m1, _s) = client.derive(PASSWORD, &salt, &public_b);
 
-        assert!(session.verify(&big_a, &m1).is_some(), "first verify succeeds");
+        assert!(
+            session.verify(&big_a, &m1).is_some(),
+            "first verify succeeds"
+        );
         // Replaying the same proof must fail: the session is consumed.
         assert!(
             session.verify(&big_a, &m1).is_none(),
@@ -356,7 +358,10 @@ mod tests {
         let mut session = ServerSession::new(&group, &v, &mut rng);
         let public_b = session.public_b().clone();
 
-        let client = Client::new(&group, gen_below(&mut rng, &(&group.n - BigInt::from(1u32))));
+        let client = Client::new(
+            &group,
+            gen_below(&mut rng, &(&group.n - BigInt::from(1u32))),
+        );
         let (big_a, m1, _s) = client.derive(PASSWORD, &salt, &public_b);
         assert!(session.verify(&big_a, &m1).is_some());
     }
@@ -392,7 +397,8 @@ mod tests {
         let expected_m1 = BigInt::parse_bytes(
             b"5d4dbc75be4c0d069e34d27e571d92e750bef524772838db5190161e31969ac2",
             16,
-        ).unwrap();
+        )
+        .unwrap();
 
         // Verifier.
         let v = compute_verifier(&group, LOGIN, PASSWORD, &salt, ITER);

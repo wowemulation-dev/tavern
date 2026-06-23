@@ -64,7 +64,10 @@ mod tests {
         let a = compute_x("ABCD", "pw", &salt, ITERATIONS, &n_minus_one);
         let b = compute_x("ABCD", "pw", &salt, ITERATIONS, &n_minus_one);
         assert_eq!(a, b, "compute_x must be deterministic");
-        assert!(!a.is_negative(), "x must be reduced to a non-negative value");
+        assert!(
+            !a.is_negative(),
+            "x must be reduced to a non-negative value"
+        );
         assert!(a < n_minus_one, "x must be < N-1");
     }
 
