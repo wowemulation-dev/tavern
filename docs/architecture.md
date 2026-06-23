@@ -253,6 +253,20 @@ setup:
 `docker` is API-compatible with `podman`; the project standardizes on `podman`
 for local development.
 
+### Query cache
+
+`tavern-db` uses `sqlx::query!` macros that are checked against the database at
+compile time. The checked metadata is cached in `.sqlx/` (committed) so the
+workspace builds without a database. After changing a query or the schema, with
+the dev database running, regenerate the cache:
+
+```bash
+DATABASE_URL=postgres://tavern:tavern@localhost:5432/tavern \
+  cargo sqlx prepare --workspace
+```
+
+Commit the regenerated `.sqlx/` files. CI builds with `SQLX_OFFLINE=true`.
+
 ## Decisions
 
 - **Frontend rendering:** server-rendered `askama` templates. Mirrors the

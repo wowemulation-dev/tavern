@@ -22,6 +22,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `tavern-db` Postgres pool (`connect`) and embedded migration runner
   (`run_migrations`), with the `0001_init` migration (`accounts`,
   `credentials`)
+- `tavern-db` repositories for `accounts` and `credentials` with
+  compile-time-checked `sqlx::query!` macros and a committed `.sqlx/` offline
+  query cache
 - Dev Postgres 16 container (`dev/Containerfile`) and a `podman` control
   wrapper (`dev/db.sh`) for local development
 - Discord, license, and status badges in README
