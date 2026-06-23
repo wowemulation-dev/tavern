@@ -134,11 +134,17 @@ runner.
 
 **Depends on:** Milestone 1.
 
+**Approach:** this milestone wraps the `jsonwebtoken` crate (already a
+workspace dependency); it does not reimplement RSA. Tavern builds a thin layer
+over the library: load a keypair from PEM, sign RS256 tokens with our claims,
+verify them, publish the public key as a JWK, and model key rotation
+(active/retired).
+
 **Build:**
 
-- RSA keypair generation, JWK encoding, RS256 signing with claims, signature
-  verification.
-- `signing_keys` concept (active and retired).
+- RSA keypair loading/generation via the crypto library, JWK encoding, RS256
+  signing with our claim struct, signature verification.
+- `signing_keys` concept (active and retired) over the library primitives.
 
 **Verify:**
 
@@ -191,6 +197,15 @@ runner.
 **Goal:** the full OAuth round-trip works.
 
 **Depends on:** Milestones 5, 6.
+
+**Approach:** before writing these endpoints, spike `oxide-auth` in a
+throwaway branch (decision recorded 2026-06-23). `oxide-auth` is the only
+real Rust OAuth2 authorization-server library, but it supports only the
+authorization-code grant, the canonical repo is gone, and its standard-flow
+assumptions fight Tavern's SRP→service-ticket→authorize bridge. The spike
+settles hand-written (A) versus build-on-oxide-auth (B); the default is
+hand-written endpoints over the `jsonwebtoken` wrapper, because the endpoints
+are thin and tightly coupled to the SRP login flow.
 
 **Build:**
 
