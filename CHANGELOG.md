@@ -25,6 +25,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `tavern-db` repositories for `accounts` and `credentials` with
   compile-time-checked `sqlx::query!` macros and a committed `.sqlx/` offline
   query cache
+- Battle.net web-login SRP6a (`BnetSRP6v2<SHA256>`) in `tavern-core`:
+  group parameters, PBKDF2-HMAC-SHA-512 key derivation, verifier computation,
+  and a single-use `ServerSession`. Verified against an independent Python
+  oracle and matching the TrinityCore reference algorithm
+- SRP design note (`docs/srp.md`) and golden-vector oracle (`dev/srp_oracle.py`)
 - Dev Postgres 16 container (`dev/Containerfile`) and a `podman` control
   wrapper (`dev/db.sh`) for local development
 - Discord, license, and status badges in README
