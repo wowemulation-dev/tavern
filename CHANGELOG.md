@@ -19,6 +19,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `tavern-core` configuration, error type, and domain entities (`Account`,
   `Credential`, `OAuthClient`, `AuthorizationCode`, `RefreshToken`,
   `Session`, `ServiceTicket`)
+- `tavern-db` Postgres pool (`connect`) and embedded migration runner
+  (`run_migrations`), with the `0001_init` migration (`accounts`,
+  `credentials`)
+- Dev Postgres 16 container (`dev/Containerfile`) and a `podman` control
+  wrapper (`dev/db.sh`) for local development
 - Discord, license, and status badges in README
 - "What It Provides", "How It Works", and "For Developers" sections to README
 
