@@ -63,17 +63,17 @@ The v1 prime differs (`BnetSRP6v1Base::N`, also 1024-bit). Tavern targets v2.
 
 ### Verifier (registration)
 
-```
+```text
 x = CalculateX(username, password, salt)    # see below
 v = g^x mod N                                # standard SRP6a verifier
 ```
 
 ### Key derivation (`CalculateX`, v2) — PBKDF2-HMAC-SHA-512
 
-```
+```text
 tmp = username + ":" + password              # the raw login (email) + ":" + password
 dx = PBKDF2-HMAC-SHA-512(tmp, salt, 15000, 64 bytes)
-x = int(dx, little-endian)                  # NB: little-endian (ToByteVector false)
+x = int(dx, big-endian)                     # NB: big-endian (BN_bn2binpad, littleEndian=false)
 if dx[0] & 0x80: x = x - 2^512               # interpret as SIGNED two's-complement
 x = x mod (N - 1)                            # bound to the group
 ```
@@ -84,7 +84,7 @@ as the challenge `username` field. The `I` identity in the SRP session is
 
 ### Session math
 
-```
+```text
 b = random in [1, N-2]                       # server private ephemeral
 B = (g^b + v*k) mod N                        # server public ephemeral
 k = SHA256(pad256(N) || pad256(g))           # multiplier, padded-pair hash
@@ -94,11 +94,13 @@ M1 = SHA256(evidence(A) || evidence(B) || evidence(S))  # client evidence
 M2 = SHA256(evidence(A) || evidence(M1) || evidence(K)) # server evidence
 ```
 
-**Padded-pair hashing** (`pad256`): inputs are written little-endian and
+**Padded-pair hashing** (`pad256`): inputs are written big-endian and
 left-padded with zero bytes to 256 bytes (the full width of the 2048-bit
-modulus) before hashing. This is the `ToByteArray<256>(false)` pattern.
+modulus) before hashing. This is the `ToByteArray<256>(false)` pattern — the
+`false` flag selects big-endian (`BN_bn2binpad`); the little-endian default is
+never used in `BnetSRP6`.
 
-**Evidence vector** (`GetBrokenEvidenceVector`): the same little-endian,
+**Evidence vector** (`GetBrokenEvidenceVector`): the same big-endian,
 zero-padded-to-field-width encoding, with length `ceil(bits/8)`.
 
 ### Server verification
