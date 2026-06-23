@@ -30,6 +30,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   and a single-use `ServerSession`. Verified against an independent Python
   oracle and matching the TrinityCore reference algorithm
 - SRP design note (`docs/srp.md`) and golden-vector oracle (`dev/srp_oracle.py`)
+- RS256 JWT signing and JWKS publishing in `tavern-core` (`jwt` module): a
+  thin wrapper over `jsonwebtoken` and `rsa`, with `Claims`, `Keypair`, and a
+  rotating `SigningKeys` set
 - Dev Postgres 16 container (`dev/Containerfile`) and a `podman` control
   wrapper (`dev/db.sh`) for local development
 - Discord, license, and status badges in README
