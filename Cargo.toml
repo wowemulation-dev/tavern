@@ -55,6 +55,9 @@ num-bigint = { version = "0.4", features = ["rand"] }
 num-integer = "0.1"
 num-traits = "0.2"
 hex = "0.4"
+# M5: rsa parses PKCS#8 PEM and exposes the public RSA components for JWKS.
+rsa = { version = "0.9", features = ["pem"] }
+base64 = "0.22"
 
 # Observability
 tracing = "0.1"

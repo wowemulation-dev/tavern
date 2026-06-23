@@ -7,11 +7,12 @@
 //! `tavern-account`.
 //!
 //! Milestone 1 adds configuration, errors, and domain entities. SRP6a lands
-//! in Milestone 4 (`srp`). JWT/JWKS helpers land in a later milestone.
+//! in Milestone 4 (`srp`); JWT/JWKS signing lands in Milestone 5 (`jwt`).
 
 pub mod config;
 pub mod domain;
 pub mod error;
+pub mod jwt;
 pub mod srp;
 
 pub use config::Config;
