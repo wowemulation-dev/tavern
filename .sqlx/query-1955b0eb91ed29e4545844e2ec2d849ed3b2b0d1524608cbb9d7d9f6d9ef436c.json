@@ -1,0 +1,18 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n        INSERT INTO credentials (account_id, srp_salt, srp_verifier, srp_iterations, srp_version)\n        VALUES ($1, $2, $3, $4, $5)\n        ON CONFLICT (account_id) DO UPDATE SET\n            srp_salt = EXCLUDED.srp_salt,\n            srp_verifier = EXCLUDED.srp_verifier,\n            srp_iterations = EXCLUDED.srp_iterations,\n            srp_version = EXCLUDED.srp_version,\n            updated_at = NOW()\n        ",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Bytea",
+        "Bytea",
+        "Int4",
+        "Int2"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "1955b0eb91ed29e4545844e2ec2d849ed3b2b0d1524608cbb9d7d9f6d9ef436c"
+}

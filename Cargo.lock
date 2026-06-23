@@ -1436,7 +1436,9 @@ dependencies = [
 name = "tavern-db"
 version = "0.1.0"
 dependencies = [
+ "chrono",
  "sqlx",
+ "tavern-core",
  "thiserror",
  "tokio",
 ]

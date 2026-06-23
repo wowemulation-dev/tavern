@@ -4,8 +4,12 @@
 //!
 //! Backed by PostgreSQL via `sqlx`. This crate owns the connection pool and
 //! the embedded migration set (under `migrations/`). Compile-time-checked
-//! query repositories land in a later milestone; here we provide [`connect`]
+//! query repositories live in [`accounts`] and [`credentials`]; more tables
+//! arrive in a later milestone. Pool and migration helpers are in [`connect`]
 //! and [`run_migrations`].
+
+pub mod accounts;
+pub mod credentials;
 
 use sqlx::postgres::PgPoolOptions;
 use sqlx::PgPool;
@@ -74,22 +78,20 @@ mod tests {
         // Use a transaction and roll back so repeated runs leave no rows.
         let mut tx = pool.begin().await.expect("begin tx");
 
-        let (id,): (i64,) = sqlx::query_as(
-            "INSERT INTO accounts (email) VALUES ($1) RETURNING id",
-        )
-        .bind("round-trip@example.com")
-        .fetch_one(&mut *tx)
-        .await
-        .expect("insert account");
+        let (id,): (i64,) =
+            sqlx::query_as("INSERT INTO accounts (email) VALUES ($1) RETURNING id")
+                .bind("round-trip@example.com")
+                .fetch_one(&mut *tx)
+                .await
+                .expect("insert account");
 
         assert!(id > 0);
 
-        let (count,): (i64,) =
-            sqlx::query_as("SELECT COUNT(*) FROM accounts WHERE id = $1")
-                .bind(id)
-                .fetch_one(&mut *tx)
-                .await
-                .expect("count");
+        let (count,): (i64,) = sqlx::query_as("SELECT COUNT(*) FROM accounts WHERE id = $1")
+            .bind(id)
+            .fetch_one(&mut *tx)
+            .await
+            .expect("count");
         assert_eq!(count, 1);
 
         tx.rollback().await.expect("rollback");
