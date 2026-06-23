@@ -24,35 +24,49 @@ because that service shares the same account database.
 
 ## Service Topology
 
-Three runtime processes share one workspace and one database:
+Tavern serves **three client generations**, each with its own login wire format,
+all converging on one shared account/ticket backend. The RE
+(`management/.../in-client-login.md`) is explicit that the right shape is one
+service with multiple front-end transports, because every generation produces
+the same internal artifact — an opaque login ticket that the game client
+submits to BGS `VerifyWebCredentials` regardless of how it was minted.
 
-| Process         | Replaces                  | Transport        | Scope    |
-| --------------- | ------------------------- | ---------------- | -------- |
-| `oauth-server`  | `oauth.battle.net`        | HTTPS (OIDC)     | In scope |
-| `account-server`| `account.battle.net`      | HTTPS (SRP + UI) | In scope |
-| `bgs-auth`      | BGS authentication server | WSS + protobuf   | Boundary |
+| Generation | Clients | Login path | Password proof |
+| --- | --- | --- | --- |
+| 2a (Aurora-JSONBnet) | 1.13.x, 1.14.x Vanilla | `/client/login/external?targetRegion=` | plaintext-over-TLS (no SRP) |
+| 2b (Aurora-LoginForm) | 2.5.x TBC, 3.4.x WotLK, 4.4.x Cata | `/bnetserver/login/` + `/bnetserver/login/srp/` | BnetSRP6v2 (M4) |
+| 3 (OAuth/OIDC) | Battle.net desktop app (Phoenix) | `/token` (RFC 8693 token-exchange) | n/a (subject token is a BGS JWT) |
 
-The OAuth backend and the account frontend are separate services because they
-are separate hosts in the real system, with separate responsibilities: the
-account service owns identity, credentials, and the login UI; the OAuth service
-owns authorization, token issuance, and key material. They communicate over
-well-defined flows (authorize, token), not by sharing in-process state.
+Gen 1 (pre-Aurora 3.3.5a binary SRP6) is out of scope. A browser-facing web
+login (`/login/*`) is a fourth consumer (humans), served by the same account
+backend.
+
+Two runtime processes share one workspace and one database:
+
+| Process         | Replaces                  | Transports served |
+| --------------- | ------------------------- | ----------------- |
+| `account-server`| `account.battle.net` + bnetserver | Gen 2a, Gen 2b, browser `/login/*`, registration, account API, UI |
+| `oauth-server`  | `oauth.battle.net`        | Gen 3 OAuth/OIDC (authorize, token, userinfo, JWKS, revoke) |
+
+The account service owns identity, credentials, the web UI, and the per-
+generation game-client login transports; the OAuth service owns authorization
+and token issuance (including the Gen 3 RFC 8693 token-exchange). They share
+the account database and the SRP algorithm (where SRP applies). A future
+`bgs-auth` binary adds the BGS v1 WSS transport and shares the same backend.
 
 ## Workspace Layout
 
 ```text
 tavern/
 ├── Cargo.toml                 # [workspace], shared [workspace.dependencies]
-├── migrations/                # SQL migrations, shared by all binaries
 ├── crates/
-│   ├── tavern-core/           # domain types, errors, config, crypto helpers
+│   ├── tavern-core/           # domain types, errors, config, SRP6a, JWT/JWKS
 │   ├── tavern-db/             # sqlx pool, embedded migrations, repositories
-│   ├── tavern-oauth/          # OIDC provider: routes, grants, token signing
-│   └── tavern-account/        # SRP login, registration, account API + UI
+│   ├── tavern-oauth/          # Gen 3: OIDC provider (authorize, token, JWKS)
+│   └── tavern-account/        # Gen 2a + 2b + web: login-portal, account API, UI
 └── bin/
     ├── oauth-server/          # composes tavern-oauth + tavern-db
-    ├── account-server/        # composes tavern-account + tavern-db
-    └── bgs-auth/              # future: game-client auth, shares tavern-db
+    └── account-server/        # composes tavern-account + tavern-db
 ```
 
 Each crate has one responsibility:
@@ -63,11 +77,14 @@ Each crate has one responsibility:
 - **`tavern-db`** — owns the `sqlx` connection pool, runs migrations on startup,
   and exposes repository functions (one module per aggregate). Compile-time
   checked queries via `sqlx::query!`.
-- **`tavern-oauth`** — the OIDC provider as an `axum` router: the authorize
-  endpoint, grant handlers, token signing, JWKS, introspection, revocation.
-- **`tavern-account`** — the account service as an `axum` router: SRP login,
-  registration flow, account-management API, and UI rendering via `askama`
-  server-rendered templates.
+- **`tavern-oauth`** — the OIDC provider as an `axum` router: discovery,
+  authorize, the token grants (including Gen 3 RFC 8693 token-exchange for the
+  desktop app), token signing, JWKS, introspection, revocation.
+- **`tavern-account`** — a login-portal crate with per-generation routers
+  (Gen 2a JSONBnetChallenge, Gen 2b LoginForm + BnetSRP6, browser web login),
+  registration, the account-management API, and `askama` server-rendered UI.
+  All routers delegate to a shared ticket-mint module backed by `tavern-db` and
+  `tavern-core`.
 
 Binaries stay thin: parse config, build the pool, mount the router, serve.
 
@@ -115,7 +132,11 @@ endpoints observed in the account-management traffic capture.
 A `revoked_tokens` table (by `jti`) is added if JWT access-token revocation is
 required; otherwise short lifetimes replace explicit revocation.
 
-## OAuth Provider (`tavern-oauth`)
+## OAuth Provider (`tavern-oauth`) — Gen 3 transport
+
+This is the Battle.net desktop app's (Phoenix) login transport: the app
+authenticates via BGS, receives a JWT, then exchanges it at `/token` for a
+DPLT token (RFC 8693 token-exchange). It is in MVP scope, not deferred.
 
 Endpoints observed in the real service:
 
@@ -124,9 +145,11 @@ Endpoints observed in the real service:
 - `GET /authorize` — authorize endpoint. Renders consent or redirects to the
   account login; issues an authorization code.
 - `POST /token` — grant handlers:
-  `authorization_code`, `refresh_token`, `client_credentials`,
-  `urn:ietf:params:oauth:grant-type:token-exchange` (RFC 8693),
-  `client_sso`.
+  `authorization_code`, `refresh_token`, `client_credentials`, and the Gen 3
+  desktop-app grant `urn:ietf:params:oauth:grant-type:token-exchange` (RFC
+  8693), which exchanges a BGS JWT (`subject_token_type =
+  urn:ietf:params:oauth:token-type:jwt`) for a DPLT (`requested_token_type =
+  urn:blizzard:params:oauth:token-type:dplt`).
 - `GET /userinfo` — OIDC userinfo claims. Requires a user-authorized token.
 - `GET /jwks/certs` — public signing keys (non-retired entries).
 - `POST /v2/check_token` — token introspection.
@@ -148,7 +171,12 @@ ID token and userinfo carry the claims observed in the specs: `sub`, `iss`,
 
 Three sub-routers, matching the captured surface:
 
-### Login (SRP6a)
+### Login (SRP6a) — browser / web
+
+These paths serve a human in a browser, mirroring the
+`account.battle.net` web flow. The in-game Cata Classic client uses a different
+path served by the future `bgs-auth` service (see [Game-Client
+Authentication](#game-client-authentication-boundary)).
 
 - `GET /login/{locale}/` — login page.
 - `POST /login/srp` — returns the SRP challenge: `modulus`, `generator`,
@@ -159,9 +187,10 @@ Three sub-routers, matching the captured surface:
   a one-time service ticket that redirects back to the authorize endpoint.
 - `GET /geoip`, `GET /login/sso` — region routing and desktop SSO.
 
-SRP parameters are server-negotiated, as in the real protocol. Observed Blizzard
-values are a 2048-bit modulus, generator 2, SHA-256, PBKDF2 strengthening.
-Tavern selects its own standard SRP6a parameters.
+SRP parameters are server-negotiated, as in the real protocol. The algorithm is
+`BnetSRP6v2` (2048-bit modulus, generator 2, PBKDF2-HMAC-SHA-512 key
+derivation, SHA-256 session hashes); see [`docs/srp.md`](srp.md). The same
+algorithm serves both the web and the in-game flows.
 
 ### Account API
 
@@ -194,16 +223,29 @@ exist as the data layer the templates render from.
 
 ## Game-Client Authentication (Boundary)
 
-Not designed here, but the boundary is fixed so it can be added without
-restructuring. The future `bgs-auth` binary shares `tavern-db` and `tavern-core`
-and implements `bgs.protocol.authentication.v1.AuthenticationService.Logon` over
-the BGS v1 WSS transport:
+Not fully designed here, but the boundary is fixed so it can be added without
+restructuring. The future `bgs-auth` binary shares `tavern-db` and
+`tavern-core`.
 
-- Input: `web_credentials` (the WEB_TOKEN JWT issued by the OAuth provider).
-- Output: `session_key`, `sso_secret`, and the account's game-account handles.
-- Realm join: the realm server validates the join ticket using the shared
-  `session_key`. The server-to-server transport for that key is not specified in
-  the RE material and is left to the realm-server integration.
+Two transports, one SRP algorithm (`BnetSRP6v2`):
+
+1. **HTTP JSON login (Cata Classic 4.4.x client).** The in-game client posts
+   to `/bnetserver/login/` and `/bnetserver/login/srp/` with a
+   `Battlenet::JSON::Login::LoginForm` envelope. `/bnetserver/login/srp/`
+   issues the SRP challenge (`modulus`, `generator`, `salt`, `iterations`,
+   `hash_function`, `public_B`); the client returns `public_A` and
+   `client_evidence_M1`; the server verifies and returns `evidence_M2`, the
+   game accounts, and a `login_ticket`. Companion paths:
+   `/bnetserver/refreshLoginTicket/`, `/bnetserver/gameAccounts/`,
+   `/bnetserver/authenticator/?token=`.
+2. **BGS v1 WSS (`bgs.protocol.authentication.v1.AuthenticationService.Logon`)
+   for desktop/Agent-driven logins.** Input: `web_credentials` (the WEB_TOKEN
+   JWT issued by the OAuth provider). Output: `session_key`, `sso_secret`, and
+   the account's game-account handles.
+
+Realm join: the realm server validates the join ticket using the shared
+`session_key`. The server-to-server transport for that key is not specified in
+the RE material and is left to the realm-server integration.
 
 ## End-to-End Request Flow
 

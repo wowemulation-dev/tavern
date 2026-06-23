@@ -3,23 +3,30 @@
 > **Status:** Plan. Nothing here is implemented yet. Each milestone leaves the
 > workspace building and tests passing.
 
-This plan bootstraps Tavern in atomic, verifiable units. The first goal is a
-working web-login and account-management experience backed by OAuth — the
-`account.battle.net` and `oauth.battle.net` surfaces. Everything that connects
-to game clients comes after the MVP.
+This plan bootstraps Tavern in atomic, verifiable units. Tavern serves
+three client generations, each with its own login wire format, all converging
+on one shared account/ticket backend (see `docs/architecture.md`):
+
+- **Gen 2a** (1.13.x, 1.14.x Vanilla): `/client/login/external`, plaintext-over-TLS, no SRP.
+- **Gen 2b** (2.5.x TBC, 3.4.x WotLK, 4.4.x Cata): `/bnetserver/login/srp/`, BnetSRP6v2 (M4).
+- **Gen 3** (Battle.net desktop app): `/token` RFC 8693 token-exchange.
+
+Gen 1 (pre-Aurora 3.3.5a binary SRP6) is out of scope.
 
 ## MVP Scope
 
-**In scope** (the MVP ends at Milestone 10):
+**In scope** (the MVP ends at Milestone 11):
 
-- `account.battle.net`: registration, SRP login, account management, logout.
-- `oauth.battle.net`: discovery, authorize, token, userinfo, JWKS, revoke.
+- Gen 2a, 2b, and 3 login transports plus the browser web login.
+- Account registration, management API, and SSR UI.
+- The OIDC provider (discovery, authorize, token, userinfo, JWKS, revoke),
+  including the Gen 3 RFC 8693 token-exchange grant.
 
 **Out of scope** (post-MVP, listed at the end):
 
-- Game-client authentication (`bgs-auth`, the BGS `Logon` RPC).
-- `device_code` grant, RFC 8693 token-exchange (DPLT), `client_sso` grant.
-- Passkeys, 2FA, phone verification, captcha.
+- BGS v1 WSS transport (`bgs-auth`, the `Logon` RPC).
+- `device_code` grant (RFC 8628), `client_sso` grant.
+- Passkeys, 2FA / authenticator, phone verification, captcha.
 - Store, payments, transactions, wallet.
 
 ## Rules
@@ -171,62 +178,89 @@ verify them, publish the public key as a JWK, and model key rotation
 - [ ] Migration applies on a clean database.
 - [ ] Repository tests pass; seeded clients are queryable.
 
-### Milestone 7 — `tavern-account`: registration and SRP login
+### Milestone 7 — `tavern-account`: registration and the shared ticket-mint backend
 
-**Goal:** a human can register and log in via the web.
+**Goal:** account registration plus the shared login-ticket backend that every
+generation's transport delegates to.
 
 **Depends on:** Milestones 4, 6.
 
 **Build:**
 
-- axum router: `GET /login/{locale}/`, `POST /login/srp` (challenge),
-  `POST /login/{locale}/password` (verify proof, start session, issue service
-  ticket).
-- Registration: `POST /creation/flow/creation-full/step/*` computing the SRP
-  verifier and creating the account.
-- Session cookie and one-time service ticket issuance.
+- Registration: create the account, compute and store the BnetSRP6v2 verifier
+  (M4), create a game-account record.
+- The shared `mint_login_ticket(account_id)` module, returning an opaque ticket
+  stored via the `service_tickets` repository (M6). All transports call this.
+- Browser web login as the first transport: `GET /login/{locale}/`,
+  `POST /login/srp` (challenge), `POST /login/{locale}/password` (verify proof,
+  mint a ticket, start a session).
 
 **Verify:**
 
-- [ ] Integration test: register, fetch SRP challenge, compute the proof
-      client-side in the test, submit, assert session cookie and `ST` issued.
-- [ ] Wrong password is rejected; replayed service ticket is rejected.
+- [ ] Integration test: register, fetch the SRP challenge, compute the proof
+      client-side in the test, submit, assert a session and a one-time ticket.
+- [ ] Wrong password is rejected; a replayed ticket is rejected.
 
-### Milestone 8 — `tavern-oauth`: OIDC provider
+### Milestone 8 — `tavern-account`: Gen 2a and Gen 2b game-client transports
 
-**Goal:** the full OAuth round-trip works.
+**Goal:** real game clients can log in.
 
-**Depends on:** Milestones 5, 6.
+**Depends on:** Milestone 7.
 
-**Approach:** before writing these endpoints, spike `oxide-auth` in a
-throwaway branch (decision recorded 2026-06-23). `oxide-auth` is the only
-real Rust OAuth2 authorization-server library, but it supports only the
-authorization-code grant, the canonical repo is gone, and its standard-flow
-assumptions fight Tavern's SRP→service-ticket→authorize bridge. The spike
-settles hand-written (A) versus build-on-oxide-auth (B); the default is
-hand-written endpoints over the `jsonwebtoken` wrapper, because the endpoints
-are thin and tightly coupled to the SRP login flow.
+**Build:**
+
+- Gen 2b router (Cata Classic et al.): `POST /bnetserver/login/` and
+  `POST /bnetserver/login/srp/` with the `LoginForm` envelope; SRP challenge +
+  proof verification via M4; on success mint a login ticket. Companion paths
+  `/bnetserver/refreshLoginTicket/`, `/bnetserver/gameAccounts/`,
+  `/bnetserver/authenticator/?token=`.
+- Gen 2a router (Vanilla): `POST /client/login/external?targetRegion=` with the
+  `JSONBnetChallenge` envelope; plaintext-over-TLS credential proof; mint a
+  login ticket via the shared backend.
+- Per-generation envelope codecs (`LoginForm`, `JSONBnetChallenge`).
+
+**Verify:**
+
+- [ ] Gen 2b integration test: challenge, compute `public_A` + `M1`, submit,
+      assert a login ticket is issued and the client's computed session key
+      matches.
+- [ ] Gen 2a integration test: submit `account_name` + `password`, assert a
+      login ticket is issued.
+
+### Milestone 9 — `tavern-oauth`: OIDC provider (Gen 3 transport)
+
+**Goal:** the full OAuth round-trip works, including the desktop-app grant.
+
+**Depends on:** Milestones 5, 6, 7.
+
+**Approach:** hand-written endpoints over the `jsonwebtoken` wrapper (M5). An
+`oxide-auth` spike (decision 2026-06-23) confirmed hand-written is the lower-
+risk path; the Gen 3 token-exchange grant is non-standard and not covered by
+any library anyway.
 
 **Build:**
 
 - `GET /.well-known/openid-configuration`, `GET /jwks/certs`.
-- `GET /authorize` (consume `ST` from query, validate client and redirect,
-  mint an authorization code, redirect to callback).
-- `POST /token` (`authorization_code` and `refresh_token` grants; JWT access,
-  opaque refresh, ID token).
+- `GET /authorize` (consume the login ticket from query, validate client and
+  redirect, mint an authorization code, redirect to callback).
+- `POST /token` with `authorization_code` and `refresh_token` grants (JWT
+  access, opaque rotatable refresh, ID token), plus the Gen 3
+  `urn:ietf:params:oauth:grant-type:token-exchange` grant exchanging a BGS JWT
+  for a DPLT.
 - `GET /userinfo`, `POST /revoke`, `POST /v2/check_token`.
 
 **Verify:**
 
-- [ ] Integration test: authorize with a service ticket, exchange the code for
+- [ ] Integration test: authorize with a login ticket, exchange the code for
       tokens, decode and assert the access-token JWT claims, call userinfo.
 - [ ] Refresh-token grant rotates and revokes.
+- [ ] Gen 3 token-exchange test: a BGS JWT exchanges for a DPLT.
 
-### Milestone 9 — `tavern-account`: management API and UI
+### Milestone 10 — `tavern-account`: management API and UI
 
 **Goal:** the account management experience, server-rendered.
 
-**Depends on:** Milestone 7.
+**Depends on** Milestone 7.
 
 **Build:**
 
@@ -241,11 +275,11 @@ are thin and tightly coupled to the SRP login flow.
 - [ ] End-to-end HTTP test: register through the flow, log in, view the
       dashboard, change the password, log in with the new password.
 
-### Milestone 10 — Binaries and end-to-end
+### Milestone 11 — Binaries and end-to-end
 
-**Goal:** two runnable servers and a full cross-service flow. **MVP complete.**
+**Goal:** two runnable servers and a full cross-generation flow. **MVP complete.**
 
-**Depends on:** Milestones 8, 9.
+**Depends on:** Milestones 9, 10.
 
 **Build:**
 
@@ -255,18 +289,17 @@ are thin and tightly coupled to the SRP login flow.
 
 **Verify:**
 
-- [ ] `cargo run` both servers; a scripted browser flow goes from authorize to
-      account login and back to a valid token.
+- [ ] `cargo run` both servers; a scripted flow exercises Gen 2b login, the
+      browser web login, and the Gen 3 OAuth round-trip end to end.
 - [ ] `cargo clippy --workspace -- -D warnings` and `cargo nextest run` green
       across the workspace.
 
-## Post-MVP (Connecting to Clients)
+## Post-MVP
 
 Deferred, in rough priority order:
 
-- `bgs-auth`: `bgs.protocol.authentication.v1.AuthenticationService.Logon` over
-  BGS v1 WSS; `session_key` issuance and the realm-server key-sharing question.
-- RFC 8693 token-exchange (DPLT) and `client_sso` grant for the desktop app.
-- `device_code` grant (RFC 8628).
+- `bgs-auth`: BGS v1 WSS `AuthenticationService.Logon`, `session_key`
+  issuance, and the realm-server key-sharing question.
+- `device_code` grant (RFC 8628) and `client_sso` grant.
 - Passkeys, 2FA / authenticator, phone verification, captcha.
 - Store, payment, transaction, and wallet surfaces (stubbed in the MVP).
