@@ -187,9 +187,15 @@ Three sub-routers, matching the captured surface:
 ### Login (SRP6a) — browser / web
 
 These paths serve a human in a browser, mirroring the
-`account.battle.net` web flow. The in-game Cata Classic client uses a different
-path served by the future `bgs-auth` service (see [Game-Client
-Authentication](#game-client-authentication-boundary)).
+`account.battle.net` web flow. The in-game client uses a different path served
+by the same account service (see [Game-Client Authentication](#game-client-
+authentication-boundary)).
+
+Real `account.battle.net` serves these on a **region-prefixed host**
+(`kr.account.battle.net`, `eu.account.battle.net`, …). Tavern's official
+deployment is a single host — `account.wowemu.dev` — and routes these paths
+regardless of host prefix, so clients that construct a regional subdomain
+still reach them.
 
 - `GET /login/{locale}/` — login page.
 - `POST /login/srp` — returns the SRP challenge: `modulus`, `generator`,
@@ -198,6 +204,7 @@ Authentication](#game-client-authentication-boundary)).
 - `POST /login/{locale}/password` — accepts `publicA` and `clientEvidenceM1`
   (hex), verifies the SRP proof server-side, establishes the session, and issues
   a one-time service ticket that redirects back to the authorize endpoint.
+- `GET /login/ticket-login` — SSO ticket-login entry.
 - `GET /geoip`, `GET /login/sso` — region routing and desktop SSO.
 
 SRP parameters are server-negotiated, as in the real protocol. The algorithm is
@@ -207,25 +214,31 @@ algorithm serves both the web and the in-game flows.
 
 ### Account API
 
-JSON endpoints backing the management UI, observed in the
-`account-management-flow` capture:
+JSON endpoints backing the management UI. This is the complete surface observed
+in the `account-management-flow` capture:
 
-- `/api/user`, `/api/details`, `/api/details/address`, `/api/details/battletag/rules`
-- `/api/security`, `/api/privacy`, `/api/privacy/profile`
-- `/api/communication-preferences`
-- `/api/overview`, `/api/games-and-subs`, `/api/classic-games`
-- `/api/env`, `/api/location/country-list`
-- `/api/passkeys`, `/api/account-connections`, `/api/approvals`
-- `/api/transactions`, `/api/wallet` — returned as empty/stubbed; out of scope.
+- Account: `/api/user`, `/api/details`, `/api/details/address` (GET + PUT),
+  `/api/details/battletag/rules`
+- Security and privacy: `/api/security`, `/api/privacy`, `/api/privacy/profile`,
+  `/api/passkeys`, `/api/approvals`, `/api/account-connections`
+- Games and entitlements: `/api/overview`, `/api/games-and-subs`,
+  `/api/classic-games`, `/api/game-account/creation/rules`,
+  `/api/time-gated-games`
+- Locale and region: `/api/env`, `/api/location/url`,
+  `/api/location/country-list`, `/api/location/country-address-metadata`
+- Communications: `/api/communication-preferences`
+- Commerce (returned empty / stubbed; out of scope): `/api/transactions`,
+  `/api/wallet`, `/api/external-subs`, `/api/vc/lastUsed`, `/api/vc/ecosystem`
 
 ### Registration
 
+- `GET /creation/flow/creation-full` and `/creation/flow/creation-full/back` —
+  flow entry and back-step.
 - `POST /creation/flow/creation-full/step/{step}` for the steps observed in the
   account-creation capture: `provide-name`, `provide-credentials`,
-  `set-password`, `set-battletag`, `legal-and-opt-ins`.
+  `set-password`, `set-battletag`, `legal-and-opt-ins`. The anti-abuse steps
+  (`phone-number-verification`, `sms-captcha-gate`) are captured but stubbed.
 - `GET /creation/api/battletag-suggestion` — battle tag generator.
-- Phone verification and captcha steps are stubbed; they are anti-abuse controls
-  that a private preservation server does not need.
 
 ### UI rendering
 
@@ -324,6 +337,11 @@ Commit the regenerated `.sqlx/` files. CI builds with `SQLX_OFFLINE=true`.
 
 ## Decisions
 
+- **Official deployment hosts:** the Tavern installation runs at
+  `account.wowemu.dev` (account service) and `oauth.wowemu.dev` (OAuth
+  provider). These stand in for `account.battle.net` / `oauth.battle.net`.
+  Real `account.battle.net` is region-prefixed (`kr.`/`eu.`/…); Tavern is a
+  single host and routes by path regardless of subdomain prefix.
 - **Frontend rendering:** server-rendered `askama` templates. Mirrors the
   original SSR site and keeps a single Rust codebase.
 - **Database:** PostgreSQL 16. Richer column types and better concurrency than
