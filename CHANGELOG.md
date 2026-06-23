@@ -16,6 +16,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Cargo workspace skeleton: `tavern-core`, `tavern-db`, `tavern-oauth`, and
   `tavern-account` library crates, plus `oauth-server` and `account-server`
   binaries
+- `tavern-core` configuration, error type, and domain entities (`Account`,
+  `Credential`, `OAuthClient`, `AuthorizationCode`, `RefreshToken`,
+  `Session`, `ServiceTicket`)
 - Discord, license, and status badges in README
 - "What It Provides", "How It Works", and "For Developers" sections to README
 

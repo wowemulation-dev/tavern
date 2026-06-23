@@ -2,14 +2,19 @@
 
 //! Core domain types, errors, configuration, and crypto helpers.
 //!
-//! This crate is pure: no I/O, no async runtime, no database. It is the shared
-//! foundation imported by `tavern-db`, `tavern-oauth`, and `tavern-account`.
-//! Functionality lands in later milestones.
+//! This crate is pure: no async runtime, no database, no network. It is the
+//! shared foundation imported by `tavern-db`, `tavern-oauth`, and
+//! `tavern-account`.
+//!
+//! Milestone 1 adds configuration, errors, and domain entities. Crypto helpers
+//! (SRP6a, JWT/JWKS) land in later milestones.
 
-#[cfg(test)]
-mod tests {
-    #[test]
-    fn smoke() {
-        assert_eq!("tavern-core".len(), 11);
-    }
-}
+pub mod config;
+pub mod domain;
+pub mod error;
+
+pub use config::Config;
+pub use domain::{
+    Account, AuthorizationCode, Credential, OAuthClient, RefreshToken, ServiceTicket, Session,
+};
+pub use error::Error;
