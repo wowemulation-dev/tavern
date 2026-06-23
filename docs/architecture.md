@@ -1,0 +1,274 @@
+# Architecture
+
+> **Status:** Design proposal. Nothing described here is implemented yet.
+> Grounded in the Battle.net reverse-engineering specs at
+> `management/src/reverse-engineering/battle.net/bna/2.50.6/16125/` and the
+> captured network traces under its `specification/data/` directory.
+
+This document covers the design of the two services the README lists as in
+scope: the **OAuth backend** and the **account management frontend**. It also
+marks the boundary where the **game-client authentication** service plugs in,
+because that service shares the same account database.
+
+## Design Goals
+
+- **Minimal moving parts.** One workspace, a small shared core, and one binary
+  per deployable service.
+- **Grounded in the real protocol.** Endpoint paths, grant types, SRP shape, and
+  token semantics are taken from observed Battle.net traffic, not invented.
+- **Preservation scope.** Player-facing surfaces that a retired client needs to
+  log in and play are in scope. Store, payments, and transactions are stubbed or
+  omitted.
+- **Simple persistence.** One relational database, schema managed by SQL
+  migrations, accessed through `sqlx`.
+
+## Service Topology
+
+Three runtime processes share one workspace and one database:
+
+| Process         | Replaces                  | Transport        | Scope    |
+| --------------- | ------------------------- | ---------------- | -------- |
+| `oauth-server`  | `oauth.battle.net`        | HTTPS (OIDC)     | In scope |
+| `account-server`| `account.battle.net`      | HTTPS (SRP + UI) | In scope |
+| `bgs-auth`      | BGS authentication server | WSS + protobuf   | Boundary |
+
+The OAuth backend and the account frontend are separate services because they
+are separate hosts in the real system, with separate responsibilities: the
+account service owns identity, credentials, and the login UI; the OAuth service
+owns authorization, token issuance, and key material. They communicate over
+well-defined flows (authorize, token), not by sharing in-process state.
+
+## Workspace Layout
+
+```text
+tavern/
+├── Cargo.toml                 # [workspace], shared [workspace.dependencies]
+├── migrations/                # SQL migrations, shared by all binaries
+├── crates/
+│   ├── tavern-core/           # domain types, errors, config, crypto helpers
+│   ├── tavern-db/             # sqlx pool, embedded migrations, repositories
+│   ├── tavern-oauth/          # OIDC provider: routes, grants, token signing
+│   └── tavern-account/        # SRP login, registration, account API + UI
+└── bin/
+    ├── oauth-server/          # composes tavern-oauth + tavern-db
+    ├── account-server/        # composes tavern-account + tavern-db
+    └── bgs-auth/              # future: game-client auth, shares tavern-db
+```
+
+Each crate has one responsibility:
+
+- **`tavern-core`** — pure domain types (`Account`, `Credential`, `Client`,
+  `Token`), the error enum (`thiserror`), config loading, and pure crypto
+  helpers (SRP6a math, JWT/JWKS encoding). No I/O, fully unit-testable.
+- **`tavern-db`** — owns the `sqlx` connection pool, runs migrations on startup,
+  and exposes repository functions (one module per aggregate). Compile-time
+  checked queries via `sqlx::query!`.
+- **`tavern-oauth`** — the OIDC provider as an `axum` router: the authorize
+  endpoint, grant handlers, token signing, JWKS, introspection, revocation.
+- **`tavern-account`** — the account service as an `axum` router: SRP login,
+  registration flow, account-management API, and UI rendering via `askama`
+  server-rendered templates.
+
+Binaries stay thin: parse config, build the pool, mount the router, serve.
+
+## Persistence
+
+- **Database:** PostgreSQL 16 via `sqlx` with compile-time query checking.
+  Local development runs Postgres 16 in a `podman` container; see
+  [Local Development](#local-development).
+- **Migrations:** plain `.sql` files under `migrations/`, applied on startup by
+  `sqlx::migrate!`. Versioned, forward-only.
+- **Connection management:** one `PgPool` per process, injected as axum state.
+
+## Data Model
+
+Tables are grounded in the `LogonRecord` fields from the RE specs and the
+endpoints observed in the account-management traffic capture.
+
+- **`accounts`** — `id BIGINT PK` (numeric account id, matches the numeric `sub`
+  claim), `email CITEXT UNIQUE`, `email_verified BOOL`, `battletag TEXT`,
+  `country_code CHAR(3)`, `region SMALLINT`, `locale TEXT`, `created_at`,
+  `updated_at`.
+- **`credentials`** — `account_id BIGINT FK`, `srp_salt BYTEA`, `srp_verifier
+  BYTEA`, `srp_iterations INT`, `srp_version INT`, `updated_at`. Separate from
+  `accounts` so credential rotation never touches the account row. The web
+  login stores an SRP6a verifier, never a reversible password hash.
+- **`oauth_clients`** — `client_id TEXT PK`, `client_secret_hash TEXT` (nullable
+  for public clients), `redirect_uris TEXT[]`, `scopes TEXT[]`,
+  `allowed_grants TEXT[]`, `require_2fa BOOL`. Pre-seeded with the known clients
+  observed in traffic (shop, account-settings, developer portal).
+- **`authorization_codes`** — `code`, `client_id`, `account_id`, `scope`,
+  `redirect_uri`, `code_challenge`, `nonce`, `expires_at`, `used BOOL`.
+  Short-lived, single use.
+- **`refresh_tokens`** — `token`, `account_id`, `client_id`, `scope`,
+  `expires_at`, `rotated_from`. Opaque, rotatable, revocable.
+- **`sessions`** — `session_id UUID PK`, `account_id`, `expires_at`,
+  `created_at`, `user_agent`, `ip`. Backs the `SESSIONID` cookie.
+- **`service_tickets`** — `st`, `account_id`, `region`, `expires_at`,
+  `used BOOL`. The one-time ticket bridging SRP login into the authorize flow.
+- **`signing_keys`** — `kid`, `private_key_pem`, `public_jwk JSONB`,
+  `created_at`, `retired_at`. RSA key material for RS256 signing and JWKS
+  rotation.
+- **`account_licenses`** — `account_id`, `license_id BIGINT`, `level TEXT`,
+  `granted_at`. Minimal entitlement model: "account owns game X".
+
+A `revoked_tokens` table (by `jti`) is added if JWT access-token revocation is
+required; otherwise short lifetimes replace explicit revocation.
+
+## OAuth Provider (`tavern-oauth`)
+
+Endpoints observed in the real service:
+
+- `GET /.well-known/openid-configuration` — discovery document (issuer,
+  endpoints, supported scopes and claims, `id_token_signing_alg` = RS256).
+- `GET /authorize` — authorize endpoint. Renders consent or redirects to the
+  account login; issues an authorization code.
+- `POST /token` — grant handlers:
+  `authorization_code`, `refresh_token`, `client_credentials`,
+  `urn:ietf:params:oauth:grant-type:token-exchange` (RFC 8693),
+  `client_sso`.
+- `GET /userinfo` — OIDC userinfo claims. Requires a user-authorized token.
+- `GET /jwks/certs` — public signing keys (non-retired entries).
+- `POST /v2/check_token` — token introspection.
+- `POST /revoke` — token revocation.
+- `GET /logout` — end-session endpoint.
+- `POST /device/code` plus the `device_code` grant (RFC 8628) — deferred.
+
+**Tokens:** access tokens are RS256 JWTs (stateless, no per-token row); refresh
+tokens are opaque and stored so they can be rotated and revoked. Blizzard serves
+opaque user access tokens with introspection; Tavern defaults to JWT access
+tokens for simplicity. See Open Decisions.
+
+**Scopes and claims:** discovery advertises `openid` plus the account scopes
+seen in traffic (`account.basic`, `account.full`, `account-settings.full`). The
+ID token and userinfo carry the claims observed in the specs: `sub`, `iss`,
+`aud`, `battle_tag`, `country_code`, and the standard OIDC fields.
+
+## Account Service (`tavern-account`)
+
+Three sub-routers, matching the captured surface:
+
+### Login (SRP6a)
+
+- `GET /login/{locale}/` — login page.
+- `POST /login/srp` — returns the SRP challenge: `modulus`, `generator`,
+  `hash_function`, `version`, `iterations`, `salt`, `public_B`, plus a CSRF
+  token. This mirrors the real `/login/srp?csrfToken=true` response shape.
+- `POST /login/{locale}/password` — accepts `publicA` and `clientEvidenceM1`
+  (hex), verifies the SRP proof server-side, establishes the session, and issues
+  a one-time service ticket that redirects back to the authorize endpoint.
+- `GET /geoip`, `GET /login/sso` — region routing and desktop SSO.
+
+SRP parameters are server-negotiated, as in the real protocol. Observed Blizzard
+values are a 2048-bit modulus, generator 2, SHA-256, PBKDF2 strengthening.
+Tavern selects its own standard SRP6a parameters.
+
+### Account API
+
+JSON endpoints backing the management UI, observed in the
+`account-management-flow` capture:
+
+- `/api/user`, `/api/details`, `/api/details/address`, `/api/details/battletag/rules`
+- `/api/security`, `/api/privacy`, `/api/privacy/profile`
+- `/api/communication-preferences`
+- `/api/overview`, `/api/games-and-subs`, `/api/classic-games`
+- `/api/env`, `/api/location/country-list`
+- `/api/passkeys`, `/api/account-connections`, `/api/approvals`
+- `/api/transactions`, `/api/wallet` — returned as empty/stubbed; out of scope.
+
+### Registration
+
+- `POST /creation/flow/creation-full/step/{step}` for the steps observed in the
+  account-creation capture: `provide-name`, `provide-credentials`,
+  `set-password`, `set-battletag`, `legal-and-opt-ins`.
+- `GET /creation/api/battletag-suggestion` — battle tag generator.
+- Phone verification and captcha steps are stubbed; they are anti-abuse controls
+  that a private preservation server does not need.
+
+### UI rendering
+
+Management pages are server-rendered HTML with `askama` templates, matching how
+the original `account.battle.net` works. This keeps the account service a single
+Rust codebase with no JavaScript build pipeline. The `/api/*` endpoints still
+exist as the data layer the templates render from.
+
+## Game-Client Authentication (Boundary)
+
+Not designed here, but the boundary is fixed so it can be added without
+restructuring. The future `bgs-auth` binary shares `tavern-db` and `tavern-core`
+and implements `bgs.protocol.authentication.v1.AuthenticationService.Logon` over
+the BGS v1 WSS transport:
+
+- Input: `web_credentials` (the WEB_TOKEN JWT issued by the OAuth provider).
+- Output: `session_key`, `sso_secret`, and the account's game-account handles.
+- Realm join: the realm server validates the join ticket using the shared
+  `session_key`. The server-to-server transport for that key is not specified in
+  the RE material and is left to the realm-server integration.
+
+## End-to-End Request Flow
+
+1. Browser requests `GET oauth/authorize?client_id=...&redirect_uri=...` and is
+   redirected to `account/login/{locale}/?ref=<authorize-url>`.
+2. The login page posts the account name to `account/login/srp`; the server
+   returns the SRP challenge.
+3. The browser computes `publicA` and `clientEvidenceM1`, posts them to
+   `account/login/{locale}/password`. The server verifies the proof, starts a
+   session, and issues a one-time service ticket `ST`.
+4. The browser is redirected to `oauth/authorize?ST=...`. The OAuth provider
+   consumes the ticket, mints an authorization code, and redirects to the
+   client callback with `code`.
+5. The account server exchanges the code at `oauth/token` and receives an access
+   token (JWT), a refresh token, and an ID token.
+6. The account server uses the access token (or its own session) to render the
+   management UI via `/api/*`.
+7. Game path: the desktop client holds the WEB_TOKEN JWT and calls
+   `bgs-auth Logon`, which returns the `session_key` used for realm join.
+
+## Cross-Cutting Concerns
+
+- **Config:** loaded from environment and an optional file (`DATABASE_URL`,
+  `BIND_ADDR`, `ISSUER_URL`, signing-key path). Shared loader in `tavern-core`.
+- **Errors:** one error enum per crate, converted to HTTP responses in the
+  service layer. No `unwrap` in non-test code without a justification comment.
+- **Tracing:** `tracing` + `tracing-subscriber`, request IDs via tower
+  middleware.
+- **Migrations:** run on startup; an admin flag gates whether a server may
+  auto-migrate in production.
+- **Health:** `/health` (liveness) and `/ready` (readiness, checks the pool)
+  on each binary.
+
+## Local Development
+
+The local development database is Postgres 16 running in a `podman` container.
+This keeps the database reproducible and isolated from the host. The intended
+setup:
+
+- A `Containerfile`/Quadlet or a small `podman` run wrapper brings up Postgres
+  16 with a fixed database name, user, and password for development.
+- `DATABASE_URL` points at the containerized instance (default
+  `postgres://tavern:tavern@localhost:5432/tavern`).
+- A named volume persists data across container restarts.
+- The same image is usable in CI without `podman`-specific tooling.
+
+`docker` is API-compatible with `podman`; the project standardizes on `podman`
+for local development.
+
+## Decisions
+
+- **Frontend rendering:** server-rendered `askama` templates. Mirrors the
+  original SSR site and keeps a single Rust codebase.
+- **Database:** PostgreSQL 16. Richer column types and better concurrency than
+  SQLite. Local development runs Postgres 16 in a `podman` container so the
+  database is reproducible and isolated; see Local Development below. The `sqlx`
+  migration layout would also support SQLite if a single-node deployment ever
+  needs it.
+- **User access-token format:** RS256 JWT. Stateless and simpler than Blizzard's
+  opaque-plus-introspection model. Refresh tokens stay opaque and stored.
+
+## Deferred
+
+- The `device_code` grant (RFC 8628) and the `bgs-auth` binary are out of scope
+  for this design.
+- Phone verification, Arkose captcha, and the payment, transaction, and wallet
+  surfaces are stubbed or omitted; they are anti-abuse or commerce features a
+  private preservation server does not need.
