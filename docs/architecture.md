@@ -356,6 +356,29 @@ Commit the regenerated `.sqlx/` files. CI builds with `SQLX_OFFLINE=true`.
 
 - The `device_code` grant (RFC 8628) and the `bgs-auth` binary are out of scope
   for this design.
-- Phone verification, Arkose captcha, and the payment, transaction, and wallet
-  surfaces are stubbed or omitted; they are anti-abuse or commerce features a
-  private preservation server does not need.
+- Phone verification and Arkose captcha are stubbed; they are anti-abuse
+  controls a private preservation server does not need.
+
+### Commerce surface (post-MVP)
+
+A complete Battle.net replacement eventually serves more than auth and account
+management. The full API-group inventory, with the scope decision for each:
+
+| Group | Surface | Tavern scope |
+| --- | --- | --- |
+| Entitlements | `POST /Client/EntitlementService/v1/GetOwnedLicenseIds` (Bearer DPLT, scope `commerce.entitlements.basic`) — the game-ownership gate | Stubbed (always-owned); see below |
+| Product catalog | BGS `entitlement_configuration` catalog fragments | post-MVP |
+| Shop / storefront | `ShopService` (desktop-app UI bridge) | post-MVP |
+| Virtual currency / wallet | balance, spend, history | post-MVP (shape not in the RE specs) |
+| Inventory | `commerce.inventory.full` scope, `InventoryController` | post-MVP (shape not in the RE specs) |
+| Profile / settings | `profile.settings:read/write`, `ProfileService` | post-MVP |
+| Data-sharing consent | GDPR consent flow | post-MVP |
+| Agent HTTP API | localhost install/update/launch RPC (`/game`, `/install`, …) | post-MVP (bypassed when launching the client directly) |
+| Social | friends, presence, chat, clubs | post-MVP |
+
+The entitlement check is the only commerce surface that gates play, and only
+when a client launches through the desktop app. A retired WoW Classic build
+launched directly against a private realm bypasses it — the realm server gates
+on the game account, not the desktop license API. Tavern stubs it
+(always-owned via `account_licenses`) for the MVP; a faithful storefront,
+wallet, catalog, and social surface are out of scope.
