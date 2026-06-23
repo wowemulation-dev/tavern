@@ -9,7 +9,12 @@
 //! and [`run_migrations`].
 
 pub mod accounts;
+pub mod authorization_codes;
 pub mod credentials;
+pub mod oauth_clients;
+pub mod refresh_tokens;
+pub mod service_tickets;
+pub mod sessions;
 
 use sqlx::postgres::PgPoolOptions;
 use sqlx::PgPool;

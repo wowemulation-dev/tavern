@@ -1531,6 +1531,7 @@ dependencies = [
  "tavern-core",
  "thiserror",
  "tokio",
+ "uuid",
 ]
 
 [[package]]

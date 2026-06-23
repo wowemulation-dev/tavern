@@ -13,6 +13,7 @@ sqlx = { workspace = true }
 thiserror = { workspace = true }
 tavern-core = { workspace = true }
 chrono = { workspace = true }
+uuid = { workspace = true }
 
 [dev-dependencies]
 tokio = { workspace = true }
