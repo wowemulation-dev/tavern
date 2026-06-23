@@ -27,9 +27,12 @@ pub struct Account {
     pub updated_at: DateTime<Utc>,
 }
 
-/// SRP6a credential material for an account.
+/// Credential material for an account.
 ///
-/// Stores the verifier, never the password. Salt and verifier are raw bytes.
+/// Stores both login schemes so any client line can authenticate against the
+/// same account: the SRP6a verifier (2.5+/3.4/4.4 lines) and the plaintext
+/// `sha_pass_hash` (1.13/1.14 Vanilla). Neither field stores a reversible
+/// password.
 #[derive(Debug, Clone)]
 pub struct Credential {
     pub account_id: i64,
@@ -37,6 +40,9 @@ pub struct Credential {
     pub srp_verifier: Vec<u8>,
     pub srp_iterations: i32,
     pub srp_version: i16,
+    /// Plaintext-line credential hash: `SHA256(hex(SHA256(name)) + ":" + UPPER(password))`.
+    /// Used by 1.13/1.14 Vanilla clients.
+    pub sha_pass_hash: Option<String>,
     pub updated_at: DateTime<Utc>,
 }
 

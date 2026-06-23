@@ -30,6 +30,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `signing_keys`, `account_licenses`) and `0003_seed_oauth_clients`
 - `tavern-db` repositories for `oauth_clients`, `authorization_codes`,
   `refresh_tokens`, `sessions`, and `service_tickets`
+- `tavern-account` registration, ticket-mint backend, and browser SRP login
+  (`POST /login/srp`, `POST /login/{locale}/password`): dual-credential
+  storage (BnetSRP6v2 verifier + plaintext `sha_pass_hash`), `mint_login_ticket`,
+  and the shared `client_proof` API in `tavern-core`
+- Migration `0004`: `game_accounts` table and `sha_pass_hash` column on
+  `credentials`
 - Battle.net web-login SRP6a (`BnetSRP6v2<SHA256>`) in `tavern-core`:
   group parameters, PBKDF2-HMAC-SHA-512 key derivation, verifier computation,
   and a single-use `ServerSession`. Verified against an independent Python

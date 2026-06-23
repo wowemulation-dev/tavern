@@ -58,6 +58,67 @@ pub fn compute_verifier(
     group.g.modpow(&x, &group.n)
 }
 
+/// Compute the plaintext-line credential hash used by 1.13/1.14 Vanilla
+/// clients (`sha_pass_hash`): `SHA256(hex(SHA256(UPPER(login))) + ":" +
+/// UPPER(password))`. This is NOT SRP — it is the plaintext-over-TLS credential
+/// proof the Vanilla bnetserver verifies directly.
+pub fn compute_sha_pass_hash(login: &str, password: &str) -> String {
+    let email_hash = {
+        let mut h = Sha256::new();
+        h.update(encoding::upper_latin(login).as_bytes());
+        hex::encode(h.finalize())
+    };
+    let mut h = Sha256::new();
+    h.update(email_hash.as_bytes());
+    h.update(b":");
+    h.update(encoding::upper_latin(password).as_bytes());
+    hex::encode(h.finalize())
+}
+
+/// Compute the client-side SRP proof: `(publicA, clientEvidenceM1)`.
+///
+/// Given the server challenge parameters (`public_b`, `salt`, `iterations`)
+/// and a client private ephemeral `a`, returns the client's public ephemeral
+/// `A` and the evidence `M1` the server verifies. This mirrors what the
+/// browser's `srp6a-routines.worker.js` computes; it exists so integration
+/// tests can simulate a client.
+pub fn client_proof(
+    group: &Group,
+    login: &str,
+    password: &str,
+    salt: &[u8],
+    iterations: u32,
+    public_b: &BigInt,
+    client_a: &BigInt,
+) -> (BigInt, BigInt) {
+    let n = &group.n;
+    let n_minus_one = n - BigInt::from(1u32);
+    let srp_user = srp_username(login);
+    let x = kdf::compute_x(&srp_user, password, salt, iterations, &n_minus_one);
+
+    let big_a = group.g.modpow(client_a, n);
+    let k = multiplier(group);
+    let u = scrambling_parameter(group, &big_a, public_b);
+    let g_x = group.g.modpow(&x, n);
+
+    let mut base = public_b - &k * &g_x;
+    base %= n;
+    if base.sign() == num_bigint::Sign::Minus {
+        base += n;
+    }
+
+    let exp = client_a + &u * &x;
+    let s = base.modpow(&exp, n);
+
+    let mut hasher = Sha256::new();
+    hasher.update(signed_be(&big_a));
+    hasher.update(signed_be(public_b));
+    hasher.update(signed_be(&s));
+    let m1 = unsigned_be(&hasher.finalize());
+
+    (big_a, m1)
+}
+
 /// An SRP6a server session, single-use.
 ///
 /// Construct it with the stored verifier to obtain the server public ephemeral

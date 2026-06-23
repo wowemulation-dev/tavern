@@ -1,9 +1,10 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
-//! SRP6a credential repository.
+//! Credential repository.
 //!
-//! Compile-time-checked queries against the `credentials` table. Only the
-//! verifier and salt are stored, never the password.
+//! Compile-time-checked queries against the `credentials` table. Stores both
+//! login schemes: the SRP6a verifier and the plaintext `sha_pass_hash`. Never
+//! stores a reversible password.
 
 use chrono::{DateTime, Utc};
 use sqlx::Executor;
@@ -19,6 +20,7 @@ struct CredentialRow {
     srp_verifier: Vec<u8>,
     srp_iterations: i32,
     srp_version: i16,
+    sha_pass_hash: Option<String>,
     updated_at: DateTime<Utc>,
 }
 
@@ -30,13 +32,15 @@ impl From<CredentialRow> for Credential {
             srp_verifier: row.srp_verifier,
             srp_iterations: row.srp_iterations,
             srp_version: row.srp_version,
+            sha_pass_hash: row.sha_pass_hash,
             updated_at: row.updated_at,
         }
     }
 }
 
-/// Insert or replace an account's SRP6a credential material (upsert on
-/// `account_id`). Salt and verifier are stored as raw bytes.
+/// Insert or replace an account's credential material (upsert on
+/// `account_id`). Stores both the SRP6a verifier and the plaintext
+/// `sha_pass_hash`.
 pub async fn upsert<'e, E>(
     executor: E,
     account_id: i64,
@@ -44,19 +48,22 @@ pub async fn upsert<'e, E>(
     verifier: &[u8],
     iterations: i32,
     version: i16,
+    sha_pass_hash: &str,
 ) -> Result<(), DbError>
 where
     E: Executor<'e, Database = sqlx::Postgres>,
 {
     sqlx::query!(
         r#"
-        INSERT INTO credentials (account_id, srp_salt, srp_verifier, srp_iterations, srp_version)
-        VALUES ($1, $2, $3, $4, $5)
+        INSERT INTO credentials
+            (account_id, srp_salt, srp_verifier, srp_iterations, srp_version, sha_pass_hash)
+        VALUES ($1, $2, $3, $4, $5, $6)
         ON CONFLICT (account_id) DO UPDATE SET
             srp_salt = EXCLUDED.srp_salt,
             srp_verifier = EXCLUDED.srp_verifier,
             srp_iterations = EXCLUDED.srp_iterations,
             srp_version = EXCLUDED.srp_version,
+            sha_pass_hash = EXCLUDED.sha_pass_hash,
             updated_at = NOW()
         "#,
         account_id,
@@ -64,6 +71,7 @@ where
         verifier,
         iterations,
         version,
+        sha_pass_hash,
     )
     .execute(executor)
     .await?;
@@ -81,7 +89,8 @@ where
     let row = sqlx::query_as!(
         CredentialRow,
         r#"
-        SELECT account_id, srp_salt, srp_verifier, srp_iterations, srp_version, updated_at
+        SELECT account_id, srp_salt, srp_verifier, srp_iterations, srp_version,
+               sha_pass_hash, updated_at
         FROM credentials
         WHERE account_id = $1
         "#,
@@ -128,6 +137,7 @@ mod tests {
             &verifier,
             15_000,
             1,
+            "aabbccdd",
         )
         .await
         .expect("upsert credential");
@@ -151,6 +161,7 @@ mod tests {
             &new_verifier,
             15_000,
             2,
+            "eeff0011",
         )
         .await
         .expect("upsert replace");
