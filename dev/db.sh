@@ -18,13 +18,6 @@ NAME="tavern-db"
 VOLUME="tavern-db-data"
 HOST_PORT="5432"
 
-pg_env() {
-	# Shared environment for run/psql.
-	echo "POSTGRES_USER=tavern"
-	echo "POSTGRES_PASSWORD=tavern"
-	echo "POSTGRES_DB=tavern"
-}
-
 cmd_up() {
 	if podman container exists "$NAME" 2>/dev/null; then
 		echo "$NAME already exists; start it with: podman start $NAME"

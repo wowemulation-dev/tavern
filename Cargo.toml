@@ -52,7 +52,6 @@ pbkdf2 = "0.12"
 hmac = "0.12"
 digest = "0.10"
 num-bigint = { version = "0.4", features = ["rand"] }
-num-integer = "0.1"
 num-traits = "0.2"
 hex = "0.4"
 # M5: rsa parses PKCS#8 PEM and exposes the public RSA components for JWKS.
