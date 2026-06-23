@@ -24,29 +24,41 @@ because that service shares the same account database.
 
 ## Service Topology
 
-Tavern serves **three client generations**, each with its own login wire format,
-all converging on one shared account/ticket backend. The RE
-(`management/.../in-client-login.md`) is explicit that the right shape is one
-service with multiple front-end transports, because every generation produces
-the same internal artifact — an opaque login ticket that the game client
-submits to BGS `VerifyWebCredentials` regardless of how it was minted.
+Tavern serves **all advertised client lines**, each logging in over the same
+`/bnetserver/login/` path with a `LoginForm` envelope, differing only in the
+password proof. The RE (`management/.../in-client-login.md`) and known-working
+TrinityCore forks establish that the right shape is one service with one
+front-end transport, because every login produces the same internal artifact
+— an opaque login ticket that the game client submits to BGS
+`VerifyWebCredentials` regardless of how the proof was verified.
 
-| Generation | Clients | Login path | Password proof |
+| Client line | Login path + envelope | Password proof | Source |
 | --- | --- | --- | --- |
-| 2a (Aurora-JSONBnet) | 1.13.x, 1.14.x Vanilla | `/client/login/external?targetRegion=` | plaintext-over-TLS (no SRP) |
-| 2b (Aurora-LoginForm) | 2.5.x TBC, 3.4.x WotLK, 4.4.x Cata | `/bnetserver/login/` + `/bnetserver/login/srp/` | BnetSRP6v2 (M4) |
-| 3 (OAuth/OIDC) | Battle.net desktop app (Phoenix) | `/token` (RFC 8693 token-exchange) | n/a (subject token is a BGS JWT) |
+| 1.13.x, 1.14.x Vanilla | `/bnetserver/login/` + `LoginForm` | plaintext (`sha_pass_hash`) | TrinityCoreClassic `vanilla_classic` |
+| 2.5.x TBC, 3.4.x WotLK, 4.4.x Cata | `/bnetserver/login/` + `/bnetserver/login/srp/` + `LoginForm` | BnetSRP6v2 (M4) | TrinityCore `wotlk_classic` |
+| Battle.net desktop app (Phoenix) | `/token` (RFC 8693 token-exchange) | n/a (subject token is a BGS JWT) | oauth-api-gateway RE |
 
-Gen 1 (pre-Aurora 3.3.5a binary SRP6) is out of scope. A browser-facing web
-login (`/login/*`) is a fourth consumer (humans), served by the same account
-backend.
+The 1.13.x bnet-login path is unconfirmed: the binary RE suggested
+`/client/login/external` with a `JSONBnetChallenge` envelope, but no working
+fork validates it, and the known-working 1.14 fork uses `/bnetserver/login/`
+with `LoginForm`. Tavern assumes 1.13.x matches 1.14.x until a 1.13.x fork is
+available.
+
+Realm auth (game-server) is uniform across every line: a token+digest
+handshake (`AUTH_SESSION`/`AUTH_CONTINUED_SESSION`) seeded from the bnet login
+session key. No SRP runs over the realm socket for any Classic build; the
+legacy 256-bit `CMSG_AUTH_SRP6_*` realm auth is retail 2.4.3/3.3.5a only and
+out of scope.
+
+A browser-facing web login (`/login/*`) is a separate consumer (humans in
+browsers), served by the same account backend.
 
 Two runtime processes share one workspace and one database:
 
 | Process         | Replaces                  | Transports served |
 | --------------- | ------------------------- | ----------------- |
-| `account-server`| `account.battle.net` + bnetserver | Gen 2a, Gen 2b, browser `/login/*`, registration, account API, UI |
-| `oauth-server`  | `oauth.battle.net`        | Gen 3 OAuth/OIDC (authorize, token, userinfo, JWKS, revoke) |
+| `account-server`| `account.battle.net` + bnetserver | game-client bnet login (all lines), browser `/login/*`, registration, account API, UI |
+| `oauth-server`  | `oauth.battle.net`        | OAuth/OIDC (authorize, token incl. desktop-app token-exchange, userinfo, JWKS, revoke) |
 
 The account service owns identity, credentials, the web UI, and the per-
 generation game-client login transports; the OAuth service owns authorization
@@ -62,8 +74,8 @@ tavern/
 ├── crates/
 │   ├── tavern-core/           # domain types, errors, config, SRP6a, JWT/JWKS
 │   ├── tavern-db/             # sqlx pool, embedded migrations, repositories
-│   ├── tavern-oauth/          # Gen 3: OIDC provider (authorize, token, JWKS)
-│   └── tavern-account/        # Gen 2a + 2b + web: login-portal, account API, UI
+│   ├── tavern-oauth/          # OIDC provider: authorize, token (+exchange), JWKS
+│   └── tavern-account/        # bnet login (all lines), web login, account API, UI
 └── bin/
     ├── oauth-server/          # composes tavern-oauth + tavern-db
     └── account-server/        # composes tavern-account + tavern-db
@@ -78,12 +90,13 @@ Each crate has one responsibility:
   and exposes repository functions (one module per aggregate). Compile-time
   checked queries via `sqlx::query!`.
 - **`tavern-oauth`** — the OIDC provider as an `axum` router: discovery,
-  authorize, the token grants (including Gen 3 RFC 8693 token-exchange for the
-  desktop app), token signing, JWKS, introspection, revocation.
-- **`tavern-account`** — a login-portal crate with per-generation routers
-  (Gen 2a JSONBnetChallenge, Gen 2b LoginForm + BnetSRP6, browser web login),
-  registration, the account-management API, and `askama` server-rendered UI.
-  All routers delegate to a shared ticket-mint module backed by `tavern-db` and
+  authorize, the token grants (including the desktop-app RFC 8693
+  token-exchange), token signing, JWKS, introspection, revocation.
+- **`tavern-account`** — the bnet-login service with one `/bnetserver/login/`
+  transport and a password-proof branch (plaintext for Vanilla, BnetSRP6v2
+  for TBC/WotLK/Cata), plus the browser web login, registration, the
+  account-management API, and `askama` server-rendered UI. All login paths
+  delegate to a shared ticket-mint module backed by `tavern-db` and
   `tavern-core`.
 
 Binaries stay thin: parse config, build the pool, mount the router, serve.
@@ -132,11 +145,11 @@ endpoints observed in the account-management traffic capture.
 A `revoked_tokens` table (by `jti`) is added if JWT access-token revocation is
 required; otherwise short lifetimes replace explicit revocation.
 
-## OAuth Provider (`tavern-oauth`) — Gen 3 transport
+## OAuth Provider (`tavern-oauth`)
 
-This is the Battle.net desktop app's (Phoenix) login transport: the app
-authenticates via BGS, receives a JWT, then exchanges it at `/token` for a
-DPLT token (RFC 8693 token-exchange). It is in MVP scope, not deferred.
+This serves the Battle.net desktop app's (Phoenix) login: the app authenticates
+via BGS, receives a JWT, then exchanges it at `/token` for a DPLT token (RFC
+8693 token-exchange). It is in MVP scope.
 
 Endpoints observed in the real service:
 
@@ -145,7 +158,7 @@ Endpoints observed in the real service:
 - `GET /authorize` — authorize endpoint. Renders consent or redirects to the
   account login; issues an authorization code.
 - `POST /token` — grant handlers:
-  `authorization_code`, `refresh_token`, `client_credentials`, and the Gen 3
+  `authorization_code`, `refresh_token`, `client_credentials`, and the
   desktop-app grant `urn:ietf:params:oauth:grant-type:token-exchange` (RFC
   8693), which exchanges a BGS JWT (`subject_token_type =
   urn:ietf:params:oauth:token-type:jwt`) for a DPLT (`requested_token_type =

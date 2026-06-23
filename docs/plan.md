@@ -3,24 +3,29 @@
 > **Status:** Plan. Nothing here is implemented yet. Each milestone leaves the
 > workspace building and tests passing.
 
-This plan bootstraps Tavern in atomic, verifiable units. Tavern serves
-three client generations, each with its own login wire format, all converging
-on one shared account/ticket backend (see `docs/architecture.md`):
+This plan bootstraps Tavern in atomic, verifiable units. Every game-client
+line logs in over the same `/bnetserver/login/` path with a `LoginForm`
+envelope, differing only in the password proof; the desktop app logs in via
+OAuth token-exchange. All paths converge on one shared account/ticket backend
+(see `docs/architecture.md`):
 
-- **Gen 2a** (1.13.x, 1.14.x Vanilla): `/client/login/external`, plaintext-over-TLS, no SRP.
-- **Gen 2b** (2.5.x TBC, 3.4.x WotLK, 4.4.x Cata): `/bnetserver/login/srp/`, BnetSRP6v2 (M4).
-- **Gen 3** (Battle.net desktop app): `/token` RFC 8693 token-exchange.
+- **1.13.x, 1.14.x Vanilla**: `/bnetserver/login/` + `LoginForm`, plaintext
+  (`sha_pass_hash`). (1.13.x's exact path is unconfirmed; assumed to match
+  1.14.x until a 1.13.x fork is available.)
+- **2.5.x TBC, 3.4.x WotLK, 4.4.x Cata**: `/bnetserver/login/` +
+  `/bnetserver/login/srp/` + `LoginForm`, BnetSRP6v2 (M4).
+- **Battle.net desktop app**: `/token` RFC 8693 token-exchange.
 
-Gen 1 (pre-Aurora 3.3.5a binary SRP6) is out of scope.
+The legacy 256-bit realm SRP6 (retail 2.4.3/3.3.5a) is out of scope.
 
 ## MVP Scope
 
 **In scope** (the MVP ends at Milestone 11):
 
-- Gen 2a, 2b, and 3 login transports plus the browser web login.
+- Game-client bnet login for all advertised lines, plus the browser web login.
 - Account registration, management API, and SSR UI.
 - The OIDC provider (discovery, authorize, token, userinfo, JWKS, revoke),
-  including the Gen 3 RFC 8693 token-exchange grant.
+  including the desktop-app RFC 8693 token-exchange grant.
 
 **Out of scope** (post-MVP, listed at the end):
 
@@ -201,33 +206,38 @@ generation's transport delegates to.
       client-side in the test, submit, assert a session and a one-time ticket.
 - [ ] Wrong password is rejected; a replayed ticket is rejected.
 
-### Milestone 8 — `tavern-account`: Gen 2a and Gen 2b game-client transports
+### Milestone 8 — `tavern-account`: game-client bnet login
 
-**Goal:** real game clients can log in.
+**Goal:** real game clients can log in over `/bnetserver/login/`.
 
 **Depends on:** Milestone 7.
 
 **Build:**
 
-- Gen 2b router (Cata Classic et al.): `POST /bnetserver/login/` and
-  `POST /bnetserver/login/srp/` with the `LoginForm` envelope; SRP challenge +
-  proof verification via M4; on success mint a login ticket. Companion paths
+- `POST /bnetserver/login/` (GET + POST) with the `LoginForm` envelope
+  (`inputs`: `account_name`, and either `password` or `public_A` +
+  `client_evidence_M1`).
+- Password-proof branch, selected by the stored credential scheme:
+  - Vanilla (plaintext): verify `sha_pass_hash` =
+    `SHA256(hex(SHA256(name)) + ":" + UPPER(password))`.
+  - TBC/WotLK/Cata (BnetSRP6v2): `POST /bnetserver/login/srp/` issues the SRP
+    challenge; the client returns `public_A` + `client_evidence_M1`; verify via
+    M4.
+- On success, mint a login ticket via the shared backend. Companion paths
   `/bnetserver/refreshLoginTicket/`, `/bnetserver/gameAccounts/`,
   `/bnetserver/authenticator/?token=`.
-- Gen 2a router (Vanilla): `POST /client/login/external?targetRegion=` with the
-  `JSONBnetChallenge` envelope; plaintext-over-TLS credential proof; mint a
-  login ticket via the shared backend.
-- Per-generation envelope codecs (`LoginForm`, `JSONBnetChallenge`).
+- The `LoginForm` protobuf codec (vendored from the management proto set).
 
 **Verify:**
 
-- [ ] Gen 2b integration test: challenge, compute `public_A` + `M1`, submit,
+- [ ] SRP-line integration test: challenge, compute `public_A` + `M1`, submit,
       assert a login ticket is issued and the client's computed session key
       matches.
-- [ ] Gen 2a integration test: submit `account_name` + `password`, assert a
-      login ticket is issued.
+- [ ] Plaintext-line integration test: submit `account_name` + `password`,
+      assert a login ticket is issued.
+- [ ] Wrong password is rejected for both proof schemes.
 
-### Milestone 9 — `tavern-oauth`: OIDC provider (Gen 3 transport)
+### Milestone 9 — `tavern-oauth`: OIDC provider (desktop-app transport)
 
 **Goal:** the full OAuth round-trip works, including the desktop-app grant.
 
@@ -235,8 +245,8 @@ generation's transport delegates to.
 
 **Approach:** hand-written endpoints over the `jsonwebtoken` wrapper (M5). An
 `oxide-auth` spike (decision 2026-06-23) confirmed hand-written is the lower-
-risk path; the Gen 3 token-exchange grant is non-standard and not covered by
-any library anyway.
+risk path; the desktop-app token-exchange grant is non-standard and not
+covered by any library anyway.
 
 **Build:**
 
@@ -244,7 +254,7 @@ any library anyway.
 - `GET /authorize` (consume the login ticket from query, validate client and
   redirect, mint an authorization code, redirect to callback).
 - `POST /token` with `authorization_code` and `refresh_token` grants (JWT
-  access, opaque rotatable refresh, ID token), plus the Gen 3
+  access, opaque rotatable refresh, ID token), plus the desktop-app
   `urn:ietf:params:oauth:grant-type:token-exchange` grant exchanging a BGS JWT
   for a DPLT.
 - `GET /userinfo`, `POST /revoke`, `POST /v2/check_token`.
@@ -254,7 +264,7 @@ any library anyway.
 - [ ] Integration test: authorize with a login ticket, exchange the code for
       tokens, decode and assert the access-token JWT claims, call userinfo.
 - [ ] Refresh-token grant rotates and revokes.
-- [ ] Gen 3 token-exchange test: a BGS JWT exchanges for a DPLT.
+- [ ] Desktop-app token-exchange test: a BGS JWT exchanges for a DPLT.
 
 ### Milestone 10 — `tavern-account`: management API and UI
 
@@ -289,8 +299,9 @@ any library anyway.
 
 **Verify:**
 
-- [ ] `cargo run` both servers; a scripted flow exercises Gen 2b login, the
-      browser web login, and the Gen 3 OAuth round-trip end to end.
+- [ ] `cargo run` both servers; a scripted flow exercises the SRP-line
+      bnet login, the browser web login, and the desktop-app OAuth round-trip
+      end to end.
 - [ ] `cargo clippy --workspace -- -D warnings` and `cargo nextest run` green
       across the workspace.
 
