@@ -12,3 +12,12 @@ repository.workspace = true
 chrono = { workspace = true }
 thiserror = { workspace = true }
 uuid = { workspace = true }
+# SRP6a crypto (Milestone 4). Pure-Rust; the crate stays I/O-free.
+sha2 = { workspace = true }
+pbkdf2 = { workspace = true }
+hmac = { workspace = true }
+digest = { workspace = true }
+num-bigint = { workspace = true }
+num-traits = { workspace = true }
+rand = { workspace = true }
+hex = { workspace = true }

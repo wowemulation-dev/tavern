@@ -47,6 +47,14 @@ askama = "0.12"
 # Crypto and randomness
 jsonwebtoken = "9"
 rand = "0.8"
+sha2 = "0.10"
+pbkdf2 = "0.12"
+hmac = "0.12"
+digest = "0.10"
+num-bigint = { version = "0.4", features = ["rand"] }
+num-integer = "0.1"
+num-traits = "0.2"
+hex = "0.4"
 
 # Observability
 tracing = "0.1"

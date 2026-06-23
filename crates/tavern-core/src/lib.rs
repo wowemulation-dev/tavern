@@ -6,12 +6,13 @@
 //! shared foundation imported by `tavern-db`, `tavern-oauth`, and
 //! `tavern-account`.
 //!
-//! Milestone 1 adds configuration, errors, and domain entities. Crypto helpers
-//! (SRP6a, JWT/JWKS) land in later milestones.
+//! Milestone 1 adds configuration, errors, and domain entities. SRP6a lands
+//! in Milestone 4 (`srp`). JWT/JWKS helpers land in a later milestone.
 
 pub mod config;
 pub mod domain;
 pub mod error;
+pub mod srp;
 
 pub use config::Config;
 pub use domain::{
