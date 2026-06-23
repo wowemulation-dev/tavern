@@ -64,8 +64,10 @@ impl Config {
             }
         }
 
-        let database_url =
-            validate_non_empty(KEY_DATABASE_URL, database_url.ok_or(Error::MissingConfig("DATABASE_URL"))?)?;
+        let database_url = validate_non_empty(
+            KEY_DATABASE_URL,
+            database_url.ok_or(Error::MissingConfig("DATABASE_URL"))?,
+        )?;
         let bind_addr = bind_addr.unwrap_or_else(|| Self::DEFAULT_BIND_ADDR.to_owned());
         let issuer_url = issuer_url.unwrap_or_else(|| Self::DEFAULT_ISSUER_URL.to_owned());
         let signing_key_path = signing_key_path
@@ -118,7 +120,10 @@ mod tests {
         assert_eq!(cfg.database_url, "postgres://localhost/tavern");
         assert_eq!(cfg.bind_addr, Config::DEFAULT_BIND_ADDR);
         assert_eq!(cfg.issuer_url, Config::DEFAULT_ISSUER_URL);
-        assert_eq!(cfg.signing_key_path, PathBuf::from(Config::DEFAULT_SIGNING_KEY_PATH));
+        assert_eq!(
+            cfg.signing_key_path,
+            PathBuf::from(Config::DEFAULT_SIGNING_KEY_PATH)
+        );
     }
 
     #[test]

@@ -17,10 +17,7 @@ pub enum Error {
 
     /// A configuration value was present but invalid.
     #[error("invalid configuration for {key}: {reason}")]
-    InvalidConfig {
-        key: &'static str,
-        reason: String,
-    },
+    InvalidConfig { key: &'static str, reason: String },
 }
 
 #[cfg(test)]
