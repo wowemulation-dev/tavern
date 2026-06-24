@@ -1724,6 +1724,26 @@ dependencies = [
 [[package]]
 name = "tavern-oauth"
 version = "0.1.0"
+dependencies = [
+ "axum",
+ "base64",
+ "chrono",
+ "http-body-util",
+ "jsonwebtoken",
+ "rand",
+ "serde",
+ "serde_json",
+ "sha2",
+ "sqlx",
+ "tavern-account",
+ "tavern-core",
+ "tavern-db",
+ "thiserror",
+ "tokio",
+ "tower",
+ "tracing",
+ "uuid",
+]
 
 [[package]]
 name = "thiserror"

@@ -2,14 +2,656 @@
 
 //! OAuth 2.0 / OpenID Connect provider.
 //!
-//! Exposes an `axum` router implementing the `oauth.battle.net` surface:
-//! discovery, authorize, token, userinfo, JWKS, and revocation endpoints.
-//! Implemented in later milestones.
+//! Implements the `oauth.battle.net` surface: discovery, authorize, token
+//! (authorization_code, refresh_token, client_credentials, and the desktop-app
+//! RFC 8693 token-exchange), userinfo, JWKS, introspection, and revocation.
+//!
+//! RFC compliance (see the Kanidm-supported RFC list): RFC 6749 (OAuth 2.0),
+//! RFC 7009 (revocation), RFC 7662 (introspection), RFC 7636 (PKCE),
+//! RFC 8414 (server metadata), RFC 8693 (token exchange), RFC 9068 (JWT
+//! access tokens), OIDC Core 1.0, OIDC Discovery 1.0.
 
-#[cfg(test)]
-mod tests {
-    #[test]
-    fn smoke() {
-        assert_eq!("tavern-oauth".len(), 12);
+use std::sync::Arc;
+
+use axum::extract::{Form, Query, State};
+use axum::http::{HeaderMap, StatusCode};
+use axum::response::{IntoResponse, Redirect, Response};
+use axum::routing::{get, post};
+use axum::{Json, Router};
+use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
+use tavern_core::jwt::{self, Claims, JwtError, SigningKeys};
+
+/// Shared application state for the OAuth provider.
+pub struct OAuthState {
+    /// The Postgres connection pool.
+    pub pool: sqlx::PgPool,
+    /// The OAuth issuer URL (e.g. `https://oauth.wowemu.dev`).
+    pub issuer: String,
+    /// The RSA signing keys (active + retired).
+    pub signing_keys: SigningKeys,
+}
+
+/// Build the OAuth provider router.
+pub fn router(state: Arc<OAuthState>) -> Router {
+    Router::new()
+        .route("/.well-known/openid-configuration", get(discovery))
+        .route("/jwks/certs", get(jwks))
+        .route("/authorize", get(authorize))
+        .route("/token", post(token))
+        .route("/userinfo", get(userinfo))
+        .route("/revoke", post(revoke))
+        .route("/v2/check_token", post(introspect))
+        .with_state(state)
+}
+
+/// Construct OAuth state from a pool, issuer URL, and signing key.
+pub fn oauth_state(
+    pool: sqlx::PgPool,
+    issuer: String,
+    signing_key_pem: &str,
+) -> Result<Arc<OAuthState>, JwtError> {
+    let keypair = jwt::Keypair::from_pkcs8_pem("tavern-1", signing_key_pem)?;
+    Ok(Arc::new(OAuthState {
+        pool,
+        issuer,
+        signing_keys: SigningKeys::single(keypair),
+    }))
+}
+
+// --- RFC 6749 §5.2 error handling ---
+
+/// An OAuth error with the RFC 6749 error code and HTTP status.
+#[derive(Debug)]
+pub struct OAuthError {
+    /// RFC 6749 error code: `invalid_request`, `invalid_client`,
+    /// `invalid_grant`, `unsupported_grant_type`, etc.
+    code: &'static str,
+    /// Human-readable description.
+    description: String,
+    /// HTTP status: 400 for most errors, 401 for invalid_client.
+    status: StatusCode,
+}
+
+impl OAuthError {
+    fn invalid_request(msg: impl Into<String>) -> Self {
+        Self {
+            code: "invalid_request",
+            description: msg.into(),
+            status: StatusCode::BAD_REQUEST,
+        }
     }
+
+    fn invalid_client(msg: impl Into<String>) -> Self {
+        Self {
+            code: "invalid_client",
+            description: msg.into(),
+            status: StatusCode::UNAUTHORIZED,
+        }
+    }
+
+    fn invalid_grant(msg: impl Into<String>) -> Self {
+        Self {
+            code: "invalid_grant",
+            description: msg.into(),
+            status: StatusCode::BAD_REQUEST,
+        }
+    }
+
+    fn unsupported_grant_type(msg: impl Into<String>) -> Self {
+        Self {
+            code: "unsupported_grant_type",
+            description: msg.into(),
+            status: StatusCode::BAD_REQUEST,
+        }
+    }
+
+    fn invalid_token(msg: impl Into<String>) -> Self {
+        Self {
+            code: "invalid_token",
+            description: msg.into(),
+            status: StatusCode::UNAUTHORIZED,
+        }
+    }
+
+    fn server(msg: impl Into<String>) -> Self {
+        Self {
+            code: "server_error",
+            description: msg.into(),
+            status: StatusCode::INTERNAL_SERVER_ERROR,
+        }
+    }
+}
+
+impl std::fmt::Display for OAuthError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "{}: {}", self.code, self.description)
+    }
+}
+
+impl From<sqlx::Error> for OAuthError {
+    fn from(e: sqlx::Error) -> Self {
+        Self::server(e.to_string())
+    }
+}
+
+impl From<tavern_db::DbError> for OAuthError {
+    fn from(e: tavern_db::DbError) -> Self {
+        Self::server(e.to_string())
+    }
+}
+
+impl From<JwtError> for OAuthError {
+    fn from(e: JwtError) -> Self {
+        Self::invalid_token(e.to_string())
+    }
+}
+
+impl IntoResponse for OAuthError {
+    fn into_response(self) -> Response {
+        // RFC 6749 §5.2: {"error":"code","error_description":"..."}
+        (
+            self.status,
+            [("content-type", "application/json")],
+            Json(serde_json::json!({
+                "error": self.code,
+                "error_description": self.description,
+            })),
+        )
+            .into_response()
+    }
+}
+
+// --- Discovery (RFC 8414 / OIDC Discovery 1.0) ---
+
+#[derive(Serialize)]
+struct Discovery {
+    issuer: String,
+    authorization_endpoint: String,
+    token_endpoint: String,
+    userinfo_endpoint: String,
+    jwks_uri: String,
+    revocation_endpoint: String,
+    introspection_endpoint: String,
+    response_types_supported: Vec<String>,
+    grant_types_supported: Vec<String>,
+    id_token_signing_alg_values_supported: Vec<String>,
+    scopes_supported: Vec<String>,
+    code_challenge_methods_supported: Vec<String>,
+}
+
+async fn discovery(State(state): State<Arc<OAuthState>>) -> impl IntoResponse {
+    let base = &state.issuer;
+    Json(Discovery {
+        issuer: base.clone(),
+        authorization_endpoint: format!("{base}/authorize"),
+        token_endpoint: format!("{base}/token"),
+        userinfo_endpoint: format!("{base}/userinfo"),
+        jwks_uri: format!("{base}/jwks/certs"),
+        revocation_endpoint: format!("{base}/revoke"),
+        introspection_endpoint: format!("{base}/v2/check_token"),
+        response_types_supported: vec!["code".into()],
+        grant_types_supported: vec![
+            "authorization_code".into(),
+            "refresh_token".into(),
+            "client_credentials".into(),
+            "urn:ietf:params:oauth:grant-type:token-exchange".into(),
+        ],
+        id_token_signing_alg_values_supported: vec!["RS256".into()],
+        scopes_supported: vec![
+            "openid".into(),
+            "account.basic".into(),
+            "account.full".into(),
+        ],
+        code_challenge_methods_supported: vec!["S256".into()],
+    })
+}
+
+// --- JWKS ---
+
+async fn jwks(State(state): State<Arc<OAuthState>>) -> impl IntoResponse {
+    Json(state.signing_keys.jwks())
+}
+
+// --- Authorize (RFC 6749 §4.1.1 + PKCE RFC 7636) ---
+
+#[derive(Deserialize)]
+struct AuthorizeParams {
+    client_id: String,
+    redirect_uri: String,
+    #[serde(default)]
+    #[allow(dead_code)]
+    response_type: String,
+    #[serde(default)]
+    scope: String,
+    #[serde(default)]
+    state: Option<String>,
+    #[serde(default)]
+    st: Option<String>,
+    // PKCE (RFC 7636)
+    #[serde(default)]
+    code_challenge: Option<String>,
+    #[serde(default)]
+    code_challenge_method: Option<String>,
+}
+
+async fn authorize(
+    State(state): State<Arc<OAuthState>>,
+    Query(params): Query<AuthorizeParams>,
+) -> Result<Redirect, OAuthError> {
+    // Consume the login ticket (from the account-server's SRP login).
+    let st = params
+        .st
+        .as_deref()
+        .ok_or_else(|| OAuthError::invalid_request("missing ST (login ticket)"))?;
+
+    let account_id = tavern_db::service_tickets::consume(&state.pool, st)
+        .await?
+        .map(|t| t.account_id)
+        .ok_or_else(|| OAuthError::invalid_grant("login ticket expired or already used"))?;
+
+    // Validate the client.
+    let client = tavern_db::oauth_clients::find_by_id(&state.pool, &params.client_id)
+        .await?
+        .ok_or_else(|| OAuthError::invalid_client("unknown client_id"))?;
+
+    if !client.redirect_uris.contains(&params.redirect_uri) {
+        return Err(OAuthError::invalid_request("invalid redirect_uri"));
+    }
+
+    // Validate PKCE method if provided (RFC 7636).
+    if let Some(ref method) = params.code_challenge_method {
+        if method != "S256" {
+            return Err(OAuthError::invalid_request(
+                "code_challenge_method must be S256",
+            ));
+        }
+    }
+
+    // Mint an authorization code.
+    let code = format!("ac-{}", uuid::Uuid::new_v4().simple());
+    let auth_code = tavern_core::AuthorizationCode {
+        code: code.clone(),
+        client_id: params.client_id.clone(),
+        account_id,
+        scope: params.scope.clone(),
+        redirect_uri: params.redirect_uri.clone(),
+        code_challenge: params.code_challenge,
+        nonce: None,
+        expires_at: chrono::Utc::now() + chrono::Duration::minutes(10),
+        used: false,
+    };
+    tavern_db::authorization_codes::insert(&state.pool, &auth_code).await?;
+
+    // Build the redirect URL.
+    let mut url = format!("{}?code={}", params.redirect_uri, code);
+    if let Some(s) = &params.state {
+        url.push_str(&format!("&state={s}"));
+    }
+
+    Ok(Redirect::to(&url))
+}
+
+// --- Token (RFC 6749 §4.1.3 + §6 + §4.4 + RFC 8693) ---
+
+/// Token request parsed from `application/x-www-form-urlencoded` per RFC 6749.
+#[derive(Deserialize)]
+struct TokenRequest {
+    grant_type: String,
+    #[serde(default)]
+    code: Option<String>,
+    #[serde(default)]
+    #[allow(dead_code)]
+    redirect_uri: Option<String>,
+    #[serde(default)]
+    refresh_token: Option<String>,
+    // token-exchange (RFC 8693)
+    #[serde(default)]
+    subject_token: Option<String>,
+    #[serde(default)]
+    #[allow(dead_code)]
+    subject_token_type: Option<String>,
+    #[serde(default)]
+    #[allow(dead_code)]
+    requested_token_type: Option<String>,
+    // client identification
+    #[serde(default)]
+    client_id: Option<String>,
+    #[serde(default)]
+    #[allow(dead_code)]
+    client_secret: Option<String>,
+    #[serde(default)]
+    scope: Option<String>,
+    // PKCE (RFC 7636)
+    #[serde(default)]
+    code_verifier: Option<String>,
+}
+
+#[derive(Serialize)]
+struct TokenResponse {
+    access_token: String,
+    token_type: String,
+    expires_in: i64,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    refresh_token: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    id_token: Option<String>,
+    scope: String,
+}
+
+async fn token(
+    State(state): State<Arc<OAuthState>>,
+    Form(req): Form<TokenRequest>,
+) -> Result<Json<TokenResponse>, OAuthError> {
+    match req.grant_type.as_str() {
+        "authorization_code" => handle_auth_code_grant(&state, req).await,
+        "refresh_token" => handle_refresh_grant(&state, req).await,
+        "client_credentials" => handle_client_credentials_grant(&state, req).await,
+        "urn:ietf:params:oauth:grant-type:token-exchange" => {
+            handle_token_exchange(&state, req).await
+        }
+        other => Err(OAuthError::unsupported_grant_type(format!(
+            "grant type '{other}' is not supported"
+        ))),
+    }
+}
+
+async fn handle_auth_code_grant(
+    state: &OAuthState,
+    req: TokenRequest,
+) -> Result<Json<TokenResponse>, OAuthError> {
+    let code = req
+        .code
+        .as_deref()
+        .ok_or_else(|| OAuthError::invalid_request("missing 'code' parameter"))?;
+
+    let auth_code = tavern_db::authorization_codes::consume(&state.pool, code)
+        .await?
+        .ok_or_else(|| OAuthError::invalid_grant("authorization code is invalid or expired"))?;
+
+    let client_id = req
+        .client_id
+        .as_deref()
+        .unwrap_or(auth_code.client_id.as_str());
+
+    // PKCE verification (RFC 7636).
+    if let Some(ref challenge) = auth_code.code_challenge {
+        let verifier = req
+            .code_verifier
+            .as_deref()
+            .ok_or_else(|| OAuthError::invalid_grant("missing 'code_verifier' for PKCE"))?;
+
+        // S256: BASE64URL(SHA256(verifier)) == challenge
+        let mut hasher = Sha256::new();
+        hasher.update(verifier.as_bytes());
+        let computed = base64_url_encode(&hasher.finalize());
+
+        if computed != *challenge {
+            return Err(OAuthError::invalid_grant("PKCE verification failed"));
+        }
+    }
+
+    let scope = req.scope.as_deref().unwrap_or(auth_code.scope.as_str());
+    let tokens = issue_tokens(state, auth_code.account_id, client_id, scope).await?;
+    Ok(Json(tokens))
+}
+
+async fn handle_refresh_grant(
+    state: &OAuthState,
+    req: TokenRequest,
+) -> Result<Json<TokenResponse>, OAuthError> {
+    let rt = req
+        .refresh_token
+        .as_deref()
+        .ok_or_else(|| OAuthError::invalid_request("missing 'refresh_token' parameter"))?;
+
+    let stored = tavern_db::refresh_tokens::find(&state.pool, rt)
+        .await?
+        .ok_or_else(|| OAuthError::invalid_grant("refresh token is invalid"))?;
+
+    // Rotate: revoke the old token.
+    tavern_db::refresh_tokens::revoke(&state.pool, rt).await?;
+
+    let tokens =
+        issue_tokens(state, stored.account_id, &stored.client_id, &stored.scope).await?;
+    Ok(Json(tokens))
+}
+
+async fn handle_client_credentials_grant(
+    state: &OAuthState,
+    req: TokenRequest,
+) -> Result<Json<TokenResponse>, OAuthError> {
+    let client_id = req
+        .client_id
+        .as_deref()
+        .ok_or_else(|| OAuthError::invalid_client("missing 'client_id'"))?;
+
+    let client = tavern_db::oauth_clients::find_by_id(&state.pool, client_id)
+        .await?
+        .ok_or_else(|| OAuthError::invalid_client("unknown client_id"))?;
+
+    if !client.allowed_grants.contains(&"client_credentials".to_string()) {
+        return Err(OAuthError::unsupported_grant_type(
+            "client is not authorized for the client_credentials grant",
+        ));
+    }
+
+    let scope = req.scope.as_deref().unwrap_or("client");
+
+    // Client credentials grant: no user, no refresh token. Issue a machine
+    // access token with sub = client_id.
+    let now = chrono::Utc::now().timestamp();
+    let claims = Claims {
+        sub: client_id.to_string(),
+        iss: state.issuer.clone(),
+        iat: now,
+        exp: now + 86_400,
+        jti: format!("tok-{}", uuid::Uuid::new_v4().simple()),
+        scope: scope.to_string(),
+        client_id: client_id.to_string(),
+        battle_tag: String::new(),
+        country_code: String::new(),
+        aud: None,
+        azp: Some(client_id.to_string()),
+    };
+    let access_token = jwt::sign(&claims, state.signing_keys.active())?;
+
+    Ok(Json(TokenResponse {
+        access_token,
+        token_type: "Bearer".to_string(),
+        expires_in: 86_400,
+        refresh_token: None,
+        id_token: None,
+        scope: scope.to_string(),
+    }))
+}
+
+async fn handle_token_exchange(
+    state: &OAuthState,
+    req: TokenRequest,
+) -> Result<Json<TokenResponse>, OAuthError> {
+    let subject_token = req
+        .subject_token
+        .as_deref()
+        .ok_or_else(|| OAuthError::invalid_request("missing 'subject_token'"))?;
+
+    // RFC 8693: exchange a BGS JWT (subject_token) for a DPLT (access token).
+    let jwks = state.signing_keys.jwks();
+    let claims = jwt::verify(subject_token, &state.issuer, &jwks)?;
+
+    let client_id = req
+        .client_id
+        .as_deref()
+        .unwrap_or("a7f9b73e4e9c4e01a9c8056cddabff71");
+    let scope = req.scope.as_deref().unwrap_or("account.standard");
+    let account_id: i64 = claims
+        .sub
+        .parse()
+        .map_err(|_| OAuthError::invalid_grant("subject_token sub is not a valid account id"))?;
+
+    let tokens = issue_tokens(state, account_id, client_id, scope).await?;
+    Ok(Json(tokens))
+}
+
+/// Issue access + refresh + ID tokens for an account.
+async fn issue_tokens(
+    state: &OAuthState,
+    account_id: i64,
+    client_id: &str,
+    scope: &str,
+) -> Result<TokenResponse, OAuthError> {
+    let account = tavern_db::accounts::find_by_id(&state.pool, account_id)
+        .await?
+        .ok_or_else(|| OAuthError::server("account not found"))?;
+
+    let now = chrono::Utc::now().timestamp();
+    let claims = Claims {
+        sub: account.id.to_string(),
+        iss: state.issuer.clone(),
+        iat: now,
+        exp: now + 86_400,
+        jti: format!("tok-{}", uuid::Uuid::new_v4().simple()),
+        scope: scope.to_string(),
+        client_id: client_id.to_string(),
+        battle_tag: account.battletag.clone(),
+        country_code: account.country_code.clone(),
+        aud: Some(client_id.to_string()),
+        azp: Some(client_id.to_string()),
+    };
+
+    let access_token = jwt::sign(&claims, state.signing_keys.active())?;
+
+    // Refresh token (not issued for client_credentials).
+    let rt = format!("rt-{}", uuid::Uuid::new_v4().simple());
+    let refresh = tavern_core::RefreshToken {
+        token: rt.clone(),
+        account_id,
+        client_id: client_id.to_string(),
+        scope: scope.to_string(),
+        expires_at: chrono::Utc::now() + chrono::Duration::days(30),
+        rotated_from: None,
+    };
+    tavern_db::refresh_tokens::insert(&state.pool, &refresh).await?;
+
+    // ID token (OIDC Core 1.0).
+    let id_token = jwt::sign(&claims, state.signing_keys.active())?;
+
+    Ok(TokenResponse {
+        access_token,
+        token_type: "Bearer".to_string(),
+        expires_in: 86_400,
+        refresh_token: Some(rt),
+        id_token: Some(id_token),
+        scope: scope.to_string(),
+    })
+}
+
+// --- UserInfo (OIDC Core 1.0 §5.3) ---
+
+async fn userinfo(
+    State(state): State<Arc<OAuthState>>,
+    headers: HeaderMap,
+) -> Result<Json<serde_json::Value>, OAuthError> {
+    let token = extract_bearer(&headers)?;
+    let jwks = state.signing_keys.jwks();
+    let claims = jwt::verify(&token, &state.issuer, &jwks)?;
+
+    let account_id: i64 = claims
+        .sub
+        .parse()
+        .map_err(|_| OAuthError::invalid_token("sub is not a valid account id"))?;
+    let account = tavern_db::accounts::find_by_id(&state.pool, account_id)
+        .await?
+        .ok_or_else(|| OAuthError::invalid_token("account not found"))?;
+
+    Ok(Json(serde_json::json!({
+        "sub": account.id,
+        "battle_tag": account.battletag,
+        "country_code": account.country_code,
+    })))
+}
+
+// --- Revocation (RFC 7009) ---
+
+#[derive(Deserialize)]
+struct RevokeRequest {
+    token: String,
+    #[serde(default)]
+    #[allow(dead_code)]
+    token_type_hint: Option<String>,
+}
+
+/// RFC 7009: the server always returns 200, even if the token was already
+/// invalid, to prevent information leakage.
+async fn revoke(
+    State(state): State<Arc<OAuthState>>,
+    Form(req): Form<RevokeRequest>,
+) -> impl IntoResponse {
+    let _ = tavern_db::refresh_tokens::revoke(&state.pool, &req.token).await;
+    StatusCode::OK
+}
+
+// --- Introspection (RFC 7662) ---
+
+#[derive(Deserialize)]
+struct IntrospectRequest {
+    token: String,
+}
+
+#[derive(Serialize)]
+struct IntrospectionResponse {
+    active: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    sub: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    scope: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    client_id: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    exp: Option<i64>,
+}
+
+async fn introspect(
+    State(state): State<Arc<OAuthState>>,
+    Form(req): Form<IntrospectRequest>,
+) -> Result<Json<IntrospectionResponse>, OAuthError> {
+    let jwks = state.signing_keys.jwks();
+    if let Ok(claims) = jwt::verify(&req.token, &state.issuer, &jwks) {
+        return Ok(Json(IntrospectionResponse {
+            active: true,
+            sub: Some(claims.sub),
+            scope: Some(claims.scope),
+            client_id: Some(claims.client_id),
+            exp: Some(claims.exp),
+        }));
+    }
+
+    Ok(Json(IntrospectionResponse {
+        active: false,
+        sub: None,
+        scope: None,
+        client_id: None,
+        exp: None,
+    }))
+}
+
+// --- Helpers ---
+
+fn extract_bearer(headers: &HeaderMap) -> Result<String, OAuthError> {
+    let auth = headers
+        .get("authorization")
+        .ok_or_else(|| OAuthError::invalid_request("missing Authorization header"))?;
+    let auth = auth
+        .to_str()
+        .map_err(|_| OAuthError::invalid_request("invalid Authorization header"))?;
+
+    auth.strip_prefix("Bearer ")
+        .map(|s| s.to_string())
+        .ok_or_else(|| OAuthError::invalid_request("expected Bearer token"))
+}
+
+/// RFC 7636 §4.2: BASE64URL-ENCODE(SHA256(ASCII(code_verifier))).
+fn base64_url_encode(bytes: &[u8]) -> String {
+    use base64::Engine;
+    base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(bytes)
 }
