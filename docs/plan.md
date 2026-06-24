@@ -403,39 +403,49 @@ flow completes with `oauth2c`.
 
 **Build:**
 
-The creation flow mirrors the real `account.battle.net` multi-step wizard.
-Each step is a `POST /creation/flow/creation-full/step/<step>` with `_csrf`,
-session state in cookies, and a `flow-resume-context` cookie carrying the
-original OAuth callback URL.
+The creation flow mirrors the real `account.battle.net` multi-step wizard,
+verified against the captured `account-creation-flow-network-2026-05-29.har`
+trace. Each step is a `POST /creation/flow/creation-full/step/<step>` with
+`_csrf`, session state in cookies, and a `flow-resume-context` cookie
+carrying the original OAuth callback URL.
 
-- **Step endpoint `POST /creation/flow/creation-full/step/{step}`** for the
-  steps observed in the capture, with the fields each accepts:
+The observed step order from the capture (not the spec's logical table):
+
+- **`POST /creation/flow/creation-full/step/{step}`** for the steps in the
+  order the capture shows them:
   1. `get-started` — `_csrf`, `country`, `dob-year`, `dob-month`, `dob-day`.
+     (Not in this capture — likely completed before tracing began; documented
+     in the spec's step table.)
   2. `provide-name` — `_csrf`, `firstName`, `lastName`.
   3. `provide-credentials` — `_csrf`, `email`, `phone-number` (optional).
-  4. `legal-and-opt-ins` — `_csrf`, `tou-agreements-implicit`
+  4. `sms-captcha-gate` — `_csrf`, Arkose captcha token. Returns **302**
+     (redirects to the Arkose challenge widget, then back). Stubbed: accepted,
+     no actual captcha verification.
+  5. `phone-number-verification` — `_csrf`, `sms-verification-code` (6-digit).
+     Stubbed: accepted, no SMS sent.
+  6. `legal-and-opt-ins` — `_csrf`, `tou-agreements-implicit`
      (ToS UUID;version), `opt-in-blizzard-news-special-offers` (true/false).
-  5. `set-password` — `_csrf`, `password`. On this step the account is
-     created: call `registration::register()` to store both credential
-     schemes (M7) and create the default game account.
-  6. `set-battletag` — `_csrf`, `battletag`.
-  - Steps `phone-number-verification` and `sms-captcha-gate` are anti-abuse
-    controls: stubbed (no SMS provider), accepted but no verification enforced.
+  7. `set-password` — `_csrf`, `password`. **Account is created on this
+     step**: call `registration::register()` to store both credential schemes
+     (M7) and create the default game account.
+  8. `set-battletag` — `_csrf`, `battletag`. Returns **200** (the SPA
+     navigates client-side after; no 302 redirect in the capture).
 - **`GET /creation/flow/creation-full`** — the creation SPA / wizard page.
-- **`GET /creation/flow/creation-full/back`** — navigate back one step.
+  `GET /creation/flow/creation-full/back` — navigate back one step (observed
+  between `provide-credentials` and `sms-captcha-gate`).
 - **`GET /creation/api/battletag-suggestion`** — generates a random BattleTag
-  suggestion.
+  suggestion (the capture shows 20 calls as the user browsed suggestions).
 - **Flow state cookies:** `flow-resume-context` (carries `callback-url`,
-  `actor`, `app`, `continuation-type`, `flowTrackingId`,
-  `accountIdentifier`), `SESSION`, CSRF token. After the final step, the
-  server follows the `continuation-type=RETURN_TO_REFERRER` to redirect to
-  the original `callback-url` (the OAuth authorize endpoint) with a login
-  ticket.
-- **Welcome email:** after account creation, send a welcome email with an
-  email-verification link (`/overview?ticket=<encrypted>`). The email
-  language is determined by the GeoIP region. Requires an SMTP config
-  (`SMTP_HOST`, `SMTP_PORT`, `SMTP_FROM`) and a `lettre` dependency. The
-  verification link sets `email_verified = true` on the account when visited.
+  `actor`, `app`, `continuation-type=RETURN_TO_REFERRER`, `flowTrackingId`,
+  `accountIdentifier`), `SESSION`, `AccountManagement-State`
+  (= `ACCOUNT_CREATION`), `XSRF-TOKEN`, `SESSIONID`. After the final step,
+  the SPA follows the `callback-url` to the OAuth authorize endpoint with a
+  login ticket.
+- **Welcome email** (from the oauth-oidc spec, not the network capture):
+  sent after account creation with an email-verification link
+  (`/overview?ticket=<encrypted>`). Email language determined by GeoIP region.
+  Requires SMTP config (`SMTP_HOST`, `SMTP_PORT`, `SMTP_FROM`) and a `lettre`
+  dependency. Visiting the verification link sets `email_verified = true`.
 - **`GET /authorize` redirect:** when the authorize endpoint receives a
   request without a valid `st` (login ticket), it redirects to
   `account/login/{locale}/?ref=<full-authorize-url>` so the flow continues
