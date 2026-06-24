@@ -235,7 +235,7 @@ generation's transport delegates to.
 - On success, mint a login ticket via the shared backend. Companion paths
   `/bnetserver/refreshLoginTicket/`, `/bnetserver/gameAccounts/`,
   `/bnetserver/authenticator/?token=`.
-- The `LoginForm` protobuf codec (vendored from the management proto set).
+- The `LoginForm` protobuf codec (vendored from the reference proto set).
 
 **Verify:**
 
@@ -332,17 +332,207 @@ covered by any library anyway.
 - [ ] `cargo clippy --workspace -- -D warnings` and `cargo nextest run` green
       across the workspace.
 
+## Wire-format correction
+
+### Milestone 12 — Correct HTTP wire format against captures
+
+**Goal:** fix every wire-format mismatch between M7–M10 and the real
+`account.battle.net` / `oauth.battle.net` captures. The SRP math, JWT signing,
+and repository patterns are correct — only the HTTP layer (content types,
+field names, cookie chains, CSRF, redirect chains) needs correction.
+
+**Depends:** Milestone 11.
+
+**Scope:** `tavern-account` handlers (login, api, bnet) and `tavern-oauth`
+handlers (authorize, token, claims). No changes to `tavern-core` crypto or
+`tavern-db` repositories (except the `Claims` struct in `tavern-core/jwt.rs`
+which gains fields).
+
+#### A. Login flow — form-encoded two-step (`tavern-account/src/login.rs`)
+
+Source of truth: the SRP login network capture, steps A.1–A.4.
+
+Current state: JSON API (`POST /login/srp` with `{account_name}`, `POST
+/login/{locale}/password` with JSON proof). WRONG.
+
+Correct wire format:
+
+1. **`POST /login/{locale}/`** — email submission. Form-encoded
+   (`Content-Type: application/x-www-form-urlencoded`). Fields:
+   `accountName=<email>`, `srpEnabled=false`, `csrftoken=<uuid>`,
+   `sessionTimeout=<epoch_ms>`. If the account exists → **302** to
+   `/login/{locale}/password?ref=...&app=bas`. If not → **302** to
+   `/creation/` with `error-code: INVALID_ACCOUNT` header. Sets `bnet.extra`
+   cookie. Response header: `authentication-state: LOGIN_CREDENTIAL`.
+2. **`POST /login/srp?csrfToken=true`** — SRP challenge (AJAX, JSON).
+   Request: `{"inputs":[{"input_id":"account_name","value":"<email>"}]}`
+   with `X-Requested-With: XMLHttpRequest`.
+   Response: `{"modulus":"...","generator":"2","hash_function":"SHA-256",
+   "username":"<sha256-hex>","salt":"<hex>","public_B":"<hex>",
+   "version":2,"iterations":15000,"eligible_credential_upgrade":false,
+   "csrf_token":"<uuid>"}`.
+3. **`POST /login/{locale}/password`** — SRP proof. Form-encoded. Fields:
+   `username`, `password=................` (dots), `useSrp=true`,
+   `publicA=<512-hex>`, `clientEvidenceM1=<64-hex>`, `srpEnabled=true`,
+   `persistLogin=on`, `csrftoken=<uuid>`, `accountName=<email>`,
+   `usePasskey=false`. On success → **302** to
+   `oauth/authorize?...&ST=<region>-<32hex>-<accountId>&flowTrackingId=`.
+   Sets SSO cookies (see C below). Response header:
+   `authentication-state: DONE`.
+
+**Validation gates (integration tests):**
+
+- [ ] `POST /login/en/` with form-encoded `accountName` returns 302 to
+      `/login/en/password`. Captured at A.1.
+- [ ] `POST /login/srp?csrfToken=true` request body matches
+      `{inputs:[{input_id,value}]}` format. Response includes all 9 fields
+      including `csrf_token`. Captured at A.3.
+- [ ] `POST /login/en/password` accepts form-encoded body with all 11 fields.
+      Returns 302 to oauth/authorize with `ST=<region>-<hex>-<id>`. Captured
+      at A.4.
+- [ ] `authentication-state` header present on all login responses
+      (`LOGIN_CREDENTIAL`, `DONE`).
+- [ ] Wrong password returns 302 to `/login/en/password` with
+      `error-code: INVALID_CREDENTIALS` header.
+
+#### B. Service ticket format
+
+Source: A.4 ST param.
+
+Current: `ST-<uuid>`. Correct: `<REGION>-<32-char-hex>-<accountId>` (e.g.,
+`KR-c0900ff7c7ee06fcbb292fca558c4313-1505337751`).
+
+**Validation gate:**
+
+- [ ] `mint_login_ticket` returns `<region>-<32hex>-<accountId>`. The region
+      is configurable (default `US`); the hex is random; the accountId is the
+      numeric account id.
+
+#### C. SSO cookies after login
+
+Source: A.4 Set-Cookie headers.
+
+Current: none (M12 browser milestone planned a single SESSIONID).
+
+Correct: 6 cookies set on `Domain=battle.net`, all `Secure; HttpOnly;
+SameSite=None`:
+
+| Cookie | Path | Max-Age | Purpose |
+| --- | --- | --- | --- |
+| `BA-tassadar` | `/login` | ~1yr | Session handle |
+| `BA-tassadar-login.key` | `/` | ~1yr | Cross-domain SSO key |
+| `login.key` | `/` | ~1yr | Same value as above |
+| `opt` | `/` | ~1yr | Opt-in flag |
+| `BA-tassadar-cl` | `/login` | session | Client nonce |
+| `cl` | `/login` | session | Same as BA-tassadar-cl |
+
+Tavern sets `login.key` (= `BA-tassadar-login.key`, same random hex) and `opt`.
+The `BA-tassadar*` and `cl` cookies are on `/login` and don't reach the OAuth
+or management hosts — they can be set but are not critical for the MVP flow.
+
+**Validation gate:**
+
+- [ ] After successful `POST /login/{locale}/password`, at least `login.key`
+      and `opt` cookies are set on the response.
+
+#### D. OAuth authorize — two-hop redirect + code format
+
+Source: A.5–A.6.
+
+Current: single-hop, code = `ac-<uuid>`. Correct:
+
+1. `GET /authorize?...&ST=<ticket>` → **302** to `/authorize?...` (ST stripped).
+   Sets `SESSIONID` cookie (oauth session).
+2. `GET /authorize?...` → **303** to
+   `<redirect_uri>?code=<REGION>STP<40-uppercase-alnum>&state=<state>`.
+   Sets `SESSIONID` (oauth, HttpOnly).
+
+Code format: `<REGION>STP<random>` — 40 uppercase alphanumeric chars, e.g.,
+`KRSTPFJSTPJKQ6VFFEGAONXJGN94KKM8FA`.
+
+**Validation gates:**
+
+- [ ] `GET /authorize?...&ST=...` returns 302 to the same URL without ST.
+      Captured at A.5.
+- [ ] `GET /authorize?...` (no ST) returns 303 to the redirect_uri with
+      `code=<REGION>STP<40-chars>` and `state=<echoed>`. Captured at A.6.
+- [ ] Authorization code is 40 uppercase alphanumeric chars.
+
+#### E. Management API — XSRF double-submit + bootstrap
+
+Source: A.7, C.1–C.25.
+
+Current: `X-Account-Id` header for auth. Correct:
+
+1. **Session:** `SESSIONID` cookie (base64-encoded UUID, 30-min TTL, HttpOnly).
+2. **CSRF:** `XSRF-TOKEN` cookie (UUID, NOT HttpOnly — JS-readable). Echoed as
+   `X-XSRF-TOKEN` request header on every `/api/*` call.
+3. **Bootstrap:** `POST /api/` (empty body, no CSRF) returns
+   `{accountId, authenticated, loginUri, logoutUri, accountCompletion,
+   userIp}`. This is the SPA's first call.
+4. **Userinfo:** `GET /api/user` (no XSRF header) returns basic identity.
+5. **All other `/api/*`** require the `X-XSRF-TOKEN` header.
+6. **Callback exchange:** `GET /callback/oauth2/code/<client>?code=...&state=...`
+   exchanges the code server-side, sets `SESSIONID` (30-min) + `XSRF-TOKEN`.
+
+**Validation gates:**
+
+- [ ] After OAuth callback, `SESSIONID` cookie (30-min TTL) and
+      `XSRF-TOKEN` cookie are set. Captured at A.7.
+- [ ] `POST /api/` (no XSRF) returns `{accountId, authenticated:true,...}`.
+      Captured at C.1/A.9.2.
+- [ ] `/api/*` without `X-XSRF-TOKEN` header returns 403. With the header
+      returns data. Captured at C.*.
+
+#### F. ID token claims + userinfo casing
+
+Source: Section 7 (captured ID token), Section 8 (userinfo).
+
+Current `Claims` struct: `sub, iss, iat, exp, jti, scope, client_id,
+battle_tag, country_code, aud, azp`. Missing 10 fields.
+
+Correct ID token claims (add to `tavern-core/src/jwt.rs::Claims`):
+
+`birth_date`, `first_name`, `last_name`, `mobile_number`,
+`account_identifier`, `verified_email_address_flag`, `employee_flag`,
+`nonce`, `at_hash`, `country_id`.
+
+Casing fix: `userinfo` returns `battletag` (lowercase); `id_token` returns
+`battle_tag` (snake_case). Tavern must produce both spellings per endpoint.
+
+**Validation gates:**
+
+- [ ] ID token contains all 17 claims from the captured JWT (Section 7).
+- [ ] `/userinfo` returns `battletag` (lowercase), not `battle_tag`.
+- [ ] `/userinfo` returns `id` (numeric) in addition to `sub`.
+
+#### G. Creation flow wire format (plan correction for M15)
+
+Source: the account creation network capture, steps B.1–B.12.
+
+The creation steps use `multipart/form-data` (NOT JSON), `_csrf` (NOT
+`csrftoken`), and hyphenated field names (`first-name`, `last-name`,
+`phone-number`, `sms-verification-code`, `opt-in-blizzard-news-special-offers`,
+`tou-agreements-implicit`). Each step's response embeds the next `_csrf` token
+in HTML. This is documented here for the M15 creation milestone.
+
+**Validation gate (for M15, not this milestone):**
+
+- [ ] Creation step POSTs accept `multipart/form-data` with `_csrf` field
+      and hyphenated field names matching the capture.
+
 ## Browser flow milestones
 
 Three wiring milestones close the gaps identified in the M11 assessment so the
-browser experience works end-to-end.
+browser experience works end-to-end. They depend on M12 (wire-format
+correction).
 
-### Milestone 12 — Browser login flow: session cookie + redirect chain
+### Milestone 13 — Browser login flow: session cookie + redirect chain
 
 **Goal:** a human can log in via the browser and reach the OAuth authorize
 flow.
 
-**Depends:** Milestone 11.
+**Depends:** Milestones 11, 12.
 
 **Build:**
 
@@ -366,12 +556,12 @@ flow.
       an `X-Account-Id` header.
 - [ ] `/logout` clears the cookie and subsequent requests are unauthenticated.
 
-### Milestone 13 — Browser-side SRP computation
+### Milestone 14 — Browser-side SRP computation
 
 **Goal:** the login page computes the SRP proof client-side so the password
 never leaves the browser.
 
-**Depends:** Milestone 12.
+**Depends:** Milestone 13.
 
 **Build:**
 
@@ -380,7 +570,7 @@ never leaves the browser.
   challenge from `/login/srp`, computes `publicA` and `clientEvidenceM1` from
   the password using the challenge parameters (PBKDF2-HMAC-SHA-512, SHA-256
   padded-pair hashing), and submits the proof to `/login/{locale}/password`.
-  This mirrors the real `srp-client.js` / `srp6a-routines.worker.js`.
+  This mirrors the real client-side SRP implementation.
 - The login page (`login.html` template) is updated to use this module instead
   of the current placeholder message.
 
@@ -393,19 +583,18 @@ never leaves the browser.
       POST).
 - [ ] Wrong password is rejected and an error is shown on the login page.
 
-### Milestone 14 — Account creation flow and OAuth authorize → callback
+### Milestone 15 — Account creation flow and OAuth authorize → callback
 
 **Goal:** new accounts can be created via the multi-step browser flow, a
 welcome email is sent, and the full browser-driven OAuth authorization_code
 flow completes with `oauth2c`.
 
-**Depends:** Milestone 13.
+**Depends:** Milestone 14.
 
 **Build:**
 
 The creation flow mirrors the real `account.battle.net` multi-step wizard,
-verified against the captured `account-creation-flow-network-2026-05-29.har`
-trace. Each step is a `POST /creation/flow/creation-full/step/<step>` with
+verified against the captured creation flow trace. Each step is a `POST /creation/flow/creation-full/step/<step>` with
 `_csrf`, session state in cookies, and a `flow-resume-context` cookie
 carrying the original OAuth callback URL.
 

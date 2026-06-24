@@ -2,7 +2,7 @@
 
 //! Key derivation for the Battle.net `BnetSRP6v2` SRP variant.
 //!
-//! Implements TrinityCore `BnetSRP6v2Base::CalculateX`:
+//! Implements the reference implementation `BnetSRP6v2Base::CalculateX`:
 //! PBKDF2-HMAC-SHA-512 over `"username:password"` with the stored salt, 15000
 //! iterations, 64 derived bytes; interpret big-endian as a signed
 //! two's-complement integer (subtract `2^512` when the high bit is set);
@@ -38,7 +38,7 @@ pub(crate) fn compute_x(
     pbkdf2_hmac::<Sha512>(input.as_bytes(), salt, iterations, &mut dk);
 
     // Big-endian two's-complement: from_signed_bytes_be treats the high bit of
-    // the first byte as the sign, matching TrinityCore's `if (xBytes[0] &
+    // the first byte as the sign, matching the reference implementation's `if (xBytes[0] &
     // 0x80) x -= 2^512`.
     let mut x = BigInt::from_signed_bytes_be(&dk);
 

@@ -2,7 +2,7 @@
 
 //! Byte encodings for the Battle.net `BnetSRP6v2` SRP variant.
 //!
-//! All encodings are big-endian (TrinityCore passes `littleEndian = false`
+//! All encodings are big-endian (the reference implementation passes `littleEndian = false`
 //! everywhere in `BnetSRP6`; the little-endian default is never used). Two
 //! distinct paddings are in play:
 //!
@@ -23,7 +23,7 @@ pub(crate) const FIELD_WIDTH: usize = 256;
 /// Uppercase the ASCII (Latin) characters of `s`, leaving all other code points
 /// unchanged.
 ///
-/// Mirrors TrinityCore's `Utf8ToUpperOnlyLatin` for ASCII input. Battle.net
+/// Mirrors the reference implementation's `Utf8ToUpperOnlyLatin` for ASCII input. Battle.net
 /// account logins are ASCII email addresses, so this is equivalent for the
 /// inputs Tavern handles.
 pub(crate) fn upper_latin(s: &str) -> String {
@@ -42,7 +42,7 @@ pub(crate) fn upper_latin(s: &str) -> String {
 ///
 /// This is the 64-character string the server sends as the challenge `username`
 /// field and feeds verbatim into the PBKDF2 input `"username:password"`. It is
-/// uppercase hex because TrinityCore's `ByteArrayToHexStr` formats with
+/// uppercase hex because the reference implementation's `ByteArrayToHexStr` formats with
 /// `{::02X}`.
 pub fn srp_username(login: &str) -> String {
     let upper = upper_latin(login);
@@ -52,7 +52,7 @@ pub fn srp_username(login: &str) -> String {
 
 /// Fixed-width big-endian encoding, zero-left-padded to `width` bytes.
 ///
-/// Equivalent to TrinityCore `ToByteArray<width>(false)` / OpenSSL
+/// Equivalent to the reference implementation `ToByteArray<width>(false)` / OpenSSL
 /// `BN_bn2binpad`. Panics if the value needs more than `width` bytes (it must
 /// be strictly less than the modulus).
 pub(crate) fn pad_be_fixed(n: &BigInt, width: usize) -> Vec<u8> {

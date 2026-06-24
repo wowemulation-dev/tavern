@@ -3,11 +3,10 @@
 //! SRP6a group parameters for the Battle.net web-login variant
 //! (`BnetSRP6v2<SHA256>`).
 //!
-//! The 2048-bit prime and generator are the exact values hardcoded in
-//! TrinityCore's `BnetSRP6v2Base` (`src/common/Cryptography/Authentication/
-//! SRP6.cpp`) and served by the real `account.battle.net` `/login/srp`
-//! endpoint. Tavern uses them verbatim so it interoperates with real game
-//! clients.
+//! The 2048-bit prime and generator are the exact values hardcoded in the
+//! reference implementation's `BnetSRP6v2Base` and served by the real
+//! `account.battle.net` `/login/srp` endpoint. Tavern uses them verbatim so it
+//! interoperates with real game clients.
 
 use num_bigint::BigInt;
 
@@ -34,7 +33,7 @@ impl Group {
 
 /// The 2048-bit SRP modulus used by Battle.net web login (BnetSRP6v2).
 ///
-/// Copied verbatim from TrinityCore `BnetSRP6v2Base::N`.
+/// Copied verbatim from the reference implementation `BnetSRP6v2Base::N`.
 const N_HEX: &str = "\
 AC6BDB41324A9A9BF166DE5E1389582FAF72B6651987EE07FC3192943DB56050\
 A37329CBB4A099ED8193E0757767A13DD52312AB4B03310DCD7F48A9DA04FD50\

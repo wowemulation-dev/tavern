@@ -22,7 +22,7 @@ legacy one:
 | Generator | 7 | **2** |
 | Hash | SHA-1 | **SHA-256** |
 | KDF | none (raw interleaved hash) | **PBKDF2-HMAC-SHA-256** |
-| Used by | 3.3.5a-era TrinityCore realm logon | account.battle.net web login |
+| Used by | 3.3.5a-era legacy realm logon | account.battle.net web login |
 
 `wow_srp` (the `gtker/wow_srp` crate) implements the legacy 256-bit/SHA-1
 variant. It is a useful reference for SRP-6a structure and tested against real
@@ -34,22 +34,22 @@ parameters. `wow_srp` is consulted as a structural reference only.
 
 ## Authoritative reference found
 
-**TrinityCore's bnetserver** (`src/server/bnetserver/REST/LoginRESTService.cpp`,
-`src/common/Cryptography/Authentication/SRP6.{h,cpp}`) implements the exact modern
-variant on its `wotlk_classic` and `cata_classic` branches. The endpoint
+A known-working reference implementation (the bnetserver `LoginRESTService`
+and its `SRP6` crypto module) implements the exact modern variant on its
+`wotlk_classic` and `cata_classic` branches. The endpoint
 `POST /bnetserver/login/srp/` and `POST /bnetserver/login/` with
 `JSON::Login::LoginForm` match the Battle.net wire shape (`inputs_required =
 [account_name, public_A, client_evidence_M1]`). This is the byte-accurate
 reference, superior to the RFC 3526 fallback and to the minified worker JS.
 
-## Authoritative parameters (from TrinityCore + the captured traffic)
+## Authoritative parameters (from reference implementations + captured traffic)
 
 Server-negotiated, returned by `POST /login/srp`:
 
 | Parameter | Value | Source |
 | --- | --- | --- |
-| `modulus` N (v2) | 2048-bit, `AC6BDB41...73` (hardcoded `BnetSRP6v2Base::N`) | TrinityCore SRP6.cpp:33 |
-| `generator` g | 2 | TrinityCore SRP6.cpp:34 |
+| `modulus` N (v2) | 2048-bit, `AC6BDB41...73` (hardcoded in the reference) | reference SRP6.cpp |
+| `generator` g | 2 | reference SRP6.cpp |
 | `hash_function` | SHA-256 | negotiated; SHA-512 also possible |
 | `iterations` | 15000 (v2) | `GetXIterations()` returns 15000 |
 | `version` | 2 | selects `BnetSRP6v2` |
@@ -61,16 +61,17 @@ The v1 prime differs (`BnetSRP6v1Base::N`, also 1024-bit). Tavern targets v2.
 
 ## Byte-order conventions (three distinct ones)
 
-TrinityCore's `BigNumber`/SRP6 mixes byte orders; replicating them exactly is
+The reference implementation's `BigNumber`/SRP6 mixes byte orders; replicating
+them exactly is
 what makes verifiers interoperate. Validated against both the C++ `srp_reference`
-tool and the pure-Python `contrib/srp_reference/srp_reference.py`.
+tool and the pure-Python reference reproduction.
 
 1. **Verifier / credential output is little-endian**, exact significant byte
    length, no padding to N's size. This is `ToByteVector` + `ByteArrayToHexStr`.
    The stored `verifier` and the hex served in challenges use this encoding.
    Internally Tavern holds the verifier as a big-endian `BigInt` (the natural
    math representation); it must reverse to little-endian when serializing to
-   the wire or the `credentials` table to match clients and TrinityCore.
+   the wire or the `credentials` table to match clients and reference servers.
 2. **v2 private exponent `x` is big-endian, signed** (the `0x80` sign hack is
    `int.from_bytes(..., signed=True)`); **v1 `x` is little-endian**. Same
    function name, opposite conventions. Tavern implements v2.
@@ -80,7 +81,7 @@ tool and the pure-Python `contrib/srp_reference/srp_reference.py`.
 The `%(N-1)` reduction is `BN_nnmod` — always non-negative — matching Python's
 floored `%` and Tavern's normalize-after-mod.
 
-## Algorithm (exact, from TrinityCore `BnetSRP6v2`)
+## Algorithm (exact, from reference `BnetSRP6v2`)
 
 ### Verifier (registration)
 
@@ -135,7 +136,7 @@ and accepts only if they are equal. It rejects `A mod N == 0` and `u mod N == 0`
 Pure, no I/O, unit-tested. New modules under `tavern-core/src/`:
 
 - `srp/mod.rs` — public API: `compute_verifier`, `ServerSession`.
-- `srp/groups.rs` — the 2048-bit prime `AC6BDB41...73` (TrinityCore `N`) and
+- `srp/groups.rs` — the 2048-bit prime `AC6BDB41...73` (reference `N`) and
   `g = 2`.
 - `srp/kdf.rs` — `compute_x(srp_username, password, salt, iterations)` via
   PBKDF2-HMAC-SHA-512, big-endian signed interpretation + `mod (N-1)`.
@@ -154,9 +155,9 @@ Pure, no I/O, unit-tested. New modules under `tavern-core/src/`:
 ### Verification
 
 - **Authoritative cross-check**: `tavern-core` computes the v2 verifier for
-  all 10 TrinityCore reference combos (fixed zero salt) and asserts byte
-  equality with both `build/.../srp_reference` (C++) and
-  `contrib/srp_reference/srp_reference.py` (pure stdlib). The reference value
+  all 10 reference tool combos (fixed zero salt) and asserts byte
+  equality with both the C++ reference tool and the pure-Python reference
+  reproduction. The reference value
   is little-endian hex, so the test reverses to big-endian before comparing as
   integers. This is the strongest available test — cross-implementation
   equality against the byte-accurate source.
@@ -168,7 +169,7 @@ Pure, no I/O, unit-tested. New modules under `tavern-core/src/`:
 
 ## Open question resolved
 
-The exact served `modulus` is no longer unknown: TrinityCore's `BnetSRP6v2Base::N`
+The exact served `modulus` is no longer unknown: the reference `BnetSRP6v2Base::N`
 (`AC6BDB41...73`) is the canonical value and is hardcoded server-side. Tavern
 uses it directly. The KDF hash is **SHA-512** (PBKDF2-HMAC-SHA-512), not
 SHA-256 — the session hashes (k, u, M1) are SHA-256.

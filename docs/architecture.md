@@ -1,9 +1,8 @@
 # Architecture
 
 > **Status:** Design proposal. Nothing described here is implemented yet.
-> Grounded in the Battle.net reverse-engineering specs at
-> `management/src/reverse-engineering/battle.net/bna/2.50.6/16125/` and the
-> captured network traces under its `specification/data/` directory.
+> Grounded in captured network traffic and reference implementations of the
+> Battle.net account and authentication protocols.
 
 This document covers the design of the two services the README lists as in
 scope: the **OAuth backend** and the **account management frontend**. It also
@@ -26,16 +25,16 @@ because that service shares the same account database.
 
 Tavern serves **all advertised client lines**, each logging in over the same
 `/bnetserver/login/` path with a `LoginForm` envelope, differing only in the
-password proof. The RE (`management/.../in-client-login.md`) and known-working
-TrinityCore forks establish that the right shape is one service with one
-front-end transport, because every login produces the same internal artifact
+password proof. Known-working reference forks and network captures establish
+that the right shape is one service with one front-end transport, because
+every login produces the same internal artifact
 — an opaque login ticket that the game client submits to BGS
 `VerifyWebCredentials` regardless of how the proof was verified.
 
 | Client line | Login path + envelope | Password proof | Source |
 | --- | --- | --- | --- |
-| 1.13.x, 1.14.x Vanilla | `/bnetserver/login/` + `LoginForm` | plaintext (`sha_pass_hash`) | TrinityCoreClassic `vanilla_classic` |
-| 2.5.x TBC, 3.4.x WotLK, 4.4.x Cata | `/bnetserver/login/` + `/bnetserver/login/srp/` + `LoginForm` | BnetSRP6v2 (M4) | TrinityCore `wotlk_classic` |
+| 1.13.x, 1.14.x Vanilla | `/bnetserver/login/` + `LoginForm` | plaintext (`sha_pass_hash`) | known-working Vanilla fork |
+| 2.5.x TBC, 3.4.x WotLK, 4.4.x Cata | `/bnetserver/login/` + `/bnetserver/login/srp/` + `LoginForm` | BnetSRP6v2 (M4) | known-working WotLK fork |
 | Battle.net desktop app (Phoenix) | `/token` (RFC 8693 token-exchange) | n/a (subject token is a BGS JWT) | oauth-api-gateway RE |
 
 The 1.13.x bnet-login path is unconfirmed: the binary RE suggested
@@ -113,7 +112,7 @@ Binaries stay thin: parse config, build the pool, mount the router, serve.
 ## Data Model
 
 Tables are grounded in the `LogonRecord` fields from the RE specs and the
-endpoints observed in the account-management traffic capture.
+endpoints observed in the account-management-flow capture.
 
 - **`accounts`** — `id BIGINT PK` (numeric account id, matches the numeric `sub`
   claim), `email CITEXT UNIQUE`, `email_verified BOOL`, `battletag TEXT`,
