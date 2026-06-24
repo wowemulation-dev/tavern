@@ -134,7 +134,7 @@ async fn authorize_token_round_trip() {
     assert!(!access_token.is_empty());
     assert!(!tokens["refresh_token"].as_str().unwrap().is_empty());
     assert!(!tokens["id_token"].as_str().unwrap().is_empty());
-    assert_eq!(tokens["token_type"], "Bearer");
+    assert_eq!(tokens["token_type"], "bearer");
 
     // 3. Call userinfo with the access token.
     let app = router(state.clone());
@@ -264,6 +264,12 @@ async fn token_exchange_grant() {
         azp: None,
         nonce: None,
         at_hash: None,
+                client_roles: None,
+            account_roles: None,
+            authorities: None,
+            programs: None,
+            env: None,
+            active: None,
     };
     let bgs_jwt =
         tavern_core::jwt::sign(&claims, state.signing_keys.active()).expect("sign jwt");
@@ -293,7 +299,7 @@ async fn token_exchange_grant() {
     let tokens: serde_json::Value = resp_json(resp).await;
     let dplt = tokens["access_token"].as_str().unwrap();
     assert!(!dplt.is_empty(), "must get a DPLT access token");
-    assert_eq!(tokens["token_type"], "Bearer");
+    assert_eq!(tokens["token_type"], "bearer");
 }
 
 #[tokio::test]

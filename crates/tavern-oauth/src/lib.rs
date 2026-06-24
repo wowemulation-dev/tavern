@@ -467,13 +467,19 @@ async fn handle_client_credentials_grant(
         azp: Some(client_id.to_string()),
         nonce: None,
         at_hash: None,
+        client_roles: Some(vec!["ROLE_CLIENT".to_string()]),
+        account_roles: Some(vec![]),
+        authorities: Some(vec!["ROLE_CLIENT".to_string()]),
+        programs: Some(vec![]),
+        env: Some("prod".to_string()),
+        active: Some(true),
     };
     let access_token = jwt::sign(&claims, state.signing_keys.active())?;
 
     Ok(Json(TokenResponse {
         access_token,
-        token_type: "Bearer".to_string(),
-        expires_in: 86_400,
+        token_type: "bearer".to_string(),
+        expires_in: 86_399,
         refresh_token: None,
         id_token: None,
         scope: scope.to_string(),
@@ -498,7 +504,7 @@ async fn handle_token_exchange(
         .client_id
         .as_deref()
         .unwrap_or("a7f9b73e4e9c4e01a9c8056cddabff71");
-    let scope = req.scope.as_deref().unwrap_or("account.standard");
+    let scope = req.scope.as_deref().unwrap_or("");
 
     // The subject_token's sub may be a numeric account id (user token) or a
     // client_id string (M2M token from client_credentials). Handle both:
@@ -532,12 +538,18 @@ async fn handle_token_exchange(
             azp: Some(client_id.to_string()),
             nonce: None,
             at_hash: None,
+            client_roles: None,
+            account_roles: None,
+            authorities: None,
+            programs: None,
+            env: None,
+            active: None,
         };
         let access_token = jwt::sign(&new_claims, state.signing_keys.active())?;
         Ok(Json(TokenResponse {
             access_token,
-            token_type: "Bearer".to_string(),
-            expires_in: 86_400,
+            token_type: "bearer".to_string(),
+            expires_in: 86_399,
             refresh_token: None,
             id_token: None,
             scope: scope.to_string(),
@@ -579,6 +591,12 @@ async fn issue_tokens(
         azp: Some(client_id.to_string()),
         nonce: None,
         at_hash: None,
+        client_roles: Some(vec!["ROLE_USER".to_string()]),
+        account_roles: Some(vec!["IS_AUTHENTICATED_FULLY".to_string(), "ROLE_USER".to_string()]),
+        authorities: Some(vec!["IS_AUTHENTICATED_FULLY".to_string(), "ROLE_USER".to_string()]),
+        programs: Some(vec!["ALL".to_string()]),
+        env: Some("prod".to_string()),
+        active: Some(true),
     };
 
     let access_token = jwt::sign(&claims, state.signing_keys.active())?;
@@ -600,8 +618,8 @@ async fn issue_tokens(
 
     Ok(TokenResponse {
         access_token,
-        token_type: "Bearer".to_string(),
-        expires_in: 86_400,
+        token_type: "bearer".to_string(),
+        expires_in: 86_399,
         refresh_token: Some(rt),
         id_token: Some(id_token),
         scope: scope.to_string(),

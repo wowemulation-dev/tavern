@@ -96,6 +96,19 @@ pub struct Claims {
     pub nonce: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none", default)]
     pub at_hash: Option<String>,
+    // Battle.net access-token claims (from client_credentials / introspection).
+    #[serde(skip_serializing_if = "Option::is_none", default)]
+    pub client_roles: Option<Vec<String>>,
+    #[serde(skip_serializing_if = "Option::is_none", default)]
+    pub account_roles: Option<Vec<String>>,
+    #[serde(skip_serializing_if = "Option::is_none", default)]
+    pub authorities: Option<Vec<String>>,
+    #[serde(skip_serializing_if = "Option::is_none", default)]
+    pub programs: Option<Vec<String>>,
+    #[serde(skip_serializing_if = "Option::is_none", default)]
+    pub env: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none", default)]
+    pub active: Option<bool>,
 }
 
 /// A parsed RSA signing keypair: the private key for signing and the public
@@ -259,6 +272,12 @@ mod tests {
             azp: Some("057adb2af62a4d59904f74754838c4c8".to_string()),
             nonce: None,
             at_hash: None,
+            client_roles: None,
+            account_roles: None,
+            authorities: None,
+            programs: None,
+            env: None,
+            active: None,
         }
     }
 
