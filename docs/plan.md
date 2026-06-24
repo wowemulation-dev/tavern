@@ -332,7 +332,97 @@ covered by any library anyway.
 - [ ] `cargo clippy --workspace -- -D warnings` and `cargo nextest run` green
       across the workspace.
 
+## Browser flow milestones
+
+Three wiring milestones close the gaps identified in the M11 assessment so the
+browser experience works end-to-end.
+
+### Milestone 12 — Browser login flow: session cookie + redirect chain
+
+**Goal:** a human can log in via the browser and reach the OAuth authorize
+flow.
+
+**Depends:** Milestone 11.
+
+**Build:**
+
+- After SRP login proof is verified (`POST /login/{locale}/password`), set an
+  `HttpOnly; Secure; SameSite=Lax` session cookie (`SESSIONID`) backed by the
+  `sessions` table (M6). Replace the `X-Account-Id` header mechanism in the
+  `/api/*` and `/overview` handlers with cookie-based session resolution.
+- After login, redirect to the OAuth authorize endpoint with the login ticket
+  as a query parameter: `oauth/authorize?st=...`. The redirect target comes
+  from the `ref` query parameter on the original `/login/{locale}/` request.
+- Add a `GET /login/{locale}/` handler that preserves the `ref` parameter so
+  the redirect chain can complete.
+- Logout: `GET /logout` clears the session cookie and deletes the session row.
+
+**Verify:**
+
+- [ ] Integration test: POST `/login/srp` → POST `/login/{locale}/password`
+      → assert `Set-Cookie: SESSIONID=...` and a 302 redirect to
+      `oauth/authorize?st=...`.
+- [ ] Cookie-authenticated request to `/api/user` returns account data without
+      an `X-Account-Id` header.
+- [ ] `/logout` clears the cookie and subsequent requests are unauthenticated.
+
+### Milestone 13 — Browser-side SRP computation
+
+**Goal:** the login page computes the SRP proof client-side so the password
+never leaves the browser.
+
+**Depends:** Milestone 12.
+
+**Build:**
+
+- A minimal JavaScript module (served as a static asset or inlined in the
+  login template) that implements the client side of BnetSRP6v2: reads the
+  challenge from `/login/srp`, computes `publicA` and `clientEvidenceM1` from
+  the password using the challenge parameters (PBKDF2-HMAC-SHA-512, SHA-256
+  padded-pair hashing), and submits the proof to `/login/{locale}/password`.
+  This mirrors the real `srp-client.js` / `srp6a-routines.worker.js`.
+- The login page (`login.html` template) is updated to use this module instead
+  of the current placeholder message.
+
+**Verify:**
+
+- [ ] Manual browser test: open `/login/en/`, enter email + password, assert
+      a redirect to the OAuth callback with a `code` parameter.
+- [ ] The password field is never sent to the server (verify in browser DevTools
+      network tab — only `publicA` and `clientEvidenceM1` appear in the proof
+      POST).
+- [ ] Wrong password is rejected and an error is shown on the login page.
+
+### Milestone 14 — Registration HTTP endpoint + OAuth authorize → callback
+
+**Goal:** new accounts can be created via the browser, and the full
+browser-driven OAuth authorization_code flow completes with `oauth2c`.
+
+**Depends:** Milestone 13.
+
+**Build:**
+
+- `POST /creation/flow/creation-full` (single-step registration for the MVP,
+  not the multi-step wizard): accepts `email` + `password`, calls the M7
+  `registration::register()` function, starts a session, and redirects to the
+  authorize flow.
+- A registration page (`register.html` template) linked from the login page.
+- `GET /authorize` redirects to the login page with the original authorize
+  parameters preserved (so the flow continues after login). This is the
+  missing `oauth/authorize → account/login` redirect.
+
+**Verify:**
+
+- [ ] `oauth2c` authorization_code + PKCE flow end-to-end: the browser opens,
+      logs in (or registers), the callback receives a code, and the token
+      exchange succeeds. This is the **mandatory oauth2c gate** from the plan
+      Rules section.
+- [ ] Integration test: POST registration, assert session + redirect.
+- [ ] Duplicate email registration is rejected.
+
 ## Post-MVP
+
+### Deferred
 
 Deferred, in rough priority order:
 
