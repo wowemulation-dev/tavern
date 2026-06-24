@@ -244,8 +244,26 @@ pub async fn srp_proof(
             };
 
             let mut resp = Redirect::to(&redirect_url).into_response();
-            resp.headers_mut()
-                .insert("authentication-state", "DONE".parse().unwrap());
+            let headers = resp.headers_mut();
+            headers.insert("authentication-state", "DONE".parse().unwrap());
+
+            // Set SSO cookies (capture section C): login.key + opt.
+            // The login.key is a random hex that enables cross-domain SSO.
+            let login_key = generate_login_key();
+            headers.append(
+                axum::http::header::SET_COOKIE,
+                format!(
+                    "login.key={login_key}; Path=/; Max-Age=31556900; Secure; HttpOnly; SameSite=None"
+                )
+                .parse()
+                .unwrap(),
+            );
+            headers.append(
+                axum::http::header::SET_COOKIE,
+                "opt=1; Path=/; Max-Age=31556900; Secure; HttpOnly; SameSite=None"
+                    .parse()
+                    .unwrap(),
+            );
             resp
         }
         Err(e) => {
@@ -295,4 +313,12 @@ async fn verify_srp_proof(
 fn parse_hex_bigint(hex_str: &str) -> Result<BigInt, AccountError> {
     let bytes = hex::decode(hex_str).map_err(|_| AccountError::InvalidHex)?;
     Ok(BigInt::from_bytes_be(num_bigint::Sign::Plus, &bytes))
+}
+
+/// Generate a random login key (32-char hex, matching the capture format).
+fn generate_login_key() -> String {
+    use rand::RngCore;
+    let mut bytes = [0u8; 16];
+    rand::thread_rng().fill_bytes(&mut bytes);
+    hex::encode(bytes)
 }

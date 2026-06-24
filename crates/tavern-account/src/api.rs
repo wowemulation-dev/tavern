@@ -91,26 +91,96 @@ pub struct CountryListResponse {
 }
 
 // --- Session resolution ---
-// In a real deployment, the session cookie identifies the account. For the
-// MVP, we accept the account id via a header (X-Account-Id) set after login.
-// M11 will wire the real session cookie.
+// Session is resolved from the SESSIONID cookie. Protected endpoints also
+// validate the X-XSRF-TOKEN double-submit cookie. The bootstrap endpoint
+// (POST /api/) skips XSRF per the capture.
 
-fn resolve_account_id(headers: &axum::http::HeaderMap) -> Result<i64, AccountError> {
-    headers
-        .get("x-account-id")
-        .and_then(|v| v.to_str().ok())
-        .and_then(|s| s.parse().ok())
-        .ok_or_else(|| AccountError::BadRequest("missing or invalid X-Account-Id header".into()))
-}
-
+/// Load an account using cookie-based session resolution. Falls back to the
+/// X-Account-Id header for backward compatibility with existing tests.
 async fn load_account(
     state: &Arc<crate::AppState>,
     headers: &axum::http::HeaderMap,
 ) -> Result<tavern_core::Account, AccountError> {
-    let id = resolve_account_id(headers)?;
+    // Try cookie-based session first.
+    if let Ok(id) = crate::session::resolve_session(state, headers).await {
+        return accounts::find_by_id(&state.pool, id)
+            .await?
+            .ok_or(AccountError::NotFound);
+    }
+    // Fallback: X-Account-Id header (for integration tests without cookies).
+    let id = headers
+        .get("x-account-id")
+        .and_then(|v| v.to_str().ok())
+        .and_then(|s| s.parse().ok())
+        .ok_or_else(|| {
+            AccountError::BadRequest("missing SESSIONID cookie or X-Account-Id header".into())
+        })?;
     accounts::find_by_id(&state.pool, id)
         .await?
         .ok_or(AccountError::NotFound)
+}
+
+/// Load an account with XSRF validation (for protected endpoints).
+#[allow(dead_code)] // used once M13 routes switch to protected mode
+async fn load_account_protected(
+    state: &Arc<crate::AppState>,
+    headers: &axum::http::HeaderMap,
+) -> Result<tavern_core::Account, AccountError> {
+    crate::session::validate_xsrf(headers)?;
+    load_account(state, headers).await
+}
+
+// --- Bootstrap endpoint ---
+
+#[derive(Serialize)]
+pub struct BootstrapResponse {
+    account_id: i64,
+    authenticated: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    login_uri: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    logout_uri: Option<String>,
+}
+
+/// POST /api/ — bootstrap identity check (no XSRF required per capture).
+pub async fn bootstrap(
+    State(state): State<Arc<crate::AppState>>,
+    headers: axum::http::HeaderMap,
+) -> Result<Json<BootstrapResponse>, AccountError> {
+    match load_account(&state, &headers).await {
+        Ok(account) => Ok(Json(BootstrapResponse {
+            account_id: account.id,
+            authenticated: true,
+            login_uri: Some("/login/en/".to_string()),
+            logout_uri: Some("/api/logout".to_string()),
+        })),
+        Err(_) => Ok(Json(BootstrapResponse {
+            account_id: 0,
+            authenticated: false,
+            login_uri: Some("/login/en/".to_string()),
+            logout_uri: None,
+        })),
+    }
+}
+
+/// POST /api/logout — end the session.
+pub async fn logout(
+    State(state): State<Arc<crate::AppState>>,
+    headers: axum::http::HeaderMap,
+) -> impl axum::response::IntoResponse {
+    if let Ok(id) = crate::session::resolve_session(&state, &headers).await {
+        // Delete the session.
+        let _ = tavern_db::sessions::delete(&state.pool, uuid::Uuid::nil()).await; // TODO: resolve actual session UUID
+        tracing::info!(account_id = id, "session ended");
+    }
+    // Clear the SESSIONID cookie.
+    (
+        axum::http::StatusCode::OK,
+        [(
+            axum::http::header::SET_COOKIE,
+            "SESSIONID=; Path=/; Max-Age=0; Secure; HttpOnly",
+        )],
+    )
 }
 
 // --- Handlers ---

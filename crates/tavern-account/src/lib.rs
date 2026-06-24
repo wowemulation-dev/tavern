@@ -14,9 +14,11 @@
 pub mod api;
 pub mod bnet;
 pub mod bnet_types;
+pub mod callback;
 pub mod login;
 pub mod registration;
 pub mod security;
+pub mod session;
 pub mod ticket;
 pub mod ui;
 
@@ -93,8 +95,13 @@ pub fn router(state: std::sync::Arc<AppState>) -> Router {
         .route("/api/external-subs", get(api::get_external_subs))
         .route("/api/vc/lastUsed", get(api::get_vc_last_used))
         .route("/api/vc/ecosystem", get(api::get_vc_ecosystem))
+        // Session management (M13).
+        .route("/api/", post(api::bootstrap))
+        .route("/api/logout", post(api::logout))
         // SSR UI (M10).
         .route("/overview", get(ui::dashboard))
+        // OAuth code callback (M13).
+        .route("/callback/oauth2/code/account-settings", get(callback::oauth_callback))
         .with_state(state)
 }
 
