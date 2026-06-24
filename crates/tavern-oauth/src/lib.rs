@@ -345,13 +345,33 @@ struct TokenResponse {
 
 async fn token(
     State(state): State<Arc<OAuthState>>,
+    headers: HeaderMap,
     Form(req): Form<TokenRequest>,
 ) -> Result<Json<TokenResponse>, OAuthError> {
+    // Resolve client authentication (Basic auth or form-encoded client_id).
+    // For confidential clients (Phoenix), validate the secret. For public
+    // clients (account-settings browser), allow auth_method=none.
+    let authenticated_client = resolve_client_auth(&state, &headers, &req).await?;
+
     match req.grant_type.as_str() {
         "authorization_code" => handle_auth_code_grant(&state, req).await,
         "refresh_token" => handle_refresh_grant(&state, req).await,
-        "client_credentials" => handle_client_credentials_grant(&state, req).await,
+        "client_credentials" => {
+            // client_credentials requires a confidential client (has a secret).
+            if authenticated_client.client_secret_hash.is_none() {
+                return Err(OAuthError::invalid_client(
+                    "client_credentials requires client authentication",
+                ));
+            }
+            handle_client_credentials_grant(&state, req).await
+        }
         "urn:ietf:params:oauth:grant-type:token-exchange" => {
+            // token-exchange requires client authentication (Phoenix Basic auth).
+            if authenticated_client.client_secret_hash.is_none() {
+                return Err(OAuthError::invalid_client(
+                    "token-exchange requires client authentication",
+                ));
+            }
             handle_token_exchange(&state, req).await
         }
         other => Err(OAuthError::unsupported_grant_type(format!(
@@ -733,6 +753,57 @@ fn extract_bearer(headers: &HeaderMap) -> Result<String, OAuthError> {
     auth.strip_prefix("Bearer ")
         .map(|s| s.to_string())
         .ok_or_else(|| OAuthError::invalid_request("expected Bearer token"))
+}
+
+/// Resolve client authentication from either Basic auth header or form fields.
+/// Returns the client record. For confidential clients, validates the secret.
+async fn resolve_client_auth(
+    state: &OAuthState,
+    headers: &HeaderMap,
+    req: &TokenRequest,
+) -> Result<tavern_core::OAuthClient, OAuthError> {
+    use base64::Engine;
+
+    // Try Basic auth first (Authorization: Basic <base64(id:secret)>).
+    let (client_id, client_secret) =
+        if let Some(auth_val) = headers
+            .get(axum::http::header::AUTHORIZATION)
+            .and_then(|v| v.to_str().ok())
+            .filter(|s| s.len() > 6 && s[..6].eq_ignore_ascii_case("Basic "))
+        {
+            let basic = &auth_val[6..];
+            let decoded = base64::engine::general_purpose::STANDARD
+                .decode(basic)
+                .map_err(|_| OAuthError::invalid_client("invalid Basic auth encoding"))?;
+            let creds =
+                std::str::from_utf8(&decoded).map_err(|_| OAuthError::invalid_client("invalid Basic auth"))?;
+            let (id, secret) = creds
+                .split_once(':')
+                .ok_or_else(|| OAuthError::invalid_client("invalid Basic auth format"))?;
+            (id.to_string(), Some(secret.to_string()))
+        } else {
+            // Fall back to form-encoded client_id + client_secret.
+            let id = req
+                .client_id
+                .clone()
+                .ok_or_else(|| OAuthError::invalid_client("missing client_id"))?;
+            (id, req.client_secret.clone())
+        };
+
+    let client = tavern_db::oauth_clients::find_by_id(&state.pool, &client_id)
+        .await?
+        .ok_or_else(|| OAuthError::invalid_client("unknown client_id"))?;
+
+    // If the client has a stored secret hash, validate the provided secret.
+    if let Some(ref stored_hash) = client.client_secret_hash {
+        let provided = client_secret.unwrap_or_default();
+        let computed = hex::encode(sha2::Sha256::digest(provided.as_bytes()));
+        if computed != *stored_hash {
+            return Err(OAuthError::invalid_client("invalid client secret"));
+        }
+    }
+
+    Ok(client)
 }
 
 /// RFC 7636 §4.2: BASE64URL-ENCODE(SHA256(ASCII(code_verifier))).

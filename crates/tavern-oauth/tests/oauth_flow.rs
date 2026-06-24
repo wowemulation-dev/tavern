@@ -204,6 +204,7 @@ async fn refresh_token_rotates() {
         &[
             ("grant_type", "refresh_token"),
             ("refresh_token", &rt1),
+            ("client_id", CLIENT_ID),
         ],
     )
     .await;
@@ -221,6 +222,7 @@ async fn refresh_token_rotates() {
         &[
             ("grant_type", "refresh_token"),
             ("refresh_token", &rt1),
+            ("client_id", CLIENT_ID),
         ],
     )
     .await;
@@ -276,20 +278,24 @@ async fn token_exchange_grant() {
 
     // Exchange it for a DPLT (access token).
     let app = router(state.clone());
-    let resp = send_form(
+    // Phoenix client requires Basic auth with its known secret.
+    let basic_auth = base64_encode("a7f9b73e4e9c4e01a9c8056cddabff71:2Lu0QbF5FLrQoLmIDjcPjojlEu4zirF2");
+    let mut headers = HeaderMap::new();
+    headers.insert(
+        "authorization",
+        format!("Basic {basic_auth}").parse().unwrap(),
+    );
+    let resp = send_form_with_headers(
         app,
         Method::POST,
         "/token",
         &[
             ("grant_type", "urn:ietf:params:oauth:grant-type:token-exchange"),
             ("subject_token", &bgs_jwt),
-            (
-                "subject_token_type",
-                "urn:ietf:params:oauth:token-type:jwt",
-            ),
-            ("client_id", "a7f9b73e4e9c4e01a9c8056cddabff71"),
+            ("subject_token_type", "urn:ietf:params:oauth:token-type:jwt"),
             ("scope", "account.standard"),
         ],
+        headers,
     )
     .await;
     if resp.status() != StatusCode::OK {
@@ -421,6 +427,26 @@ fn url_encode(s: &str) -> String {
             _ => format!("%{:02X}", c as u8),
         })
         .collect()
+}
+
+fn base64_encode(s: &str) -> String {
+    use base64::Engine;
+    base64::engine::general_purpose::STANDARD.encode(s)
+}
+
+async fn send_form_with_headers(
+    app: axum::Router,
+    method: Method,
+    path: &str,
+    fields: &[(&str, &str)],
+    extra_headers: HeaderMap,
+) -> axum::response::Response {
+    let body = fields
+        .iter()
+        .map(|(k, v)| format!("{}={}", url_encode(k), url_encode(v)))
+        .collect::<Vec<_>>()
+        .join("&");
+    send(app, method, path, Some(body), Some(extra_headers)).await
 }
 
 async fn resp_json(resp: axum::response::Response) -> serde_json::Value {

@@ -26,7 +26,7 @@ INSERT INTO oauth_clients (client_id, redirect_uris, scopes, allowed_grants, req
      ARRAY['battlenet://oauth/callback'],
      ARRAY['account.standard', 'account.standard:modify', 'commerce.entitlements.basic',
            'commerce.inventory.full'],
-     ARRAY['urn:ietf:params:oauth:grant-type:token-exchange', 'refresh_token'],
+     ARRAY['urn:ietf:params:oauth:grant-type:token-exchange', 'refresh_token', 'client_credentials'],
      FALSE),
     -- Developer portal.
     ('d24c87becefa45e788e556ed1f2386e3',
