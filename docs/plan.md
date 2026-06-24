@@ -393,32 +393,68 @@ never leaves the browser.
       POST).
 - [ ] Wrong password is rejected and an error is shown on the login page.
 
-### Milestone 14 — Registration HTTP endpoint + OAuth authorize → callback
+### Milestone 14 — Account creation flow and OAuth authorize → callback
 
-**Goal:** new accounts can be created via the browser, and the full
-browser-driven OAuth authorization_code flow completes with `oauth2c`.
+**Goal:** new accounts can be created via the multi-step browser flow, a
+welcome email is sent, and the full browser-driven OAuth authorization_code
+flow completes with `oauth2c`.
 
 **Depends:** Milestone 13.
 
 **Build:**
 
-- `POST /creation/flow/creation-full` (single-step registration for the MVP,
-  not the multi-step wizard): accepts `email` + `password`, calls the M7
-  `registration::register()` function, starts a session, and redirects to the
-  authorize flow.
-- A registration page (`register.html` template) linked from the login page.
-- `GET /authorize` redirects to the login page with the original authorize
-  parameters preserved (so the flow continues after login). This is the
-  missing `oauth/authorize → account/login` redirect.
+The creation flow mirrors the real `account.battle.net` multi-step wizard.
+Each step is a `POST /creation/flow/creation-full/step/<step>` with `_csrf`,
+session state in cookies, and a `flow-resume-context` cookie carrying the
+original OAuth callback URL.
+
+- **Step endpoint `POST /creation/flow/creation-full/step/{step}`** for the
+  steps observed in the capture, with the fields each accepts:
+  1. `get-started` — `_csrf`, `country`, `dob-year`, `dob-month`, `dob-day`.
+  2. `provide-name` — `_csrf`, `firstName`, `lastName`.
+  3. `provide-credentials` — `_csrf`, `email`, `phone-number` (optional).
+  4. `legal-and-opt-ins` — `_csrf`, `tou-agreements-implicit`
+     (ToS UUID;version), `opt-in-blizzard-news-special-offers` (true/false).
+  5. `set-password` — `_csrf`, `password`. On this step the account is
+     created: call `registration::register()` to store both credential
+     schemes (M7) and create the default game account.
+  6. `set-battletag` — `_csrf`, `battletag`.
+  - Steps `phone-number-verification` and `sms-captcha-gate` are anti-abuse
+    controls: stubbed (no SMS provider), accepted but no verification enforced.
+- **`GET /creation/flow/creation-full`** — the creation SPA / wizard page.
+- **`GET /creation/flow/creation-full/back`** — navigate back one step.
+- **`GET /creation/api/battletag-suggestion`** — generates a random BattleTag
+  suggestion.
+- **Flow state cookies:** `flow-resume-context` (carries `callback-url`,
+  `actor`, `app`, `continuation-type`, `flowTrackingId`,
+  `accountIdentifier`), `SESSION`, CSRF token. After the final step, the
+  server follows the `continuation-type=RETURN_TO_REFERRER` to redirect to
+  the original `callback-url` (the OAuth authorize endpoint) with a login
+  ticket.
+- **Welcome email:** after account creation, send a welcome email with an
+  email-verification link (`/overview?ticket=<encrypted>`). The email
+  language is determined by the GeoIP region. Requires an SMTP config
+  (`SMTP_HOST`, `SMTP_PORT`, `SMTP_FROM`) and a `lettre` dependency. The
+  verification link sets `email_verified = true` on the account when visited.
+- **`GET /authorize` redirect:** when the authorize endpoint receives a
+  request without a valid `st` (login ticket), it redirects to
+  `account/login/{locale}/?ref=<full-authorize-url>` so the flow continues
+  after login or registration.
+- **Registration page** (`register.html` template) linked from the login page.
 
 **Verify:**
 
 - [ ] `oauth2c` authorization_code + PKCE flow end-to-end: the browser opens,
-      logs in (or registers), the callback receives a code, and the token
-      exchange succeeds. This is the **mandatory oauth2c gate** from the plan
-      Rules section.
-- [ ] Integration test: POST registration, assert session + redirect.
-- [ ] Duplicate email registration is rejected.
+      logs in (or registers through the multi-step flow), the callback receives
+      a code, and the token exchange succeeds. This is the **mandatory oauth2c
+      gate** from the plan Rules section.
+- [ ] Integration test: POST through the full step sequence, assert account
+      created with both credential schemes and a game account.
+- [ ] Duplicate email at `provide-credentials` is rejected.
+- [ ] Welcome email is sent with a verification link; visiting it marks
+      `email_verified = true`.
+- [ ] After the final step, the flow redirects to the original OAuth
+      `callback-url` with a login ticket.
 
 ## Post-MVP
 
