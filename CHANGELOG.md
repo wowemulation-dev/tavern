@@ -36,6 +36,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   and the shared `client_proof` API in `tavern-core`
 - Migration `0004`: `game_accounts` table and `sha_pass_hash` column on
   `credentials`
+- `tavern-account` game-client bnet login (M8): `GET /bnetserver/login/`,
+  `POST /bnetserver/login/srp/` (SRP challenge), `POST /bnetserver/login/`
+  (dual proof verification — BnetSRP6v2 or plaintext), `POST
+  /bnetserver/gameAccounts/`, `POST /bnetserver/refreshLoginTicket/`, with
+  the `LoginForm` JSON envelope matching the TrinityCore proto-to-JSON wire
+  format
 - Battle.net web-login SRP6a (`BnetSRP6v2<SHA256>`) in `tavern-core`:
   group parameters, PBKDF2-HMAC-SHA-512 key derivation, verifier computation,
   and a single-use `ServerSession`. Verified against an independent Python

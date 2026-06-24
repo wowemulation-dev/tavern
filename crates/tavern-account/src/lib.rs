@@ -7,10 +7,11 @@
 //! so any client line can authenticate. The shared ticket-mint backend bridges
 //! login into the OAuth authorize flow.
 //!
-//! Milestone 7 adds registration, ticket minting, and browser SRP login. The
-//! game-client bnet transport (M8), the management API/UI (M10), and the
-//! registration multi-step flow (M10) come later.
+//! Milestone 7 adds registration, ticket minting, and browser SRP login.
+//! Milestone 8 adds the game-client bnet transport (`/bnetserver/login/`).
 
+pub mod bnet;
+pub mod bnet_types;
 pub mod login;
 pub mod registration;
 pub mod ticket;
@@ -21,7 +22,7 @@ use std::time::Instant;
 
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
-use axum::routing::post;
+use axum::routing::{get, post};
 use axum::{Json, Router};
 use tavern_core::srp::{Group, ServerSession};
 
@@ -35,6 +36,8 @@ pub struct AppState {
     pub modulus_hex: String,
     /// Pending SRP challenges, keyed by nonce.
     pub challenges: Mutex<HashMap<String, PendingChallenge>>,
+    /// Pending bnet SRP sessions, keyed by lowercased account name.
+    pub bnet_sessions: Mutex<HashMap<String, crate::bnet::BnetSrpSession>>,
 }
 
 /// A pending SRP challenge awaiting the client's proof.
@@ -47,8 +50,17 @@ pub struct PendingChallenge {
 /// Build the account-service router.
 pub fn router(state: std::sync::Arc<AppState>) -> Router {
     Router::new()
+        // Browser web login (M7).
         .route("/login/srp", post(login::srp_challenge))
         .route("/login/{locale}/password", post(login::srp_proof))
+        // Game-client bnet login (M8).
+        .route("/bnetserver/login/", get(bnet::get_form).post(bnet::post_login))
+        .route("/bnetserver/login/srp/", post(bnet::post_srp_challenge))
+        .route("/bnetserver/gameAccounts/", post(bnet::post_game_accounts))
+        .route(
+            "/bnetserver/refreshLoginTicket/",
+            post(bnet::post_refresh_login_ticket),
+        )
         .with_state(state)
 }
 
@@ -61,6 +73,7 @@ pub fn app_state(pool: sqlx::PgPool) -> std::sync::Arc<AppState> {
         group,
         modulus_hex,
         challenges: Mutex::new(HashMap::new()),
+        bnet_sessions: Mutex::new(HashMap::new()),
     })
 }
 
