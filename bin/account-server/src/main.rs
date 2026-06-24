@@ -1,17 +1,53 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
-//! `account-server` binary entry point.
+//! `account-server` binary.
 //!
-//! Replaces `account.battle.net`. Bootstrapping lands in a later milestone.
+//! Replaces `account.battle.net` + bnetserver. Loads config, connects to
+//! Postgres, mounts the account service router (bnet login, web login,
+//! management API, UI), and serves on `BIND_ADDR`.
+//!
+//! # Environment
+//!
+//! - `DATABASE_URL` — Postgres connection string (required).
+//! - `BIND_ADDR` — socket address to bind (default `127.0.0.1:8080`).
 
-fn main() {
-    // Server bootstrap lands in a later milestone.
+use axum::routing::get;
+use axum::Router;
+use tavern_core::Config;
+
+#[tokio::main]
+async fn main() -> Result<(), Box<dyn std::error::Error>> {
+    tracing_subscriber::fmt()
+        .with_env_filter(
+            tracing_subscriber::EnvFilter::try_from_default_env()
+                .unwrap_or_else(|_| tracing_subscriber::EnvFilter::new("info")),
+        )
+        .init();
+
+    let config = Config::from_env()?;
+    tracing::info!(bind = %config.bind_addr, "starting account-server");
+
+    let pool = tavern_db::connect(&config.database_url).await?;
+    tavern_db::run_migrations(&pool).await?;
+
+    let state = tavern_account::app_state(pool);
+
+    let app = Router::new()
+        .route("/health", get(health))
+        .route("/ready", get(ready))
+        .merge(tavern_account::router(state));
+
+    let listener = tokio::net::TcpListener::bind(&config.bind_addr).await?;
+    tracing::info!("listening on {}", config.bind_addr);
+    axum::serve(listener, app).await?;
+
+    Ok(())
 }
 
-#[cfg(test)]
-mod tests {
-    #[test]
-    fn smoke() {
-        assert_eq!("account-server".len(), 14);
-    }
+async fn health() -> &'static str {
+    "ok"
+}
+
+async fn ready() -> &'static str {
+    "ready"
 }

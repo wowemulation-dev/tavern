@@ -1,18 +1,63 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
-//! `oauth-server` binary entry point.
+//! `oauth-server` binary.
 //!
-//! Replaces `oauth.battle.net`. Bootstrapping (config, pool, router, bind) lands
-//! in a later milestone.
+//! Replaces `oauth.battle.net`. Loads config, connects to Postgres, mounts the
+//! OIDC provider router, and serves on `BIND_ADDR`.
+//!
+//! # Environment
+//!
+//! - `DATABASE_URL` — Postgres connection string (required).
+//! - `BIND_ADDR` — socket address to bind (default `127.0.0.1:8080`).
+//! - `ISSUER_URL` — the OAuth issuer URL (default `http://localhost:8080`).
+//! - `SIGNING_KEY_PATH` — path to a PKCS#8 RSA private key PEM (default
+//!   `signing.pem`).
 
-fn main() {
-    // Server bootstrap lands in a later milestone.
-}
+use tavern_core::Config;
 
-#[cfg(test)]
-mod tests {
-    #[test]
-    fn smoke() {
-        assert_eq!("oauth-server".len(), 12);
-    }
+const SIGNING_KEY_FALLBACK: &str = include_str!(concat!(
+    env!("CARGO_MANIFEST_DIR"),
+    "/../../crates/tavern-core/tests/data/test_key_pkcs8.pem"
+));
+
+#[tokio::main]
+async fn main() -> Result<(), Box<dyn std::error::Error>> {
+    tracing_subscriber::fmt()
+        .with_env_filter(
+            tracing_subscriber::EnvFilter::try_from_default_env()
+                .unwrap_or_else(|_| tracing_subscriber::EnvFilter::new("info")),
+        )
+        .init();
+
+    let config = Config::from_env()?;
+    tracing::info!(bind = %config.bind_addr, issuer = %config.issuer_url, "starting oauth-server");
+
+    let pool = tavern_db::connect(&config.database_url).await?;
+    tavern_db::run_migrations(&pool).await?;
+
+    let key_pem = match std::fs::read_to_string(&config.signing_key_path) {
+        Ok(pem) => pem,
+        Err(e) => {
+            tracing::warn!(
+                path = %config.signing_key_path.display(),
+                error = %e,
+                "could not read signing key, using embedded test key (NOT FOR PRODUCTION)"
+            );
+            SIGNING_KEY_FALLBACK.to_string()
+        }
+    };
+
+    let state = tavern_oauth::oauth_state(pool, config.issuer_url.clone(), &key_pem)?;
+
+    // Health routes are stateless; mount them via .route_layer on the OAuth
+    // router so the state type is Arc<OAuthState> throughout.
+    let app = tavern_oauth::router(state)
+        .route("/health", axum::routing::get(|| async { "ok" }))
+        .route("/ready", axum::routing::get(|| async { "ready" }));
+
+    let listener = tokio::net::TcpListener::bind(&config.bind_addr).await?;
+    tracing::info!("listening on {}", config.bind_addr);
+    axum::serve(listener, app).await?;
+
+    Ok(())
 }

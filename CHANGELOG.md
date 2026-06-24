@@ -42,6 +42,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   /bnetserver/gameAccounts/`, `POST /bnetserver/refreshLoginTicket/`, with
   the `LoginForm` JSON envelope matching the TrinityCore proto-to-JSON wire
   format
+- `tavern-oauth` OIDC provider (M9): discovery, authorize, token
+  (authorization_code with PKCE, refresh_token, client_credentials, RFC 8693
+  token-exchange), userinfo, JWKS, revocation, introspection. RFC 6749
+  form-encoded, RFC 7636 PKCE, RFC 6749 §5.2 error format
+- `tavern-account` management API and SSR UI (M10): complete `/api/*` surface,
+  password change (rewrites both credential schemes), `askama` login page and
+  dashboard templates
+- Runnable binaries (M11): `account-server` and `oauth-server` with config
+  loading, Postgres pool, migration runner, health/ready endpoints, and
+  server bootstrapping. Validated with `oauth2c` against the
+  `client_credentials` grant
 - Battle.net web-login SRP6a (`BnetSRP6v2<SHA256>`) in `tavern-core`:
   group parameters, PBKDF2-HMAC-SHA-512 key derivation, verifier computation,
   and a single-use `ServerSession`. Verified against an independent Python
