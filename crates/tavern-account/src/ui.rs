@@ -1,0 +1,95 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+
+//! Server-rendered UI pages (`askama` templates).
+//!
+//! M10 provides the login page and the account dashboard. Both are simple HTML
+//! with inline styles matching the Battle.net dark theme. The login page has
+//! minimal JS for the SRP flow; the dashboard includes a password-change form.
+
+use std::sync::Arc;
+
+use askama::Template;
+use axum::extract::{Path, State};
+use axum::response::{Html, IntoResponse};
+
+use tavern_db::accounts;
+
+use crate::AccountError;
+
+/// The login page template.
+#[derive(Template)]
+#[template(path = "login.html")]
+pub struct LoginPage;
+
+/// The account dashboard template.
+#[derive(Template)]
+#[template(path = "dashboard.html")]
+pub struct DashboardPage {
+    pub account_id: i64,
+    pub battletag: String,
+    pub email: String,
+    pub country_code: String,
+    pub region: String,
+    pub game_accounts: Vec<GameAccountView>,
+}
+
+pub struct GameAccountView {
+    pub name: String,
+    pub expansion: u32,
+}
+
+/// `GET /login/{locale}/` — the browser login page.
+pub async fn login_page(
+    State(_state): State<Arc<crate::AppState>>,
+    Path(_locale): Path<String>,
+) -> impl IntoResponse {
+    Html(LoginPage.render().unwrap_or_default())
+}
+
+/// `GET /overview` — the account dashboard (redirects to the SSR page).
+pub async fn dashboard(
+    State(state): State<Arc<crate::AppState>>,
+    headers: axum::http::HeaderMap,
+) -> Result<Html<String>, AccountError> {
+    let account_id = headers
+        .get("x-account-id")
+        .and_then(|v| v.to_str().ok())
+        .and_then(|s| s.parse().ok())
+        .ok_or_else(|| {
+            AccountError::BadRequest("missing or invalid X-Account-Id header".into())
+        })?;
+
+    let account =
+        accounts::find_by_id(&state.pool, account_id)
+            .await?
+            .ok_or(AccountError::NotFound)?;
+
+    let game_accounts = sqlx::query!(
+        "SELECT name FROM game_accounts WHERE account_id = $1 ORDER BY id",
+        account.id,
+    )
+    .fetch_all(&state.pool)
+    .await?;
+
+    let page = DashboardPage {
+        account_id: account.id,
+        battletag: account.battletag,
+        email: account.email,
+        country_code: account.country_code,
+        region: match account.region {
+            1 => "EU".to_string(),
+            2 => "KR".to_string(),
+            3 => "TW".to_string(),
+            _ => "US".to_string(),
+        },
+        game_accounts: game_accounts
+            .into_iter()
+            .map(|r| GameAccountView {
+                name: r.name,
+                expansion: 4,
+            })
+            .collect(),
+    };
+
+    Ok(Html(page.render().unwrap_or_default()))
+}

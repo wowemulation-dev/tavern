@@ -1,0 +1,63 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Sign In - Tavern</title>
+    <style>
+        body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+               background: #0e1a2b; color: #fff; display: flex; justify-content: center;
+               align-items: center; min-height: 100vh; margin: 0; }
+        .card { background: #162236; border-radius: 8px; padding: 2rem; width: 360px;
+                max-width: 90vw; }
+        h1 { font-size: 1.5rem; margin: 0 0 1.5rem; }
+        label { display: block; margin: 0.5rem 0 0.25rem; font-size: 0.875rem; color: #9fb3c8; }
+        input { width: 100%; box-sizing: border-box; padding: 0.625rem; border-radius: 4px;
+                border: 1px solid #2a3a52; background: #0e1a2b; color: #fff; font-size: 1rem; }
+        button { width: 100%; padding: 0.75rem; margin-top: 1rem; border: none; border-radius: 4px;
+                 background: #00aeff; color: #fff; font-size: 1rem; cursor: pointer; font-weight: 600; }
+        button:hover { background: #0099dd; }
+        .error { color: #ff6b6b; font-size: 0.875rem; margin-top: 0.5rem; }
+    </style>
+</head>
+<body>
+    <div class="card">
+        <h1>Sign In</h1>
+        <form id="login-form">
+            <label for="email">Email</label>
+            <input type="email" id="email" name="email" required>
+            <label for="password">Password</label>
+            <input type="password" id="password" name="password" required>
+            <button type="submit">Continue</button>
+        </form>
+        <div id="error" class="error" style="display:none;"></div>
+    </div>
+    <script>
+        document.getElementById("login-form").addEventListener("submit", async (e) => {
+            e.preventDefault();
+            const email = document.getElementById("email").value;
+            const password = document.getElementById("password").value;
+            const errDiv = document.getElementById("error");
+            errDiv.style.display = "none";
+
+            // Step 1: fetch SRP challenge.
+            const srpResp = await fetch("/login/srp", {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ account_name: email }),
+            });
+            if (!srpResp.ok) {
+                errDiv.textContent = "Account not found or server error.";
+                errDiv.style.display = "block";
+                return;
+            }
+            // Step 2: In a full implementation, the browser JS computes the
+            // SRP proof (publicA, clientEvidenceM1) using the challenge
+            // parameters. For the MVP SSR flow, the password is submitted
+            // directly via the bnetserver plaintext path.
+            errDiv.textContent = "SRP challenge received. Full browser SRP requires client-side JS (planned for a later iteration).";
+            errDiv.style.display = "block";
+        });
+    </script>
+</body>
+</html>

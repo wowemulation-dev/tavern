@@ -9,12 +9,16 @@
 //!
 //! Milestone 7 adds registration, ticket minting, and browser SRP login.
 //! Milestone 8 adds the game-client bnet transport (`/bnetserver/login/`).
+//! Milestone 10 adds the management API (`/api/*`) and SSR UI.
 
+pub mod api;
 pub mod bnet;
 pub mod bnet_types;
 pub mod login;
 pub mod registration;
+pub mod security;
 pub mod ticket;
+pub mod ui;
 
 use std::collections::HashMap;
 use std::sync::Mutex;
@@ -50,7 +54,8 @@ pub struct PendingChallenge {
 /// Build the account-service router.
 pub fn router(state: std::sync::Arc<AppState>) -> Router {
     Router::new()
-        // Browser web login (M7).
+        // Browser web login + UI (M7, M10).
+        .route("/login/{locale}/", get(ui::login_page))
         .route("/login/srp", post(login::srp_challenge))
         .route("/login/{locale}/password", post(login::srp_proof))
         // Game-client bnet login (M8).
@@ -61,6 +66,35 @@ pub fn router(state: std::sync::Arc<AppState>) -> Router {
             "/bnetserver/refreshLoginTicket/",
             post(bnet::post_refresh_login_ticket),
         )
+        // Account management API (M10).
+        .route("/api/user", get(api::get_user))
+        .route("/api/details", get(api::get_details))
+        .route("/api/details/battletag/rules", get(api::get_details_battletag_rules))
+        .route("/api/security", get(api::get_security))
+        .route("/api/security/password", post(security::change_password))
+        .route("/api/privacy", get(api::get_privacy))
+        .route("/api/privacy/profile", get(api::get_privacy_profile))
+        .route("/api/passkeys", get(api::get_passkeys))
+        .route("/api/approvals", get(api::get_approvals))
+        .route("/api/account-connections", get(api::get_account_connections))
+        .route("/api/overview", get(api::get_overview))
+        .route("/api/games-and-subs", get(api::get_games_and_subs))
+        .route("/api/classic-games", get(api::get_classic_games))
+        .route("/api/game-account/creation/rules", get(api::get_game_account_creation_rules))
+        .route("/api/time-gated-games", get(api::get_time_gated_games))
+        .route("/api/env", get(api::get_env))
+        .route("/api/location/url", get(api::get_location_url))
+        .route("/api/location/country-list", get(api::get_location_country_list))
+        .route("/api/location/country-address-metadata", get(api::get_location_country_address_metadata))
+        .route("/api/communication-preferences", get(api::get_communication_preferences))
+        // Commerce stubs.
+        .route("/api/transactions", get(api::get_transactions))
+        .route("/api/wallet", get(api::get_wallet))
+        .route("/api/external-subs", get(api::get_external_subs))
+        .route("/api/vc/lastUsed", get(api::get_vc_last_used))
+        .route("/api/vc/ecosystem", get(api::get_vc_ecosystem))
+        // SSR UI (M10).
+        .route("/overview", get(ui::dashboard))
         .with_state(state)
 }
 

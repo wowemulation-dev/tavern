@@ -1,0 +1,81 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Account - Tavern</title>
+    <style>
+        body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+               background: #0e1a2b; color: #fff; margin: 0; padding: 2rem; }
+        .container { max-width: 800px; margin: 0 auto; }
+        h1 { font-size: 1.75rem; }
+        .section { background: #162236; border-radius: 8px; padding: 1.5rem; margin: 1rem 0; }
+        .section h2 { margin-top: 0; font-size: 1.25rem; }
+        .field { display: flex; justify-content: space-between; padding: 0.5rem 0;
+                 border-bottom: 1px solid #2a3a52; }
+        .field:last-child { border-bottom: none; }
+        .field .label { color: #9fb3c8; }
+        label { display: block; margin: 0.5rem 0 0.25rem; font-size: 0.875rem; color: #9fb3c8; }
+        input { padding: 0.5rem; border-radius: 4px; border: 1px solid #2a3a52;
+                background: #0e1a2b; color: #fff; font-size: 1rem; width: 100%; box-sizing: border-box; }
+        button { padding: 0.5rem 1rem; border: none; border-radius: 4px; background: #00aeff;
+                 color: #fff; cursor: pointer; font-weight: 600; margin-top: 0.5rem; }
+        button:hover { background: #0099dd; }
+        .game { padding: 0.5rem 0; border-bottom: 1px solid #2a3a52; }
+        .game:last-child { border-bottom: none; }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>{{ battletag }}</h1>
+
+        <div class="section">
+            <h2>Account Details</h2>
+            <div class="field"><span class="label">Email</span><span>{{ email }}</span></div>
+            <div class="field"><span class="label">Country</span><span>{{ country_code }}</span></div>
+            <div class="field"><span class="label">Region</span><span>{{ region }}</span></div>
+        </div>
+
+        <div class="section">
+            <h2>Game Accounts</h2>
+            {% for game in game_accounts %}
+            <div class="game">{{ game.name }} <span class="label">(Expansion {{ game.expansion }})</span></div>
+            {% endfor %}
+        </div>
+
+        <div class="section">
+            <h2>Security</h2>
+            <form id="pw-form">
+                <input type="hidden" name="account_id" value="{{ account_id }}">
+                <label for="old-password">Current Password</label>
+                <input type="password" id="old-password" name="old_password" required>
+                <label for="new-password">New Password</label>
+                <input type="password" id="new-password" name="new_password" required>
+                <button type="submit">Change Password</button>
+            </form>
+        </div>
+    </div>
+    <script>
+        document.getElementById("pw-form").addEventListener("submit", async (e) => {
+            e.preventDefault();
+            const form = e.target;
+            const body = JSON.stringify({
+                account_id: parseInt(form.account_id.value),
+                old_password: form.old_password.value,
+                new_password: form.new_password.value,
+            });
+            const resp = await fetch("/api/security/password", {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body,
+            });
+            if (resp.ok) {
+                alert("Password changed.");
+            } else {
+                const err = await resp.json();
+                alert("Error: " + err.error);
+            }
+        });
+    </script>
+</body>
+</html>

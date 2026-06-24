@@ -1,0 +1,313 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+
+//! Account management API endpoints (`/api/*`).
+//!
+//! The complete captured surface from `account.battle.net`. Most endpoints
+//! return account profile data; commerce endpoints return stubs.
+
+use std::sync::Arc;
+
+use axum::extract::State;
+use axum::response::IntoResponse;
+use axum::Json;
+use serde::Serialize;
+
+use tavern_db::accounts;
+
+use crate::AccountError;
+
+/// All API responses use these JSON shapes. Most return a flat object; the
+/// data comes from the `accounts` table via the M7 registration and M10
+/// password-change flows.
+
+#[derive(Serialize)]
+pub struct UserResponse {
+    id: i64,
+    email: String,
+    email_verified: bool,
+    battletag: String,
+    country_code: String,
+}
+
+impl From<tavern_core::Account> for UserResponse {
+    fn from(a: tavern_core::Account) -> Self {
+        Self {
+            id: a.id,
+            email: a.email,
+            email_verified: a.email_verified,
+            battletag: a.battletag,
+            country_code: a.country_code,
+        }
+    }
+}
+
+#[derive(Serialize)]
+pub struct DetailsResponse {
+    account_id: i64,
+    email: String,
+    battletag: String,
+    full_name: Option<String>,
+    country_code: String,
+    country_id: Option<i32>,
+}
+
+#[derive(Serialize)]
+pub struct SecurityResponse {
+    authenticator_enabled: bool,
+    passkeys: Vec<String>,
+    last_password_change: Option<String>,
+}
+
+#[derive(Serialize)]
+pub struct OverviewResponse {
+    account_id: i64,
+    battletag: String,
+    email: String,
+    balance: f64,
+    game_accounts: Vec<GameAccountSummary>,
+}
+
+#[derive(Serialize)]
+struct GameAccountSummary {
+    name: String,
+    expansion: u32,
+}
+
+#[derive(Serialize)]
+pub struct EmptyArrayResponse {
+    items: Vec<serde_json::Value>,
+}
+
+#[derive(Serialize)]
+pub struct EnvResponse {
+    region: String,
+    locale: String,
+    currency: String,
+}
+
+#[derive(Serialize)]
+pub struct CountryListResponse {
+    countries: Vec<serde_json::Value>,
+}
+
+// --- Session resolution ---
+// In a real deployment, the session cookie identifies the account. For the
+// MVP, we accept the account id via a header (X-Account-Id) set after login.
+// M11 will wire the real session cookie.
+
+fn resolve_account_id(headers: &axum::http::HeaderMap) -> Result<i64, AccountError> {
+    headers
+        .get("x-account-id")
+        .and_then(|v| v.to_str().ok())
+        .and_then(|s| s.parse().ok())
+        .ok_or_else(|| AccountError::BadRequest("missing or invalid X-Account-Id header".into()))
+}
+
+async fn load_account(
+    state: &Arc<crate::AppState>,
+    headers: &axum::http::HeaderMap,
+) -> Result<tavern_core::Account, AccountError> {
+    let id = resolve_account_id(headers)?;
+    accounts::find_by_id(&state.pool, id)
+        .await?
+        .ok_or(AccountError::NotFound)
+}
+
+// --- Handlers ---
+
+pub async fn get_user(
+    State(state): State<Arc<crate::AppState>>,
+    headers: axum::http::HeaderMap,
+) -> Result<Json<UserResponse>, AccountError> {
+    let account = load_account(&state, &headers).await?;
+    Ok(Json(UserResponse::from(account)))
+}
+
+pub async fn get_details(
+    State(state): State<Arc<crate::AppState>>,
+    headers: axum::http::HeaderMap,
+) -> Result<Json<DetailsResponse>, AccountError> {
+    let a = load_account(&state, &headers).await?;
+    Ok(Json(DetailsResponse {
+        account_id: a.id,
+        email: a.email,
+        battletag: a.battletag,
+        full_name: None,
+        country_code: a.country_code,
+        country_id: None,
+    }))
+}
+
+pub async fn get_security(
+    State(state): State<Arc<crate::AppState>>,
+    headers: axum::http::HeaderMap,
+) -> Result<Json<SecurityResponse>, AccountError> {
+    let _ = load_account(&state, &headers).await?;
+    Ok(Json(SecurityResponse {
+        authenticator_enabled: false,
+        passkeys: vec![],
+        last_password_change: None,
+    }))
+}
+
+pub async fn get_privacy(
+    State(state): State<Arc<crate::AppState>>,
+    headers: axum::http::HeaderMap,
+) -> impl IntoResponse {
+    let _ = load_account(&state, &headers).await;
+    Json(serde_json::json!({
+        "marketing_emails": false,
+        "third_party_data_sharing": false,
+        "personalized_recommendations": false,
+    }))
+}
+
+pub async fn get_privacy_profile(
+    State(state): State<Arc<crate::AppState>>,
+    headers: axum::http::HeaderMap,
+) -> impl IntoResponse {
+    let _ = load_account(&state, &headers).await;
+    Json(serde_json::json!({
+        "is_public": false,
+    }))
+}
+
+pub async fn get_overview(
+    State(state): State<Arc<crate::AppState>>,
+    headers: axum::http::HeaderMap,
+) -> Result<Json<OverviewResponse>, AccountError> {
+    let account = load_account(&state, &headers).await?;
+
+    let game_accounts = sqlx::query!(
+        "SELECT name FROM game_accounts WHERE account_id = $1 ORDER BY id",
+        account.id,
+    )
+    .fetch_all(&state.pool)
+    .await?;
+
+    Ok(Json(OverviewResponse {
+        account_id: account.id,
+        battletag: account.battletag,
+        email: account.email,
+        balance: 0.0,
+        game_accounts: game_accounts
+            .into_iter()
+            .map(|r| GameAccountSummary {
+                name: r.name,
+                expansion: 4,
+            })
+            .collect(),
+    }))
+}
+
+pub async fn get_games_and_subs(
+    State(state): State<Arc<crate::AppState>>,
+    headers: axum::http::HeaderMap,
+) -> impl IntoResponse {
+    let _ = load_account(&state, &headers).await;
+    Json(serde_json::json!({ "game_subscriptions": [], "classic_games": [] }))
+}
+
+pub async fn get_classic_games(
+    State(state): State<Arc<crate::AppState>>,
+    headers: axum::http::HeaderMap,
+) -> impl IntoResponse {
+    let _ = load_account(&state, &headers).await;
+    Json(EmptyArrayResponse { items: vec![] })
+}
+
+pub async fn get_env(
+    State(_state): State<Arc<crate::AppState>>,
+) -> impl IntoResponse {
+    Json(EnvResponse {
+        region: "US".to_string(),
+        locale: "enUS".to_string(),
+        currency: "USD".to_string(),
+    })
+}
+
+pub async fn get_communication_preferences(
+    State(state): State<Arc<crate::AppState>>,
+    headers: axum::http::HeaderMap,
+) -> impl IntoResponse {
+    let _ = load_account(&state, &headers).await;
+    Json(serde_json::json!({ "email_marketing": false, "sms_marketing": false }))
+}
+
+pub async fn get_location_country_list() -> impl IntoResponse {
+    Json(CountryListResponse { countries: vec![] })
+}
+
+pub async fn get_location_url() -> impl IntoResponse {
+    Json(serde_json::json!({ "url": "/" }))
+}
+
+pub async fn get_passkeys(
+    State(state): State<Arc<crate::AppState>>,
+    headers: axum::http::HeaderMap,
+) -> impl IntoResponse {
+    let _ = load_account(&state, &headers).await;
+    Json(EmptyArrayResponse { items: vec![] })
+}
+
+pub async fn get_approvals(
+    State(state): State<Arc<crate::AppState>>,
+    headers: axum::http::HeaderMap,
+) -> impl IntoResponse {
+    let _ = load_account(&state, &headers).await;
+    Json(EmptyArrayResponse { items: vec![] })
+}
+
+pub async fn get_account_connections(
+    State(state): State<Arc<crate::AppState>>,
+    headers: axum::http::HeaderMap,
+) -> impl IntoResponse {
+    let _ = load_account(&state, &headers).await;
+    Json(EmptyArrayResponse { items: vec![] })
+}
+
+// --- Commerce stubs (out of scope, return empty) ---
+
+pub async fn get_transactions() -> impl IntoResponse {
+    Json(EmptyArrayResponse { items: vec![] })
+}
+
+pub async fn get_wallet() -> impl IntoResponse {
+    Json(serde_json::json!({ "balance": 0.0, "wallet_currency": "USD" }))
+}
+
+pub async fn get_external_subs() -> impl IntoResponse {
+    Json(EmptyArrayResponse { items: vec![] })
+}
+
+pub async fn get_vc_last_used() -> impl IntoResponse {
+    Json(EmptyArrayResponse { items: vec![] })
+}
+
+pub async fn get_vc_ecosystem() -> impl IntoResponse {
+    Json(serde_json::json!({ "ecosystems": [] }))
+}
+
+pub async fn get_time_gated_games() -> impl IntoResponse {
+    Json(EmptyArrayResponse { items: vec![] })
+}
+
+pub async fn get_game_account_creation_rules() -> impl IntoResponse {
+    Json(serde_json::json!({
+        "min_length": 2,
+        "max_length": 16,
+        "allowed_chars": "a-zA-Z0-9"
+    }))
+}
+
+pub async fn get_details_battletag_rules() -> impl IntoResponse {
+    Json(serde_json::json!({
+        "min_length": 3,
+        "max_length": 24,
+        "allowed_chars": "a-zA-Z0-9"
+    }))
+}
+
+pub async fn get_location_country_address_metadata() -> impl IntoResponse {
+    Json(serde_json::json!({}))
+}
