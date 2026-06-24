@@ -491,20 +491,58 @@ async fn handle_token_exchange(
 
     // RFC 8693: exchange a BGS JWT (subject_token) for a DPLT (access token).
     let jwks = state.signing_keys.jwks();
-    let claims = jwt::verify(subject_token, &state.issuer, &jwks)?;
+    let claims = jwt::verify(subject_token, &state.issuer, &jwks)
+        .map_err(|e| OAuthError::invalid_grant(format!("subject_token verification failed: {e}")))?;
 
     let client_id = req
         .client_id
         .as_deref()
         .unwrap_or("a7f9b73e4e9c4e01a9c8056cddabff71");
     let scope = req.scope.as_deref().unwrap_or("account.standard");
-    let account_id: i64 = claims
-        .sub
-        .parse()
-        .map_err(|_| OAuthError::invalid_grant("subject_token sub is not a valid account id"))?;
 
-    let tokens = issue_tokens(state, account_id, client_id, scope).await?;
-    Ok(Json(tokens))
+    // The subject_token's sub may be a numeric account id (user token) or a
+    // client_id string (M2M token from client_credentials). Handle both:
+    // if it parses as i64, issue user tokens; otherwise issue a client token.
+    if let Ok(account_id) = claims.sub.parse::<i64>() {
+        let tokens = issue_tokens(state, account_id, client_id, scope).await?;
+        Ok(Json(tokens))
+    } else {
+        // M2M subject token (e.g., from client_credentials): issue a client
+        // access token without refresh/id tokens.
+        let now = chrono::Utc::now().timestamp();
+        let new_claims = Claims {
+            sub: claims.sub.clone(),
+            iss: state.issuer.clone(),
+            iat: now,
+            exp: now + 86_400,
+            jti: format!("tok-{}", uuid::Uuid::new_v4().simple()),
+            scope: scope.to_string(),
+            client_id: client_id.to_string(),
+            battle_tag: String::new(),
+            country_code: String::new(),
+            account_identifier: claims.account_identifier.clone(),
+            first_name: None,
+            last_name: None,
+            birth_date: None,
+            mobile_number: None,
+            country_id: None,
+            verified_email_address_flag: None,
+            employee_flag: None,
+            aud: None,
+            azp: Some(client_id.to_string()),
+            nonce: None,
+            at_hash: None,
+        };
+        let access_token = jwt::sign(&new_claims, state.signing_keys.active())?;
+        Ok(Json(TokenResponse {
+            access_token,
+            token_type: "Bearer".to_string(),
+            expires_in: 86_400,
+            refresh_token: None,
+            id_token: None,
+            scope: scope.to_string(),
+        }))
+    }
 }
 
 /// Issue access + refresh + ID tokens for an account.
