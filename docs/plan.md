@@ -41,6 +41,11 @@ The legacy 256-bit realm SRP6 (retail 2.4.3/3.3.5a) is out of scope.
 - Every `crypto` or `db` unit has tests. No logic in binaries.
 - No `unwrap`/`expect` in non-test code without a justification comment.
 - Milestones are sequential; dependencies are noted. Each is a checkpoint.
+- The OAuth/OIDC provider must be validated with `oauth2c` (installed via
+  `mise`) against RFC-compliant flows once the servers are runnable (M11).
+  This is a mandatory verification gate: `oauth2c` sends real form-encoded
+  requests, exercises PKCE, and discovers endpoints from OIDC metadata, so it
+  catches interop gaps the integration tests might miss.
 
 ## Milestones
 
@@ -319,6 +324,11 @@ covered by any library anyway.
 - [ ] `cargo run` both servers; a scripted flow exercises the SRP-line
       bnet login, the browser web login, and the desktop-app OAuth round-trip
       end to end.
+- [ ] `oauth2c` validation: run `oauth2c [issuer-url]` against the running
+      `oauth-server` for the authorization_code grant (with PKCE), the
+      client_credentials grant, and the token-exchange grant. All must succeed
+      with real form-encoded requests and browser-driven flows. This is a
+      **mandatory** gate per the Rules section.
 - [ ] `cargo clippy --workspace -- -D warnings` and `cargo nextest run` green
       across the workspace.
 
