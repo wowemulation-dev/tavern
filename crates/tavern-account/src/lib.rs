@@ -54,8 +54,8 @@ pub struct PendingChallenge {
 /// Build the account-service router.
 pub fn router(state: std::sync::Arc<AppState>) -> Router {
     Router::new()
-        // Browser web login + UI (M7, M10).
-        .route("/login/{locale}/", get(ui::login_page))
+        // Browser web login + UI (M7, M10, M12).
+        .route("/login/{locale}/", get(ui::login_page).post(login::submit_email))
         .route("/login/srp", post(login::srp_challenge))
         .route("/login/{locale}/password", post(login::srp_proof))
         // Game-client bnet login (M8).

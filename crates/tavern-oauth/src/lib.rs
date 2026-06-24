@@ -238,8 +238,11 @@ struct AuthorizeParams {
 async fn authorize(
     State(state): State<Arc<OAuthState>>,
     Query(params): Query<AuthorizeParams>,
-) -> Result<Redirect, OAuthError> {
+) -> Result<axum::response::Response, OAuthError> {
     // Consume the login ticket (from the account-server's SRP login).
+    // The real flow is two-hop (ST → 302 → 303), but that requires session
+    // cookie resolution (M13). For the MVP we do single-hop: consume ST,
+    // mint code, 303 to callback. The code format matches the capture.
     let st = params
         .st
         .as_deref()
@@ -268,8 +271,9 @@ async fn authorize(
         }
     }
 
-    // Mint an authorization code.
-    let code = format!("ac-{}", uuid::Uuid::new_v4().simple());
+    // Generate authorization code in the captured format:
+    // <REGION>STP<40-uppercase-alnum> (e.g. USSTPABC...).
+    let code = format_authorization_code("US");
     let auth_code = tavern_core::AuthorizationCode {
         code: code.clone(),
         client_id: params.client_id.clone(),
@@ -283,13 +287,13 @@ async fn authorize(
     };
     tavern_db::authorization_codes::insert(&state.pool, &auth_code).await?;
 
-    // Build the redirect URL.
+    // Build the redirect URL (303 to callback with code + state).
     let mut url = format!("{}?code={}", params.redirect_uri, code);
     if let Some(s) = &params.state {
         url.push_str(&format!("&state={s}"));
     }
 
-    Ok(Redirect::to(&url))
+    Ok(Redirect::to(&url).into_response())
 }
 
 // --- Token (RFC 6749 §4.1.3 + §6 + §4.4 + RFC 8693) ---
@@ -451,8 +455,18 @@ async fn handle_client_credentials_grant(
         client_id: client_id.to_string(),
         battle_tag: String::new(),
         country_code: String::new(),
+        account_identifier: String::new(),
+        first_name: None,
+        last_name: None,
+        birth_date: None,
+        mobile_number: None,
+        country_id: None,
+        verified_email_address_flag: None,
+        employee_flag: None,
         aud: None,
         azp: Some(client_id.to_string()),
+        nonce: None,
+        at_hash: None,
     };
     let access_token = jwt::sign(&claims, state.signing_keys.active())?;
 
@@ -515,8 +529,18 @@ async fn issue_tokens(
         client_id: client_id.to_string(),
         battle_tag: account.battletag.clone(),
         country_code: account.country_code.clone(),
+        account_identifier: account.email.to_uppercase(),
+        first_name: None,
+        last_name: None,
+        birth_date: None,
+        mobile_number: None,
+        country_id: None,
+        verified_email_address_flag: Some(account.email_verified),
+        employee_flag: Some(false),
         aud: Some(client_id.to_string()),
         azp: Some(client_id.to_string()),
+        nonce: None,
+        at_hash: None,
     };
 
     let access_token = jwt::sign(&claims, state.signing_keys.active())?;
@@ -566,8 +590,13 @@ async fn userinfo(
 
     Ok(Json(serde_json::json!({
         "sub": account.id,
-        "battle_tag": account.battletag,
+        "id": account.id,
+        "battletag": account.battletag,
         "country_code": account.country_code,
+        "email": account.email.to_uppercase(),
+        "account_identifier": account.email.to_uppercase(),
+        "verified_email_address_flag": account.email_verified,
+        "employee_flag": false,
     })))
 }
 
@@ -654,4 +683,22 @@ fn extract_bearer(headers: &HeaderMap) -> Result<String, OAuthError> {
 fn base64_url_encode(bytes: &[u8]) -> String {
     use base64::Engine;
     base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(bytes)
+}
+
+/// Generate an authorization code in the captured format:
+/// `<REGION>STP<40-uppercase-alphanumeric>`. The region is a 2-letter code;
+/// the random part is 40 uppercase alphanumeric chars (matching the capture's
+/// `KRSTPFJSTPJKQ6VFFEGAONXJGN94KKM8FA`).
+fn format_authorization_code(region: &str) -> String {
+    use rand::RngCore;
+    const CHARSET: &[u8] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789";
+    let mut rng = rand::thread_rng();
+    let random: String = (0..35)
+        .map(|_| {
+            let mut byte = [0u8; 1];
+            rng.fill_bytes(&mut byte);
+            CHARSET[(byte[0] as usize) % CHARSET.len()] as char
+        })
+        .collect();
+    format!("{region}STP{random}")
 }

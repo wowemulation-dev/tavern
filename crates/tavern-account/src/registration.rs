@@ -4,7 +4,6 @@
 
 use tavern_core::srp;
 use tavern_db::{accounts, credentials};
-use uuid::Uuid;
 
 use crate::AccountError;
 
@@ -65,9 +64,13 @@ pub fn verify_plaintext(login: &str, password: &str, stored_hash: &str) -> bool 
     constant_time_eq(computed.as_bytes(), stored_hash.as_bytes())
 }
 
-/// Generate a random login ticket string.
-pub(crate) fn random_ticket() -> String {
-    format!("ST-{}", Uuid::new_v4().simple())
+/// Generate a login ticket string in the captured format:
+/// `<REGION>-<32-char-hex>-<accountId>` (e.g. `KR-c0900ff7...-1505337751`).
+pub(crate) fn format_ticket(region: &str, account_id: i64) -> String {
+    use rand::RngCore;
+    let mut bytes = [0u8; 16];
+    rand::thread_rng().fill_bytes(&mut bytes);
+    format!("{region}-{}-{account_id}", hex::encode(bytes))
 }
 
 fn constant_time_eq(a: &[u8], b: &[u8]) -> bool {

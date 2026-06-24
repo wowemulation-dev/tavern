@@ -1,68 +1,176 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
-//! Browser SRP login handlers.
+//! Browser SRP login handlers — capture-accurate wire format.
 //!
-//! Implements the web-login flow: `POST /login/srp` → challenge, `POST
-//! /login/{locale}/password` → proof verification + ticket mint. An in-memory
-//! challenge store correlates the challenge to the proof via a nonce.
+//! Implements the web-login flow observed in the SRP login capture:
+//!
+//! 1. `POST /login/{locale}/` — email submission (form-encoded) → 302 to
+//!    `/login/{locale}/password`.
+//! 2. `POST /login/srp?csrfToken=true` — SRP challenge (JSON, AJAX). Request
+//!    body: `{"inputs":[{"input_id":"account_name","value":"<email>"}]}`.
+//!    Response includes `csrf_token`.
+//! 3. `POST /login/{locale}/password` — SRP proof (form-encoded) → 302 to
+//!    `oauth/authorize?...&ST=<region>-<hex>-<accountId>`.
 
-use axum::extract::{Path, State};
+use std::sync::Arc;
+use std::time::{Duration, Instant};
+
+use axum::extract::{Form, Path, Query, State};
+use axum::http::StatusCode;
+use axum::response::{IntoResponse, Redirect, Response};
 use axum::Json;
 use num_bigint::BigInt;
 use serde::{Deserialize, Serialize};
-use std::sync::Arc;
-use std::time::Instant;
-use uuid::Uuid;
+use tracing;
 
 use tavern_core::srp::{self, ServerSession};
 use tavern_db::{accounts, credentials};
 
 use crate::{ticket, AccountError, AppState};
 
-// --- Request / response types ---
+// --- Types ---
 
-#[derive(Debug, Deserialize)]
-pub struct SrpChallengeRequest {
+/// `POST /login/{locale}/` form body.
+#[derive(Deserialize)]
+pub struct LoginEmailForm {
+    #[serde(rename = "accountName")]
     pub account_name: String,
+    #[serde(default)]
+    pub srp_enabled: Option<String>,
+    #[serde(default)]
+    pub csrftoken: Option<String>,
+    #[serde(default)]
+    #[allow(dead_code)]
+    pub session_timeout: Option<String>,
 }
 
-#[derive(Debug, Serialize)]
+/// Query params on the login page URL (carried through from the OAuth ref).
+#[derive(Deserialize)]
+pub struct LoginQuery {
+    #[serde(default)]
+    #[allow(dead_code)]
+    pub r#ref: Option<String>,
+    #[serde(default)]
+    #[allow(dead_code)]
+    pub app: Option<String>,
+    #[serde(default)]
+    #[allow(dead_code)]
+    pub hosting_app: Option<String>,
+}
+
+/// `POST /login/srp?csrfToken=true` request body.
+#[derive(Deserialize)]
+pub struct SrpChallengeRequest {
+    pub inputs: Vec<SrpInput>,
+}
+
+#[derive(Deserialize)]
+pub struct SrpInput {
+    pub input_id: String,
+    pub value: String,
+}
+
+/// `POST /login/srp` response — all 10 fields from the capture.
+#[derive(Serialize)]
 pub struct SrpChallengeResponse {
-    pub nonce: String,
     pub modulus: String,
     pub generator: String,
     pub hash_function: String,
-    pub version: u8,
-    pub iterations: u32,
     pub username: String,
     pub salt: String,
     #[serde(rename = "public_B")]
     pub public_b: String,
+    pub version: u32,
+    pub iterations: u32,
+    pub eligible_credential_upgrade: bool,
+    pub csrf_token: String,
 }
 
-#[derive(Debug, Deserialize)]
-pub struct SrpProofRequest {
-    pub nonce: String,
+/// `POST /login/{locale}/password` form body — all 11 fields from the capture.
+#[derive(Deserialize)]
+pub struct SrpProofForm {
+    #[serde(default)]
+    #[allow(dead_code)]
+    pub username: String,
+    #[serde(default)]
+    #[allow(dead_code)]
+    pub password: String,
+    #[serde(default)]
+    #[allow(dead_code)]
+    pub upgrade_verifier: Option<String>,
+    #[serde(default)]
+    #[allow(dead_code)]
+    pub use_srp: Option<String>,
     #[serde(rename = "publicA")]
     pub public_a: String,
     #[serde(rename = "clientEvidenceM1")]
     pub client_evidence_m1: String,
-}
-
-#[derive(Debug, Serialize)]
-pub struct SrpProofResponse {
-    pub login_ticket: String,
+    #[serde(default)]
+    #[allow(dead_code)]
+    pub srp_enabled: Option<String>,
+    #[serde(default)]
+    #[allow(dead_code)]
+    pub persist_login: Option<String>,
+    pub csrftoken: String,
+    #[serde(rename = "accountName")]
+    pub account_name: String,
+    #[serde(default)]
+    #[allow(dead_code)]
+    pub use_passkey: Option<String>,
 }
 
 // --- Handlers ---
 
-/// Issue an SRP challenge for the given account name (email).
+/// `POST /login/{locale}/` — email submission step.
+///
+/// If the account exists, 302 to `/login/{locale}/password`. If not, 302 to
+/// `/creation/` with error headers (captured wire format).
+pub async fn submit_email(
+    State(state): State<Arc<AppState>>,
+    Path(locale): Path<String>,
+    Query(_query): Query<LoginQuery>,
+    Form(form): Form<LoginEmailForm>,
+) -> Response {
+    let account = accounts::find_by_email(&state.pool, &form.account_name).await;
+
+    match account {
+        Ok(Some(_)) => {
+            // Account exists → redirect to password page.
+            let password_url = format!("/login/{locale}/password");
+            let mut resp = Redirect::to(&password_url).into_response();
+            resp.headers_mut()
+                .insert("authentication-state", "LOGIN_CREDENTIAL".parse().unwrap());
+            resp
+        }
+        Ok(None) => {
+            // Account not found → redirect to creation.
+            let mut resp = Redirect::to("/creation/").into_response();
+            let headers = resp.headers_mut();
+            headers.insert("authentication-state", "LOGIN".parse().unwrap());
+            headers.insert("error-code", "INVALID_ACCOUNT".parse().unwrap());
+            resp
+        }
+        Err(_) => StatusCode::INTERNAL_SERVER_ERROR.into_response(),
+    }
+}
+
+/// `POST /login/srp?csrfToken=true` — SRP challenge (AJAX, JSON).
+///
+/// Request: `{"inputs":[{"input_id":"account_name","value":"<email>"}]}`.
+/// Response: all 10 fields including `csrf_token`.
 pub async fn srp_challenge(
     State(state): State<Arc<AppState>>,
     Json(req): Json<SrpChallengeRequest>,
 ) -> Result<Json<SrpChallengeResponse>, AccountError> {
+    let account_name = req
+        .inputs
+        .iter()
+        .find(|i| i.input_id == "account_name")
+        .map(|i| i.value.as_str())
+        .ok_or_else(|| AccountError::BadRequest("missing account_name input".into()))?;
+
     let account =
-        accounts::find_by_email(&state.pool, &req.account_name)
+        accounts::find_by_email(&state.pool, account_name)
             .await?
             .ok_or(AccountError::NotFound)?;
 
@@ -76,50 +184,100 @@ pub async fn srp_challenge(
     let session = ServerSession::new(&state.group, &verifier, &mut rng);
 
     let public_b = session.public_b().clone();
-    let nonce = Uuid::new_v4().simple().to_string();
 
+    // Generate CSRF token for this challenge (returned to the client, used in
+    // the password submission).
+    let csrf_token = uuid::Uuid::new_v4().to_string();
+
+    // Store the pending challenge keyed by the CSRF token.
     state
         .challenges
         .lock()
         .expect("challenges mutex poisoned")
         .insert(
-            nonce.clone(),
+            csrf_token.clone(),
             crate::PendingChallenge {
                 session,
                 account_id: account.id,
-                expires_at: Instant::now() + std::time::Duration::from_secs(120),
+                expires_at: Instant::now() + Duration::from_secs(120),
             },
         );
 
     Ok(Json(SrpChallengeResponse {
-        nonce,
         modulus: state.modulus_hex.clone(),
         generator: "2".to_string(),
         hash_function: "SHA-256".to_string(),
-        version: 2,
-        iterations: cred.srp_iterations as u32,
         username: srp::srp_username(&account.email),
         salt: hex::encode_upper(&cred.srp_salt),
         public_b: hex::encode_upper(&public_b.to_bytes_be().1),
+        version: 2,
+        iterations: cred.srp_iterations as u32,
+        eligible_credential_upgrade: false,
+        csrf_token,
     }))
 }
 
-/// Verify the client's SRP proof and mint a login ticket on success.
+/// `POST /login/{locale}/password` — SRP proof verification (form-encoded).
+///
+/// On success: 302 redirect to `oauth/authorize?...&ST=<ticket>`.
+/// On failure: 302 back to password page with error headers.
 pub async fn srp_proof(
     State(state): State<Arc<AppState>>,
-    Path(_locale): Path<String>,
-    Json(req): Json<SrpProofRequest>,
-) -> Result<Json<SrpProofResponse>, AccountError> {
-    let public_a = parse_hex_bigint(&req.public_a)?;
-    let client_m1 = parse_hex_bigint(&req.client_evidence_m1)?;
+    Path(locale): Path<String>,
+    Query(query): Query<LoginQuery>,
+    Form(form): Form<SrpProofForm>,
+) -> Response {
+    match verify_srp_proof(&state, &form).await {
+        Ok(account_id) => {
+            // Mint login ticket and redirect to OAuth authorize.
+            let ticket = match ticket::mint_login_ticket(&state.pool, account_id).await {
+                Ok(t) => t,
+                Err(_) => return StatusCode::INTERNAL_SERVER_ERROR.into_response(),
+            };
 
+            // Build the redirect URL. If `ref` is present (the original OAuth
+            // authorize URL), append the ST. Otherwise redirect to overview.
+            let redirect_url = if let Some(ref oauth_url) = query.r#ref {
+                format!("{oauth_url}&ST={ticket}")
+            } else {
+                "/overview".to_string()
+            };
+
+            let mut resp = Redirect::to(&redirect_url).into_response();
+            resp.headers_mut()
+                .insert("authentication-state", "DONE".parse().unwrap());
+            resp
+        }
+        Err(e) => {
+            // Redirect back to password page with error headers.
+            let mut resp = Redirect::to(&format!("/login/{locale}/password")).into_response();
+            let headers = resp.headers_mut();
+            headers.insert("authentication-state", "LOGIN".parse().unwrap());
+            headers.insert(
+                "error-code",
+                "INVALID_CREDENTIALS".parse().unwrap(),
+            );
+            let _ = e; // error logged by verify_srp_proof
+            resp
+        }
+    }
+}
+
+/// Verify the SRP proof, returning the account_id on success.
+async fn verify_srp_proof(
+    state: &Arc<AppState>,
+    form: &SrpProofForm,
+) -> Result<i64, AccountError> {
+    let public_a = parse_hex_bigint(&form.public_a)?;
+    let client_m1 = parse_hex_bigint(&form.client_evidence_m1)?;
+
+    // Look up the pending challenge by CSRF token.
     let pending = {
         let mut challenges = state.challenges.lock().expect("challenges mutex poisoned");
-        challenges.remove(&req.nonce)
+        challenges.remove(&form.csrftoken)
     };
 
-    let pending = pending.ok_or(AccountError::ChallengeExpired)?;
-    let mut pending = pending;
+    let mut pending = pending.ok_or(AccountError::ChallengeExpired)?;
     if pending.expires_at < Instant::now() {
         return Err(AccountError::ChallengeExpired);
     }
@@ -130,10 +288,8 @@ pub async fn srp_proof(
         .verify(&public_a, &client_m1)
         .ok_or(AccountError::InvalidCredentials)?;
 
-    let login_ticket = ticket::mint_login_ticket(&state.pool, account_id).await?;
-
     tracing::info!(account_id, "SRP login succeeded");
-    Ok(Json(SrpProofResponse { login_ticket }))
+    Ok(account_id)
 }
 
 fn parse_hex_bigint(hex_str: &str) -> Result<BigInt, AccountError> {

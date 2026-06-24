@@ -45,11 +45,11 @@ pub enum JwtError {
     Base64(#[from] base64::DecodeError),
 }
 
-/// Tavern access-token claims.
+/// Tavern access-token / ID-token claims.
 ///
-/// Carries the standard JWT registration claims plus the Battle.net-relevant
-/// custom fields observed in the captured ID/access tokens. `aud`, `azp`,
-/// `nonce`, and `at_hash` are optional because not every token carries them.
+/// Carries the standard JWT registration claims plus the Battle.net-specific
+/// custom fields observed in the captured ID/access tokens. All Battle.net-
+/// specific fields are optional with `skip_serializing_if`.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct Claims {
     /// Subject — the numeric account id (string per JWT spec).
@@ -66,16 +66,36 @@ pub struct Claims {
     pub scope: String,
     /// Authorized client id.
     pub client_id: String,
-    /// BattleTag display name.
+    // Battle.net-specific claims (optional, only in user-authorized tokens).
+    #[serde(skip_serializing_if = "String::is_empty", default)]
     pub battle_tag: String,
-    /// ISO 3166-1 alpha-3 country code.
+    #[serde(skip_serializing_if = "String::is_empty", default)]
     pub country_code: String,
-    /// Intended audience(s). Omitted on tokens for no specific audience.
+    #[serde(skip_serializing_if = "String::is_empty", default)]
+    pub account_identifier: String,
+    #[serde(skip_serializing_if = "Option::is_none", default)]
+    pub first_name: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none", default)]
+    pub last_name: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none", default)]
+    pub birth_date: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none", default)]
+    pub mobile_number: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none", default)]
+    pub country_id: Option<i32>,
+    #[serde(skip_serializing_if = "Option::is_none", default)]
+    pub verified_email_address_flag: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none", default)]
+    pub employee_flag: Option<bool>,
+    // Standard OIDC optional claims.
     #[serde(skip_serializing_if = "Option::is_none", default)]
     pub aud: Option<String>,
-    /// Authorized party (the client the token was issued to).
     #[serde(skip_serializing_if = "Option::is_none", default)]
     pub azp: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none", default)]
+    pub nonce: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none", default)]
+    pub at_hash: Option<String>,
 }
 
 /// A parsed RSA signing keypair: the private key for signing and the public
@@ -227,8 +247,18 @@ mod tests {
             client_id: "057adb2af62a4d59904f74754838c4c8".to_string(),
             battle_tag: "Tester#1234".to_string(),
             country_code: "USA".to_string(),
+            account_identifier: "TEST@EXAMPLE.COM".to_string(),
+            first_name: Some("Test".to_string()),
+            last_name: Some("User".to_string()),
+            birth_date: Some("2000-01-01".to_string()),
+            mobile_number: None,
+            country_id: Some(840),
+            verified_email_address_flag: Some(true),
+            employee_flag: Some(false),
             aud: Some("account-settings".to_string()),
             azp: Some("057adb2af62a4d59904f74754838c4c8".to_string()),
+            nonce: None,
+            at_hash: None,
         }
     }
 

@@ -18,13 +18,28 @@ pub async fn mint_login_ticket(
     pool: &sqlx::PgPool,
     account_id: i64,
 ) -> Result<String, AccountError> {
-    let ticket = registration::random_ticket();
+    mint_login_ticket_with_region(pool, account_id, "US").await
+}
+
+/// Mint a one-time login ticket with a specific region tag.
+pub async fn mint_login_ticket_with_region(
+    pool: &sqlx::PgPool,
+    account_id: i64,
+    region: &str,
+) -> Result<String, AccountError> {
+    let ticket = registration::format_ticket(region, account_id);
+    let region_code = match region {
+        "EU" => 1,
+        "KR" => 2,
+        "TW" => 3,
+        _ => 0,
+    };
     service_tickets::insert(
         pool,
         &ServiceTicket {
             st: ticket.clone(),
             account_id,
-            region: 0,
+            region: region_code,
             expires_at: Utc::now() + Duration::minutes(5),
             used: false,
         },

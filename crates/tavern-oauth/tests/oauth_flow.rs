@@ -252,8 +252,18 @@ async fn token_exchange_grant() {
         client_id: "a7f9b73e4e9c4e01a9c8056cddabff71".to_string(),
         battle_tag: "Test#1234".to_string(),
         country_code: "USA".to_string(),
+        account_identifier: String::new(),
+        first_name: None,
+        last_name: None,
+        birth_date: None,
+        mobile_number: None,
+        country_id: None,
+        verified_email_address_flag: None,
+        employee_flag: None,
         aud: None,
         azp: None,
+        nonce: None,
+        at_hash: None,
     };
     let bgs_jwt =
         tavern_core::jwt::sign(&claims, state.signing_keys.active()).expect("sign jwt");
