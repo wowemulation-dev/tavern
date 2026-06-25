@@ -128,7 +128,7 @@ pub struct SrpProofForm {
 pub async fn submit_email(
     State(state): State<Arc<AppState>>,
     Path(locale): Path<String>,
-    Query(_query): Query<LoginQuery>,
+    Query(query): Query<LoginQuery>,
     Form(form): Form<LoginEmailForm>,
 ) -> Response {
     let account = accounts::find_by_email(&state.pool, &form.account_name).await;
@@ -136,10 +136,17 @@ pub async fn submit_email(
     match account {
         Ok(Some(_)) => {
             // Account exists → redirect to password page.
-            let password_url = format!(
+            let mut password_url = format!(
                 "/login/{locale}/password?accountName={}",
                 form.account_name.replace('@', "%40")
             );
+            // Pass the OAuth ref through so the login redirect works.
+            if let Some(ref r) = query.r#ref {
+                password_url.push_str(&format!(
+                    "&ref={}",
+                    r.replace('%', "%25").replace('&', "%26")
+                ));
+            }
             let mut resp = Redirect::to(&password_url).into_response();
             let headers = resp.headers_mut();
             headers.insert("authentication-state", "LOGIN_CREDENTIAL".parse().unwrap());

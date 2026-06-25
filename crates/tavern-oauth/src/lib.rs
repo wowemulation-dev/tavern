@@ -32,6 +32,8 @@ pub struct OAuthState {
     pub issuer: String,
     /// The RSA signing keys (active + retired).
     pub signing_keys: SigningKeys,
+    /// The account server base URL (e.g. `http://localhost:8081`).
+    pub account_server_url: String,
 }
 
 /// Build the OAuth provider router.
@@ -59,6 +61,7 @@ pub fn oauth_state(
         pool,
         issuer,
         signing_keys: SigningKeys::single(keypair),
+        account_server_url: "http://localhost:8081".to_string(),
     }))
 }
 
@@ -317,12 +320,30 @@ async fn handle_authorize_first_hop(
 
 /// Second hop: resolve the oauth authorize session from SESSIONID cookie,
 /// mint an authorization code, and 303 to the client's redirect_uri.
+/// When no valid SESSIONID exists, redirect to the account login page with
+/// the original authorize URL as the `ref` parameter.
 async fn handle_authorize_second_hop(
     state: &OAuthState,
     params: &AuthorizeParams,
     headers: &HeaderMap,
 ) -> Result<Response, OAuthError> {
-    let account_id = resolve_authorize_session(state, headers).await?;
+    // Try to resolve an existing session. If none, redirect to login.
+    let account_id = match resolve_authorize_session(state, headers).await {
+        Ok(id) => id,
+        Err(_) => {
+            // No valid session — redirect to the account login page with the
+            // original authorize URL as `ref`.
+            let authorize_url = build_full_authorize_url(params);
+            let login_url = format!(
+                "{}/login/en/?ref={}",
+                state.account_server_url,
+                encode_uri_component(&authorize_url)
+            );
+            let mut resp = Redirect::to(&login_url).into_response();
+            *resp.status_mut() = StatusCode::FOUND;
+            return Ok(resp);
+        }
+    };
 
     // Validate the client.
     let client = tavern_db::oauth_clients::find_by_id(&state.pool, &params.client_id)
@@ -417,6 +438,44 @@ fn extract_oauth_session_id(headers: &HeaderMap) -> Result<Uuid, OAuthError> {
     let raw = extract_cookie(headers, "SESSIONID")
         .ok_or_else(|| OAuthError::invalid_grant("missing SESSIONID cookie"))?;
     decode_session_id(&raw).ok_or_else(|| OAuthError::invalid_grant("invalid SESSIONID format"))
+}
+
+/// Build the full authorize URL for use in a login-page `ref` parameter.
+fn build_full_authorize_url(params: &AuthorizeParams) -> String {
+    let mut url = format!(
+        "/authorize?client_id={}&redirect_uri={}&response_type={}",
+        params.client_id, params.redirect_uri, params.response_type
+    );
+    if !params.scope.is_empty() {
+        url.push_str(&format!("&scope={}", encode_uri_component(&params.scope)));
+    }
+    if let Some(ref s) = params.state {
+        url.push_str(&format!("&state={}", encode_uri_component(s)));
+    }
+    if let Some(ref c) = params.code_challenge {
+        url.push_str(&format!("&code_challenge={}", encode_uri_component(c)));
+    }
+    if let Some(ref m) = params.code_challenge_method {
+        url.push_str(&format!(
+            "&code_challenge_method={}",
+            encode_uri_component(m)
+        ));
+    }
+    url
+}
+
+/// Simple URL component encoding (only encodes characters problematic in URLs).
+fn encode_uri_component(s: &str) -> String {
+    s.chars()
+        .map(|c| match c {
+            'A'..='Z' | 'a'..='z' | '0'..='9' | '-' | '.' | '_' | '~' => c.to_string(),
+            '@' => "%40".to_string(),
+            ' ' => "%20".to_string(),
+            ':' => "%3A".to_string(),
+            '/' => "%2F".to_string(),
+            other => format!("%{:02X}", other as u8),
+        })
+        .collect()
 }
 
 /// Build the authorize URL without the ST parameter, preserving all others.
