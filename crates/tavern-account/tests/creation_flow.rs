@@ -20,7 +20,7 @@ async fn setup() -> Option<(sqlx::PgPool, Arc<AppState>)> {
     let url = db_url()?;
     let pool = tavern_db::connect(&url).await.expect("connect");
     tavern_db::run_migrations(&pool).await.expect("migrate");
-    let state = tavern_account::app_state(pool.clone());
+    let state = tavern_account::app_state(pool.clone(), String::new());
     Some((pool, state))
 }
 

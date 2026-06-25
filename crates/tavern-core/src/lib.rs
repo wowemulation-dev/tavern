@@ -11,6 +11,7 @@
 
 pub mod config;
 pub mod domain;
+pub mod encrypted_ticket;
 pub mod error;
 pub mod jwt;
 pub mod key_meta;

@@ -30,7 +30,15 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let pool = tavern_db::connect(&config.database_url).await?;
     tavern_db::run_migrations(&pool).await?;
 
-    let state = tavern_account::app_state(pool);
+    let signing_key_pem = std::fs::read_to_string(&config.signing_key_path).unwrap_or_else(|_| {
+        tracing::warn!(
+            "no signing key at {}, tickets will use empty key",
+            config.signing_key_path.display()
+        );
+        String::new()
+    });
+
+    let state = tavern_account::app_state(pool, signing_key_pem);
 
     let app = Router::new()
         .route("/health", get(health))

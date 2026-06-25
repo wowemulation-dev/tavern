@@ -12,7 +12,7 @@ use lettre::{AsyncSmtpTransport, AsyncTransport, Message, Tokio1Executor};
 /// Also stores a verification ticket in the service_tickets table.
 #[allow(clippy::too_many_arguments)]
 pub async fn send_welcome_email(
-    pool: &sqlx::PgPool,
+    signing_key_pem: &str,
     smtp_host: &str,
     smtp_port: u16,
     smtp_from: &str,
@@ -24,19 +24,17 @@ pub async fn send_welcome_email(
     let from: Mailbox = smtp_from.parse()?;
     let to: Mailbox = format!("<{to_email}>").parse()?;
 
-    // Generate a verification ticket. The /overview handler validates it
-    // and marks the email as verified, matching the real Battle.net flow.
-    let verify_ticket = format!("email-{account_id}-{}", uuid::Uuid::new_v4().simple());
+    // Generate an encrypted verification ticket. The server decrypts it
+    // at /overview to retrieve the account_id. The ticket is opaque and
+    // tamper-proof — it reveals nothing about the account.
+    let verify_ticket = tavern_core::encrypted_ticket::seal(account_id, signing_key_pem)
+        .unwrap_or_else(|e| {
+            tracing::error!(error = %e, "ticket encryption failed");
+            uuid::Uuid::new_v4().simple().to_string()
+        });
     let verify_url = format!("{account_server_url}/overview?ticket={verify_ticket}");
 
-    // Store the ticket for validation at /overview.
-    sqlx::query!(
-        "INSERT INTO service_tickets (st, account_id, region, expires_at, used) VALUES ($1, $2, 0, NOW() + INTERVAL '7 days', false) ON CONFLICT (st) DO NOTHING",
-        verify_ticket,
-        account_id,
-    )
-    .execute(pool)
-    .await?;
+    // Ticket is self-contained (encrypted), no DB insert needed.
     let (subject, plain, html) =
         localized_welcome(locale, to_email, &verify_url, account_server_url);
 

@@ -57,6 +57,9 @@ hex = "0.4"
 # M5: rsa parses PKCS#8 PEM and exposes the public RSA components for JWKS.
 rsa = { version = "0.9", features = ["pem"] }
 base64 = "0.22"
+aes-gcm = "0.10"
+
+# Encrypted email verification tickets
 
 # Observability
 tracing = "0.1"

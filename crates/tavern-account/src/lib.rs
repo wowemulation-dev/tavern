@@ -52,6 +52,8 @@ pub struct AppState {
     pub smtp_host: String,
     pub smtp_port: u16,
     pub smtp_from: String,
+    /// PKCS#8 PEM signing key for encrypted ticket generation.
+    pub signing_key_pem: String,
 }
 
 /// A pending SRP challenge awaiting the client's proof.
@@ -163,7 +165,7 @@ pub fn router(state: std::sync::Arc<AppState>) -> Router {
 }
 
 /// Construct shared application state from a pool.
-pub fn app_state(pool: sqlx::PgPool) -> std::sync::Arc<AppState> {
+pub fn app_state(pool: sqlx::PgPool, signing_key_pem: String) -> std::sync::Arc<AppState> {
     let group = Group::battle_net_v2();
     let modulus_hex = hex::encode_upper(group.n.to_bytes_be().1);
     std::sync::Arc::new(AppState {
@@ -176,6 +178,7 @@ pub fn app_state(pool: sqlx::PgPool) -> std::sync::Arc<AppState> {
         smtp_host: "localhost".to_string(),
         smtp_port: 1025,
         smtp_from: "noreply@wowemu.dev".to_string(),
+        signing_key_pem,
     })
 }
 

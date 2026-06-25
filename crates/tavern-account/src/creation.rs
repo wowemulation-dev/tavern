@@ -583,10 +583,10 @@ pub async fn step_set_password(
     .execute(&state.pool)
     .await;
 
-    let pool = state.pool.clone();
+    let signing_key_pem = state.signing_key_pem.clone();
     tokio::spawn(async move {
         if let Err(e) = crate::email::send_welcome_email(
-            &pool,
+            &signing_key_pem,
             &smtp_host,
             smtp_port,
             &smtp_from,
