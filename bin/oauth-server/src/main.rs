@@ -47,6 +47,24 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         }
     };
 
+    // Check the key metadata sidecar for demo/test warnings.
+    if let Some(meta) = tavern_core::key_meta::KeyMeta::load(&config.signing_key_path) {
+        if meta.is_demo() {
+            tracing::warn!(
+                kid = %meta.kid,
+                environment = %meta.environment,
+                note = meta.note.as_deref().unwrap_or(""),
+                "using a DEMO signing key — do not use in production"
+            );
+        } else {
+            tracing::info!(
+                kid = %meta.kid,
+                environment = %meta.environment,
+                "signing key loaded"
+            );
+        }
+    }
+
     let state = tavern_oauth::oauth_state(pool, config.issuer_url.clone(), &key_pem)?;
 
     // Health routes are stateless; mount them via .route_layer on the OAuth

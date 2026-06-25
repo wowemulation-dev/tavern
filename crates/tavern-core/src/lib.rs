@@ -13,6 +13,7 @@ pub mod config;
 pub mod domain;
 pub mod error;
 pub mod jwt;
+pub mod key_meta;
 pub mod srp;
 
 pub use config::Config;

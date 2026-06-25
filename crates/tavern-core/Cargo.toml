@@ -26,3 +26,4 @@ jsonwebtoken = { workspace = true }
 serde = { workspace = true }
 rsa = { workspace = true }
 base64 = { workspace = true }
+toml = "0.8"
