@@ -237,8 +237,8 @@
 
                     const challenge = await srpResp.json();
                     console.log("SRP challenge received", {
-                        B: challenge.public_B.substring(0, 16) + '...',
-                        salt: challenge.salt.substring(0, 8) + '...',
+                        B: challenge.public_B.substring(0, 16) + "...",
+                        salt: challenge.salt.substring(0, 8) + "...",
                         csrf: challenge.csrf_token,
                     });
                     const csrfToken = challenge.csrf_token;
@@ -290,45 +290,31 @@
 
                     // Step 4: POST the form and follow the redirect.
                     console.log("SRP proof computed", {
-                        publicA: publicAHex.substring(0, 16) + '...',
-                        m1: m1Hex.substring(0, 16) + '...',
+                        publicA: publicAHex.substring(0, 16) + "...",
+                        m1: m1Hex.substring(0, 16) + "...",
                         csrf: csrfToken,
                         email: email,
                     });
 
-                    const resp = await fetch(window.location.pathname, {
-                        method: "POST",
-                        headers: { "Content-Type": "application/x-www-form-urlencoded" },
-                        body: body,
-                        redirect: "manual",
-                    });
+                    // Step 4: submit form-encoded POST. The server responds
+                    // with a 302 redirect. Use form.submit() for native
+                    // navigation which preserves cookies from redirects.
+                    const form = document.createElement("form");
+                    form.method = "POST";
+                    form.action = window.location.pathname;
+                    form.style.position = "absolute";
+                    form.style.left = "-9999px";
 
-                    if (resp.status === 0) {
-                        // Network error (server may have crashed). Retry once.
-                        if (!window.__srpRetried) {
-                            window.__srpRetried = true;
-                            console.warn("SRP POST failed, retrying...");
-                            btn.disabled = false;
-                            btn.textContent = "Log In";
-                            return;
-                        }
-                        showError("Server error. Please try again.");
-                        btn.disabled = false;
-                        btn.textContent = "Log In";
-                    } else if (resp.status >= 300 && resp.status < 400) {
-                        const loc = resp.headers.get("Location");
-                        if (loc) {
-                            window.location.href = loc;
-                        }
-                    } else if (resp.ok) {
-                        // Should not happen — server always redirects.
-                        window.location.reload();
-                    } else {
-                        const err = await resp.json().catch(() => ({}));
-                        showError(err.error_description || "Invalid credentials.");
-                        btn.disabled = false;
-                        btn.textContent = "Log In";
+                    for (const [key, value] of body) {
+                        const input = document.createElement("input");
+                        input.type = "hidden";
+                        input.name = key;
+                        input.value = value;
+                        form.appendChild(input);
                     }
+
+                    document.body.appendChild(form);
+                    form.submit();
                 } catch (err) {
                     showError(
                         "An error occurred during login. Please try again.",
