@@ -101,7 +101,7 @@ async fn authorize_token_round_trip() {
     let code = authorize_two_hop(
         &state,
         &format!(
-            "/authorize?client_id={CLIENT_ID}&redirect_uri={REDIRECT_URI}&response_type=code&scope=openid&st={st}ST={st}"
+            "/authorize?client_id={CLIENT_ID}&redirect_uri={REDIRECT_URI}&response_type=code&scope=openid&ST={st}"
         ),
     )
     .await;
@@ -155,7 +155,7 @@ async fn refresh_token_rotates() {
     let code = authorize_two_hop(
         &state,
         &format!(
-            "/authorize?client_id={CLIENT_ID}&redirect_uri={REDIRECT_URI}&response_type=code&scope=openid&st={st}ST={st}"
+            "/authorize?client_id={CLIENT_ID}&redirect_uri={REDIRECT_URI}&response_type=code&scope=openid&ST={st}"
         ),
     )
     .await;
@@ -319,7 +319,7 @@ async fn pkce_flow() {
     let code = authorize_two_hop(
         &state,
         &format!(
-            "/authorize?client_id={CLIENT_ID}&redirect_uri={REDIRECT_URI}&response_type=code&scope=openid&st={st}ST={st}&code_challenge={challenge}&code_challenge_method=S256"
+            "/authorize?client_id={CLIENT_ID}&redirect_uri={REDIRECT_URI}&response_type=code&scope=openid&ST={st}&code_challenge={challenge}&code_challenge_method=S256"
         ),
     )
     .await;
@@ -354,8 +354,8 @@ fn unique(tag: &str) -> String {
 }
 
 /// Execute the two-hop authorize redirect matching the capture (A.5–A.6):
-/// 1. GET /authorize?...&st=... → 302, sets SESSIONID cookie
-/// 2. GET /authorize?... (no ST, with cookie) → 303 with code
+/// 1. GET /authorize?...&ST=... → 302, sets opt cookie
+/// 2. GET /authorize?... (no ST, with opt cookie) → 303 with code
 async fn authorize_two_hop(state: &Arc<tavern_oauth::OAuthState>, url: &str) -> String {
     let app = router(state.clone());
     let resp = send(app, Method::GET, url, None, None).await;
@@ -364,10 +364,10 @@ async fn authorize_two_hop(state: &Arc<tavern_oauth::OAuthState>, url: &str) -> 
         StatusCode::FOUND,
         "authorize first hop must return 302"
     );
-    let session_cookie = extract_set_cookie(&resp, "SESSIONID");
+    let opt_cookie = extract_set_cookie(&resp, "opt");
     assert!(
-        !session_cookie.is_empty(),
-        "first hop must set SESSIONID cookie"
+        !opt_cookie.is_empty(),
+        "first hop must set opt cookie"
     );
     let redirect_url = resp
         .headers()
@@ -379,7 +379,7 @@ async fn authorize_two_hop(state: &Arc<tavern_oauth::OAuthState>, url: &str) -> 
 
     let app = router(state.clone());
     let mut hop2_headers = HeaderMap::new();
-    hop2_headers.insert("cookie", session_cookie.parse().unwrap());
+    hop2_headers.insert("cookie", opt_cookie.parse().unwrap());
     let resp = send(app, Method::GET, &redirect_url, None, Some(hop2_headers)).await;
     assert_eq!(
         resp.status(),

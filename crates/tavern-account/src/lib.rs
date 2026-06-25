@@ -56,6 +56,8 @@ pub struct AppState {
     pub smtp_from: String,
     /// PKCS#8 PEM signing key for encrypted ticket generation.
     pub signing_key_pem: String,
+    /// Cookie domain for SSO cookies (empty for localhost, "wowemu.dev" for deployment).
+    pub cookie_domain: String,
 }
 
 /// A pending SRP challenge awaiting the client's proof.
@@ -186,6 +188,7 @@ pub fn app_state(pool: sqlx::PgPool, signing_key_pem: String) -> std::sync::Arc<
         smtp_port: 1025,
         smtp_from: "noreply@wowemu.dev".to_string(),
         signing_key_pem,
+        cookie_domain: String::new(),
     })
 }
 

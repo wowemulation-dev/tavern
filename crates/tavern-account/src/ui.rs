@@ -87,6 +87,7 @@ pub async fn password_page() -> impl IntoResponse {
         &format!("{pam_payload}|PASSWORD"),
         "/login",
         31_536_000,
+        "",
     );
     resp
 }

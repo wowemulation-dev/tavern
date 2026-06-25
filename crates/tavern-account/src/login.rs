@@ -152,7 +152,7 @@ pub async fn submit_email(
             headers.insert("authentication-state", "LOGIN_CREDENTIAL".parse().unwrap());
             // Set bnet.extra cookie (capture: long-lived opaque value).
             let bnet_extra = generate_client_nonce();
-            set_cookie(headers, "bnet.extra", &bnet_extra, "/login", 2_147_483_647);
+set_cookie(headers, "bnet.extra", &bnet_extra, "/login", 2_147_483_647, &state.cookie_domain);
             resp
         }
         Ok(None) => {
@@ -264,12 +264,12 @@ pub async fn srp_proof(
             let client_nonce = generate_client_nonce();
             let ba_tassadar = format!("US-{login_key}-{account_id}");
 
-            set_cookie(headers, "BA-tassadar", &ba_tassadar, "/login", 31556900);
-            set_cookie(headers, "BA-tassadar-login.key", &login_key, "/", 31556900);
-            set_cookie(headers, "login.key", &login_key, "/", 31556900);
-            set_cookie(headers, "opt", "1", "/", 31556900);
-            set_cookie(headers, "BA-tassadar-cl", &client_nonce, "/login", 0);
-            set_cookie(headers, "cl", &client_nonce, "/login", 0);
+set_cookie(headers, "BA-tassadar", &ba_tassadar, "/login", 31556900, &state.cookie_domain);
+set_cookie(headers, "BA-tassadar-login.key", &login_key, "/", 31556900, &state.cookie_domain);
+set_cookie(headers, "login.key", &login_key, "/", 31556900, &state.cookie_domain);
+set_cookie(headers, "opt", "1", "/", 31556900, &state.cookie_domain);
+set_cookie(headers, "BA-tassadar-cl", &client_nonce, "/login", 0, &state.cookie_domain);
+set_cookie(headers, "cl", &client_nonce, "/login", 0, &state.cookie_domain);
 
             // If redirecting directly to /overview (no OAuth flow), create
             // a management session so the dashboard loads without an error.
@@ -284,7 +284,7 @@ pub async fn srp_proof(
                     ip: None,
                 };
                 let _ = tavern_db::sessions::insert(&state.pool, &session).await;
-                set_cookie(headers, "SESSIONID", &crate::session::encode_session_id(session_id), "/", 1800);
+                set_cookie(headers, "SESSIONID", &crate::session::encode_session_id(session_id), "/", 1800, &state.cookie_domain);
             }
             resp
         }
@@ -363,11 +363,21 @@ pub(crate) fn set_cookie(
     value: &str,
     path: &str,
     max_age: u32,
+    domain: &str,
 ) {
-    let cookie = if max_age > 0 {
-        format!("{name}={value}; Path={path}; Max-Age={max_age}; Secure; HttpOnly; SameSite=None")
+    let domain_part = if domain.is_empty() {
+        String::new()
     } else {
-        format!("{name}={value}; Path={path}; Secure; HttpOnly; SameSite=None")
+        format!("; Domain={domain}")
+    };
+    let cookie = if max_age > 0 {
+        format!(
+            "{name}={value}; Path={path}{domain_part}; Max-Age={max_age}; Secure; HttpOnly; SameSite=None"
+        )
+    } else {
+        format!(
+            "{name}={value}; Path={path}{domain_part}; Secure; HttpOnly; SameSite=None"
+        )
     };
     headers.append(axum::http::header::SET_COOKIE, cookie.parse().unwrap());
 }

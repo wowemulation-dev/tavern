@@ -312,11 +312,13 @@ async fn handle_authorize_first_hop(
     // Override 303 status to 302 (Found) matching the capture.
     *resp.status_mut() = StatusCode::FOUND;
     let headers = resp.headers_mut();
-    let session_cookie = format!(
-        "SESSIONID={}; Path=/; Max-Age=120; Secure; HttpOnly; SameSite=None",
+    // Set the `opt` cookie with the session UUID (matching the capture's
+    // `opt=1` cookie pattern). Hop 2 reads this cookie to resolve the session.
+    let opt_cookie = format!(
+        "opt={}; Max-Age=31556900; Path=/; Secure",
         base64_encode_uuid(session_id)
     );
-    headers.append(header::SET_COOKIE, session_cookie.parse().unwrap());
+    headers.append(header::SET_COOKIE, opt_cookie.parse().unwrap());
 
     Ok(resp)
 }
@@ -402,7 +404,7 @@ async fn handle_authorize_second_hop(
     let mut resp = Redirect::to(&url).into_response();
     let headers = resp.headers_mut();
     let session_cookie = format!(
-        "SESSIONID={}; Path=/; Max-Age=1800; Secure; HttpOnly; SameSite=None",
+        "SESSIONID={}; Path=/; Secure; HttpOnly; SameSite=None",
         base64_encode_uuid(oauth_session_id)
     );
     headers.append(header::SET_COOKIE, session_cookie.parse().unwrap());
@@ -435,12 +437,12 @@ async fn resolve_authorize_session(
     Ok(session.account_id)
 }
 
-/// Extract a base64-encoded UUID SESSIONID from the Cookie header, then
-/// delete it (one-time use for bridging the authorize two-hop).
+/// Extract a base64-encoded UUID session ID from the `opt` cookie set by
+/// handle_authorize_first_hop. The capture sets `opt` on hop 1, not SESSIONID.
 fn extract_oauth_session_id(headers: &HeaderMap) -> Result<Uuid, OAuthError> {
-    let raw = extract_cookie(headers, "SESSIONID")
-        .ok_or_else(|| OAuthError::invalid_grant("missing SESSIONID cookie"))?;
-    decode_session_id(&raw).ok_or_else(|| OAuthError::invalid_grant("invalid SESSIONID format"))
+    let raw = extract_cookie(headers, "opt")
+        .ok_or_else(|| OAuthError::invalid_grant("missing opt cookie"))?;
+    decode_session_id(&raw).ok_or_else(|| OAuthError::invalid_grant("invalid opt cookie format"))
 }
 
 /// Build the full authorize URL for use in a login-page `ref` parameter.
