@@ -168,15 +168,15 @@ fn footer_html(server_url: &str, locale: &str, _email: &str) -> String {
               background:var(--footer-bg)">
   <tr>
     <td style="padding:20px 40px;text-align:center;font-size:11px;
-               line-height:18px;color:#5a6680;color:var(--footer-text);
+               line-height:18px;color:#b0b8c8;color:var(--footer-text);
                background:var(--footer-bg);
                {EMAIL_STYLES}">
-      Tavern &middot; <a href="https://wowemulation.dev/" style="color:#5a6680;color:var(--footer-text);text-decoration:underline">WoW Emulation</a> &middot; Digital Preservation<br>
+      Tavern &middot; <a href="https://wowemulation.dev/" style="color:#b0b8c8;color:var(--footer-text);text-decoration:underline">WoW Emulation</a> &middot; Digital Preservation<br>
       <br>
-      <a href="https://github.com/wowemulation-dev/tavern" style="color:#5a6680;color:var(--footer-text);text-decoration:underline">Tavern</a> is free software under the AGPL 3.0 license.<br>
-      <a href="{server_url}" style="color:#5a6680;color:var(--footer-text);text-decoration:none">
+      <a href="https://github.com/wowemulation-dev/tavern" style="color:#b0b8c8;color:var(--footer-text);text-decoration:underline">Tavern</a> is free software under the AGPL 3.0 license.<br>
+      <a href="{server_url}" style="color:#b0b8c8;color:var(--footer-text);text-decoration:none">
         Tavern Account Management</a> &middot;
-      <a href="{server_url}" style="color:#5a6680;color:var(--footer-text);text-decoration:none">
+      <a href="{server_url}" style="color:#b0b8c8;color:var(--footer-text);text-decoration:none">
         {support}</a>
     </td>
   </tr>
@@ -207,22 +207,22 @@ fn wrap_email(
   :root {{
     --bg: #f4f4f6;
     --text: #1a1a2e;
-    --text-secondary: #6b7280;
+    --text-secondary: #4b5563;
     --footer-bg: #e8e8ec;
-    --footer-text: #6b7280;
+    --footer-text: #4b5563;
     --divider: #d1d5db;
-    --link: #0074e0;
-    --logo: #00aeff;
+    --link: #0056b3;
+    --logo: #0074cc;
   }}
   @media (prefers-color-scheme: dark) {{
     :root {{
       --bg: #15171e;
       --text: #d5d7dd;
-      --text-secondary: #9fb3c8;
+      --text-secondary: #b0b8c8;
       --footer-bg: #1a1c23;
-      --footer-text: #5a6680;
+      --footer-text: #b0b8c8;
       --divider: #2a3a52;
-      --link: #148eff;
+      --link: #5cb8ff;
       --logo: #00aeff;
     }}
   }}
