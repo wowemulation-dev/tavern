@@ -285,30 +285,50 @@
                     body.append("csrftoken", csrfToken);
                     body.append("accountName", email);
                     body.append("usePasskey", "false");
+                    // upgradeVerifier is an empty string in the capture.
+                    body.append("upgradeVerifier", "");
 
-                    // Step 4: submit form-encoded POST. The server responds with
-                    // a 302 redirect to the OAuth authorize endpoint.
+                    // Step 4: POST the form and follow the redirect.
                     console.log("SRP proof computed", {
                         publicA: publicAHex.substring(0, 16) + '...',
                         m1: m1Hex.substring(0, 16) + '...',
                         csrf: csrfToken,
                         email: email,
                     });
-                    const form = document.createElement("form");
-                    form.method = "POST";
-                    form.action = window.location.pathname;
-                    form.style.display = "none";
 
-                    for (const [key, value] of body) {
-                        const input = document.createElement("input");
-                        input.type = "hidden";
-                        input.name = key;
-                        input.value = value;
-                        form.appendChild(input);
+                    const resp = await fetch(window.location.pathname, {
+                        method: "POST",
+                        headers: { "Content-Type": "application/x-www-form-urlencoded" },
+                        body: body,
+                        redirect: "manual",
+                    });
+
+                    if (resp.status === 0) {
+                        // Network error (server may have crashed). Retry once.
+                        if (!window.__srpRetried) {
+                            window.__srpRetried = true;
+                            console.warn("SRP POST failed, retrying...");
+                            btn.disabled = false;
+                            btn.textContent = "Log In";
+                            return;
+                        }
+                        showError("Server error. Please try again.");
+                        btn.disabled = false;
+                        btn.textContent = "Log In";
+                    } else if (resp.status >= 300 && resp.status < 400) {
+                        const loc = resp.headers.get("Location");
+                        if (loc) {
+                            window.location.href = loc;
+                        }
+                    } else if (resp.ok) {
+                        // Should not happen — server always redirects.
+                        window.location.reload();
+                    } else {
+                        const err = await resp.json().catch(() => ({}));
+                        showError(err.error_description || "Invalid credentials.");
+                        btn.disabled = false;
+                        btn.textContent = "Log In";
                     }
-
-                    document.body.appendChild(form);
-                    form.submit();
                 } catch (err) {
                     showError(
                         "An error occurred during login. Please try again.",

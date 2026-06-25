@@ -379,5 +379,6 @@ pub(crate) fn set_cookie(
             "{name}={value}; Path={path}{domain_part}; Secure; HttpOnly; SameSite=None"
         )
     };
+    // SAFETY: cookie format is under our control, so parse should always work.
     headers.append(axum::http::header::SET_COOKIE, cookie.parse().unwrap());
 }
