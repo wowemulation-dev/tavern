@@ -59,7 +59,8 @@ async fn api_returns_account_data() {
     let resp = send(app, Method::GET, "/api/user", None, Some(headers.clone())).await;
     assert_eq!(resp.status(), StatusCode::OK);
     let user: serde_json::Value = resp_json(resp).await;
-    assert_eq!(user["email"], email);
+    assert_eq!(user["accountId"].as_i64().unwrap(), account_id);
+    assert_eq!(user["employee"], false);
 
     // GET /api/details
     let app = tavern_account::router(state.clone());
@@ -73,7 +74,7 @@ async fn api_returns_account_data() {
     .await;
     assert_eq!(resp.status(), StatusCode::OK);
     let details: serde_json::Value = resp_json(resp).await;
-    assert_eq!(details["account_id"], account_id);
+    assert_eq!(details["accountId"], account_id);
 
     // GET /api/overview
     let app = tavern_account::router(state.clone());

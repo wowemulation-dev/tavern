@@ -36,12 +36,17 @@ pub struct UserResponse {
 
 impl From<tavern_core::Account> for UserResponse {
     fn from(a: tavern_core::Account) -> Self {
-        let (name, code) = a.battletag
-            .split_once('#')
-            .unwrap_or((&a.battletag, "0"));
+        let battle_tag = if a.battletag.is_empty() {
+            serde_json::json!({"name": "", "code": "0"})
+        } else {
+            let (name, code) = a.battletag
+                .split_once('#')
+                .unwrap_or((&a.battletag, "0"));
+            serde_json::json!({"name": name, "code": code})
+        };
         Self {
             account_id: a.id,
-            battle_tag: serde_json::json!({"name": name, "code": code}),
+            battle_tag,
             country_id: a.country_id,
             country_code: a.country_code,
             employee: false,
