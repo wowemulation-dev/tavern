@@ -8,6 +8,16 @@
 //! (set-password). After the final step, the SPA navigates client-side to
 //! the OAuth callback URL with a login ticket.
 
+use askama::Template;
+
+/// The account creation page template.
+#[derive(Template)]
+#[template(path = "creation.html")]
+pub struct CreationPage {
+    pub csrf_token: String,
+    pub session_id: String,
+}
+
 use std::sync::Arc;
 
 use axum::Json;
@@ -248,7 +258,7 @@ pub async fn creation_page(
     let session_id = extract_session(&headers).unwrap_or_else(|| Uuid::new_v4().to_string());
 
     // Only create a new state if one doesn't exist for this session.
-    let csrf = {
+    let _csrf = {
         let mut map = state
             .creation_sessions
             .lock()
@@ -259,11 +269,13 @@ pub async fn creation_page(
         entry.csrf_token.clone().unwrap_or_default()
     };
 
-    let mut resp = Json(serde_json::json!({
-        "sessionId": session_id,
-        "step": "get-started",
-        "csrfToken": csrf,
-    }))
+    let page = CreationPage {
+        csrf_token: _csrf,
+        session_id: session_id.clone(),
+    };
+    let mut resp = axum::response::Html(
+        page.render().unwrap_or_default(),
+    )
     .into_response();
     let headers = resp.headers_mut();
     headers.insert(
