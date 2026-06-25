@@ -154,7 +154,7 @@ fn footer_html(server_url: &str, locale: &str, _email: &str) -> String {
               margin:0 auto;word-wrap:break-word;word-break:break-word;
               background:var(--bg)">
   <tr>
-    <td style="padding:0 40px;font-size:14px;line-height:24px;color:#d5d7dd;color:var(--text);
+    <td style="padding:0 40px 40px;font-size:14px;line-height:24px;color:#d5d7dd;color:var(--text);
                text-align:left;background:var(--bg);{EMAIL_STYLES}">
       {signoff}
     </td>
@@ -167,7 +167,7 @@ fn footer_html(server_url: &str, locale: &str, _email: &str) -> String {
               margin:0 auto;word-wrap:break-word;word-break:break-word;
               background:var(--footer-bg)">
   <tr>
-    <td style="padding:20px 40px;text-align:center;font-size:11px;
+    <td style="padding:24px 40px;text-align:center;font-size:11px;
                line-height:18px;color:#b0b8c8;color:var(--footer-text);
                background:var(--footer-bg);
                {EMAIL_STYLES}">
@@ -205,10 +205,10 @@ fn wrap_email(
 <title>{subject}</title>
 <style>
   :root {{
-    --bg: #f4f4f6;
+    --bg: #dfe0e6;
     --text: #1a1a2e;
     --text-secondary: #4b5563;
-    --footer-bg: #dfe0e6;
+    --footer-bg: #ffffff;
     --footer-text: #4b5563;
     --divider: #d1d5db;
     --link: #0056b3;
@@ -219,7 +219,7 @@ fn wrap_email(
       --bg: #15171e;
       --text: #d5d7dd;
       --text-secondary: #b0b8c8;
-      --footer-bg: #0a0c10;
+      --footer-bg: #111318;
       --footer-text: #b0b8c8;
       --divider: #2a3a52;
       --link: #5cb8ff;
