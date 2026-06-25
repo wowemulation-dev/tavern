@@ -5,14 +5,14 @@
 //! Emails are localized per the account's locale (resolved from country code
 //! during registration). See `docs/plan.md` § Locale and Regionalization.
 
-use axum::extract::{Query, State};
-use axum::response::{IntoResponse, Redirect};
 use lettre::message::{Mailbox, MultiPart};
 use lettre::{AsyncSmtpTransport, AsyncTransport, Message, Tokio1Executor};
-use std::sync::Arc;
 
 /// Send a welcome email localized to the account's locale.
+/// Also stores a verification ticket in the service_tickets table.
+#[allow(clippy::too_many_arguments)]
 pub async fn send_welcome_email(
+    pool: &sqlx::PgPool,
     smtp_host: &str,
     smtp_port: u16,
     smtp_from: &str,
@@ -24,7 +24,19 @@ pub async fn send_welcome_email(
     let from: Mailbox = smtp_from.parse()?;
     let to: Mailbox = format!("<{to_email}>").parse()?;
 
-    let verify_url = format!("{account_server_url}/api/email/confirm?account_id={account_id}");
+    // Generate a verification ticket. The /overview handler validates it
+    // and marks the email as verified, matching the real Battle.net flow.
+    let verify_ticket = format!("email-{account_id}-{}", uuid::Uuid::new_v4().simple());
+    let verify_url = format!("{account_server_url}/overview?ticket={verify_ticket}");
+
+    // Store the ticket for validation at /overview.
+    sqlx::query!(
+        "INSERT INTO service_tickets (st, account_id, region, expires_at, used) VALUES ($1, $2, 0, NOW() + INTERVAL '7 days', false) ON CONFLICT (st) DO NOTHING",
+        verify_ticket,
+        account_id,
+    )
+    .execute(pool)
+    .await?;
     let (subject, plain, html) =
         localized_welcome(locale, to_email, &verify_url, account_server_url);
 
@@ -193,34 +205,6 @@ pub async fn verify_email(pool: &sqlx::PgPool, account_id: i64) -> Result<bool, 
     .execute(pool)
     .await?;
     Ok(result.rows_affected() > 0)
-}
-
-/// `GET /api/email/confirm` — email verification endpoint.
-pub async fn email_confirm(
-    State(state): State<Arc<crate::AppState>>,
-    Query(params): Query<EmailConfirmParams>,
-) -> axum::response::Response {
-    let account_id: i64 = params.account_id;
-    match verify_email(&state.pool, account_id).await {
-        Ok(true) => {
-            tracing::info!(account_id, "email verified");
-            Redirect::to("/overview").into_response()
-        }
-        Ok(false) => (axum::http::StatusCode::NOT_FOUND, "Account not found").into_response(),
-        Err(e) => {
-            tracing::error!(error = %e, "email verification failed");
-            (
-                axum::http::StatusCode::INTERNAL_SERVER_ERROR,
-                "Internal error",
-            )
-                .into_response()
-        }
-    }
-}
-
-#[derive(serde::Deserialize)]
-pub struct EmailConfirmParams {
-    account_id: i64,
 }
 
 #[cfg(test)]

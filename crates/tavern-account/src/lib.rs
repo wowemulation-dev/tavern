@@ -151,8 +151,7 @@ pub fn router(state: std::sync::Arc<AppState>) -> Router {
             "/creation/api/battletag-suggestion",
             get(creation::battletag_suggestion),
         )
-        // Email verification (M15).
-        .route("/api/email/confirm", get(email::email_confirm))
+        // Email verification via /overview?ticket= (M15).
         // SSR UI (M10).
         .route("/overview", get(ui::dashboard))
         // OAuth code callback (M13).
