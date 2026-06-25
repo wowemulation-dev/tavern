@@ -572,14 +572,21 @@ never leaves the browser.
 
 **Build:**
 
-- A minimal JavaScript module (served as a static asset or inlined in the
-  login template) that implements the client side of BnetSRP6v2: reads the
-  challenge from `/login/srp`, computes `publicA` and `clientEvidenceM1` from
-  the password using the challenge parameters (PBKDF2-HMAC-SHA-512, SHA-256
-  padded-pair hashing), and submits the proof to `/login/{locale}/password`.
-  This mirrors the real client-side SRP implementation.
-- The login page (`login.html` template) is updated to use this module instead
-  of the current placeholder message.
+- A JavaScript module that implements the client side of BnetSRP6v2:
+  reads the challenge from `/login/srp`, computes `publicA` and
+  `clientEvidenceM1` from the password using the challenge parameters
+  (PBKDF2-HMAC-SHA-512, SHA-256 padded-pair hashing), and submits
+  the proof to `/login/{locale}/password`. After computation, the
+  password field is overwritten with dots (`"."` × password length).
+- Reference implementation: the real Battle.net SRP JavaScript recovered
+  from the Phoenix reverse engineering is available in the project's
+  reverse-engineering archive.
+  It uses `srp6aRoutines.ClientSession.step1(username, password, salt, public_B)`.
+- The login page (`login.html` template) is updated to use this module
+  instead of the current placeholder message.
+- Error handling matches the capture: `error_code`, `support_code`,
+  `error_message`, `error_status` from the JSON response.
+- v1→v2 verifier upgrade is stubbed (requires a Web Worker).
 
 **Verify:**
 
@@ -665,12 +672,143 @@ The observed step order from the capture (not the spec's logical table):
 
 ## Post-MVP
 
+### Milestone 16 — GeoIP and SSO endpoints
+
+**Goal:** the two endpoints the Phoenix desktop app calls before BGS
+connection.
+
+**Depends:** none (standalone).
+
+**Build:**
+
+- `GET /geoip` — region detection. Returns `{"datacenter_region": "US",
+  "country_alpha2": "US"}`. The region is configurable (default `US`).
+  Called by the desktop app with `User-Agent: Client` before BGS
+  connection. Timeout configured via `RegionDetectTimeoutMS`.
+- `GET /login/sso` — cross-site SSO redirector. `GET /login/sso?token=<>&ref=<>`.
+  Validates the token, resolves the account, sets session cookies, and
+  redirects to the `ref` URL. Used by in-game shop checkout and desktop
+  app webviews.
+
+**Verify:**
+
+- [ ] `GET /geoip` returns `{datacenter_region, country_alpha2}`.
+- [ ] `GET /login/sso?token=<>&ref=<>` redirects to `ref` with session
+      cookies set.
+
+### Milestone 17 — BGS WebSocket RPC transport
+
+**Goal:** accept BGS WebSocket connections with protobuf RPC framing.
+
+**Depends:** Milestone 16 (region detection).
+
+**Build:**
+
+- WebSocket server over TLS with subprotocol `v1.rpc.battle.net` and
+  path `/`. Certificate pinning is optional for a private server; TLS
+  is required.
+- Binary RPC frame format inside WebSocket binary messages (opcode 0x02):
+  2-byte big-endian header size + `bgs.protocol.Header` protobuf +
+  message body protobuf.
+- Header fields: `service_id` (uint32), `method_id` (uint32), `token`
+  (uint32, request correlation), `service_hash` (fixed32, FNV-1a of
+  service descriptor name), `is_response` (bool), `status` (uint32),
+  `client_id` (string).
+- Service routing: 64-bit key combining method ID and service hash.
+  FNV-1a 32-bit service hash in high 32 bits, method ID with direction
+  prefix (0x4 outbound / 0xC inbound) in low 32 bits.
+- `ConnectionService.Connect` (service hash
+  `bnet.protocol.connection.ConnectionService`, method 1):
+  `ConnectRequest` → `ConnectResponse` with `server_id`, `server_time`,
+  `use_bindless_rpc: true`, `ciid` (connection instance ID).
+- Connection timeout: 10 seconds. Keepalive: 50 seconds.
+
+**Verify:**
+
+- [ ] WebSocket upgrade with subprotocol `v1.rpc.battle.net` succeeds.
+- [ ] `ConnectRequest` → `ConnectResponse` round-trip with correct
+      framing and server-assigned `client_id`.
+
+### Milestone 18 — BGS AuthenticationService and session state
+
+**Goal:** the full BGS login flow: authenticate, issue a session key,
+and manage session lifecycle.
+
+**Depends:** Milestone 17.
+
+**Build:**
+
+- `AuthenticationService.Logon` (method 1): accepts `LogonRequest` with
+  `title_id` (0x417070 = "App"), `platform`, `locale`,
+  `application_version`, `logon_options` (cached `auth_token`,
+  `user_agent`, `device_id`, optional `email`/`phone_number`).
+  Returns `LogonResponse` or triggers `OnExternalChallenge` (2FA).
+- `AuthenticationListener.OnLogonComplete` (method 1): server pushes
+  `LogonCompleteNotification` with `error_code` (0 = success) and
+  `LogonRecord` containing `account_id`, `game_account` handles,
+  `battle_tag`, `geoip_country`, `session_key` (bytes, 32-byte),
+  `login_ticket`.
+- `AuthenticationListener.OnExternalChallenge` (method 4): 2FA
+  challenge flow. Stubbed: accept, no actual 2FA verification for MVP.
+- `AuthenticationService.GenerateAuthToken` (method 3): produces a JWT
+  from the SRP-authenticated session. Response: `{auth_token: <jwt>}`.
+  This JWT is the `subject_token` for the OAuth token-exchange grant.
+- `SessionService.CreateSession` (method 1): creates a game session for
+  a `GameAccountHandle`. Returns `{session_id, variables}` with
+  keepalive intervals.
+- `SessionService.MarkSessionAlive` and `SessionService.DestroySession`:
+  session keepalive and explicit logout.
+- `AccountService.GetAccountState` (method 1) and `AccountListener`:
+  account-level subscription for state changes.
+- Session key format: raw bytes (up to 64). The Agent extracts the first
+  8 bytes as a little-endian `int64` for `--sessionkey`.
+
+**Verify:**
+
+- [ ] `Logon` → `OnLogonComplete` round-trip with SRP-authenticated
+      `session_key`.
+- [ ] `GenerateAuthToken` produces a valid JWT exchangeable at the OAuth
+      token-exchange endpoint.
+- [ ] `CreateSession` for a game account handle, `MarkAlive` loop,
+      `DestroySession` teardown.
+
+### Milestone 19 — Desktop app OAuth integration
+
+**Goal:** the Phoenix desktop app's OAuth client_sso and token-exchange
+flows work end-to-end with Tavern.
+
+**Depends:** Milestones 15, 18.
+
+**Build:**
+
+- `POST /sso` — `client_sso` grant type. Accepts form-encoded
+  `client_id`, `scope`, `token` (BNET auth token from BGS), and
+  `grant_type=client_sso`. Exchanges the BGS auth token for an OAuth
+  token without browser interaction.
+- `requested_token_type` validation in token-exchange: accept
+  `urn:blizzard:params:oauth:token-type:dplt` and issue the matching
+  token type. Reject unknown token types.
+- `prompt=none` on `/authorize`: OIDC-standard silent re-authentication.
+  If the user has an active session (valid SESSIONID cookie), issue the
+  authorization code without showing the login page. If not, return
+  `interaction_required` error.
+- `cookietoken=1` on `/authorize`: Battle.net-specific cookie-based
+  SSO marker. If the cookie is present and valid, skip interactive login.
+
+**Verify:**
+
+- [ ] Phoenix desktop app logs in via BGS, exchanges its JWT at `/token`
+      with `requested_token_type=dplt`, receives a valid DPLT.
+- [ ] `POST /sso` with valid BNET token returns an OAuth access token.
+- [ ] `GET /authorize?...&prompt=none` with valid session cookie
+      redirects with code; without session returns error.
+
 ### Deferred
 
 Deferred, in rough priority order:
 
-- `bgs-auth`: BGS v1 WSS `AuthenticationService.Logon`, `session_key`
-  issuance, and the realm-server key-sharing question.
-- `device_code` grant (RFC 8628) and `client_sso` grant.
+- Additional session cookies: `deviceTrackingId`, `sessionTrackingId`,
+  `web.id`, `JSESSIONID` — cosmetic, not required for functional interop.
+- `device_code` grant (RFC 8628).
 - Passkeys, 2FA / authenticator, phone verification, captcha.
 - Store, payment, transaction, and wallet surfaces (stubbed in the MVP).
