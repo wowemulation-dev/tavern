@@ -136,7 +136,10 @@ pub async fn submit_email(
     match account {
         Ok(Some(_)) => {
             // Account exists → redirect to password page.
-            let password_url = format!("/login/{locale}/password");
+            let password_url = format!(
+                "/login/{locale}/password?accountName={}",
+                form.account_name.replace('@', "%40")
+            );
             let mut resp = Redirect::to(&password_url).into_response();
             let headers = resp.headers_mut();
             headers.insert("authentication-state", "LOGIN_CREDENTIAL".parse().unwrap());

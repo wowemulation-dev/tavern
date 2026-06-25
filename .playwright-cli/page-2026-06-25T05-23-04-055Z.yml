@@ -1,0 +1,6 @@
+- generic [ref=e2]:
+  - heading "Sign In" [level=1] [ref=e3]
+  - generic [ref=e4]:
+    - generic [ref=e5]: Email or Phone
+    - textbox "Email or Phone" [ref=e6]
+    - button "Continue" [ref=e7] [cursor=pointer]

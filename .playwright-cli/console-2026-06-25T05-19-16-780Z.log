@@ -1,0 +1,4 @@
+[     119ms] ReferenceError: srp6a_js is not defined
+    at  (http://localhost:8081/login/en/:146:21)
+[    5732ms] ReferenceError: srp6a_js is not defined
+    at  (http://localhost:8081/login/en/password:146:21)
