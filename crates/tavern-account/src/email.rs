@@ -152,10 +152,10 @@ fn footer_html(server_url: &str, locale: &str, _email: &str) -> String {
 <table width="600" border="0" cellpadding="0" cellspacing="0" align="center"
        style="width:600px;min-width:600px;border-spacing:0;border-collapse:collapse;
               margin:0 auto;word-wrap:break-word;word-break:break-word;
-              background-color:#15171e">
+              background:var(--bg)">
   <tr>
     <td style="padding:0 40px;font-size:14px;line-height:24px;color:var(--text);
-               text-align:left;background-color:#15171e;{EMAIL_STYLES}">
+               text-align:left;background:var(--bg);{EMAIL_STYLES}">
       {signoff}
     </td>
   </tr>
