@@ -101,7 +101,7 @@ async fn authorize_token_round_trip() {
     let code = authorize_two_hop(
         &state,
         &format!(
-            "/authorize?client_id={CLIENT_ID}&redirect_uri={REDIRECT_URI}&response_type=code&scope=openid&st={st}"
+            "/authorize?client_id={CLIENT_ID}&redirect_uri={REDIRECT_URI}&response_type=code&scope=openid&st={st}ST={st}"
         ),
     )
     .await;
@@ -155,7 +155,7 @@ async fn refresh_token_rotates() {
     let code = authorize_two_hop(
         &state,
         &format!(
-            "/authorize?client_id={CLIENT_ID}&redirect_uri={REDIRECT_URI}&response_type=code&scope=openid&st={st}"
+            "/authorize?client_id={CLIENT_ID}&redirect_uri={REDIRECT_URI}&response_type=code&scope=openid&st={st}ST={st}"
         ),
     )
     .await;
@@ -319,7 +319,7 @@ async fn pkce_flow() {
     let code = authorize_two_hop(
         &state,
         &format!(
-            "/authorize?client_id={CLIENT_ID}&redirect_uri={REDIRECT_URI}&response_type=code&scope=openid&st={st}&code_challenge={challenge}&code_challenge_method=S256"
+            "/authorize?client_id={CLIENT_ID}&redirect_uri={REDIRECT_URI}&response_type=code&scope=openid&st={st}ST={st}&code_challenge={challenge}&code_challenge_method=S256"
         ),
     )
     .await;

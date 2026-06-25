@@ -244,6 +244,7 @@ struct AuthorizeParams {
     #[serde(default)]
     state: Option<String>,
     #[serde(default)]
+    #[serde(rename = "ST")]
     st: Option<String>,
     // PKCE (RFC 7636)
     #[serde(default)]
@@ -276,12 +277,9 @@ async fn handle_authorize_first_hop(
 ) -> Result<Response, OAuthError> {
     let st = params.st.as_deref().unwrap();
 
-    let account_id = tavern_db::service_tickets::consume(&state.pool, st)
-        .await?
-        .map(|t| t.account_id)
-        .ok_or_else(|| OAuthError::invalid_grant("login ticket expired or already used"))?;
-
-    // Validate the client exists before creating a session.
+    // Validate the client and redirect_uri BEFORE consuming the ticket.
+    // The ticket is one-time-use; if validation fails after consuming it,
+    // the ticket is lost and the user must re-login.
     let client = tavern_db::oauth_clients::find_by_id(&state.pool, &params.client_id)
         .await?
         .ok_or_else(|| OAuthError::invalid_client("unknown client_id"))?;
@@ -289,6 +287,11 @@ async fn handle_authorize_first_hop(
     if !client.redirect_uris.contains(&params.redirect_uri) {
         return Err(OAuthError::invalid_request("invalid redirect_uri"));
     }
+
+    let account_id = tavern_db::service_tickets::consume(&state.pool, st)
+        .await?
+        .map(|t| t.account_id)
+        .ok_or_else(|| OAuthError::invalid_grant("login ticket expired or already used"))?;
 
     // Create a short-lived OAuth authorize session (2 min per capture).
     let session_id = Uuid::new_v4();
