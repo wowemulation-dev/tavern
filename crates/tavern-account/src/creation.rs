@@ -287,6 +287,38 @@ pub async fn creation_page(
     resp
 }
 
+/// `GET /creation/api/init` — returns the CSRF token and session ID as JSON.
+/// Used by the creation flow SPA and integration tests.
+pub async fn creation_init(
+    State(state): State<Arc<AppState>>,
+    headers: axum::http::HeaderMap,
+) -> impl IntoResponse {
+    let session_id = extract_session(&headers).unwrap_or_else(|| Uuid::new_v4().to_string());
+    let csrf = {
+        let mut map = state
+            .creation_sessions
+            .lock()
+            .expect("creation_sessions mutex poisoned");
+        let entry = map
+            .entry(session_id.clone())
+            .or_insert_with(CreationState::new);
+        entry.csrf_token.clone().unwrap_or_default()
+    };
+    let mut resp = Json(serde_json::json!({
+        "sessionId": session_id,
+        "csrfToken": csrf,
+        "step": "get-started",
+    }))
+    .into_response();
+    resp.headers_mut().insert(
+        axum::http::header::SET_COOKIE,
+        format!("creation-session={session_id}; Path=/creation; HttpOnly")
+            .parse()
+            .unwrap(),
+    );
+    resp
+}
+
 /// `GET /creation/flow/creation-full/back` — navigate back one step.
 /// Returns the previous step and state.
 pub async fn creation_back(

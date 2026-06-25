@@ -147,6 +147,8 @@ pub fn router(state: std::sync::Arc<AppState>) -> Router {
         .route("/api/logout", post(api::logout))
         // Creation flow (M15).
         .route("/creation/flow/creation-full", get(creation::creation_page))
+        // API endpoint for SPA/test CSRF token retrieval.
+        .route("/creation/api/init", get(creation::creation_init))
         .route(
             "/creation/flow/creation-full/back",
             get(creation::creation_back),

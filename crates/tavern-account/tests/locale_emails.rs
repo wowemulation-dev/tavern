@@ -32,7 +32,7 @@ async fn create_account(app: &axum::Router, email: &str, country: &str) -> i64 {
     let (status, resp_headers, resp) = send_json(
         app,
         Method::GET,
-        "/creation/flow/creation-full",
+        "/creation/api/init",
         serde_json::Value::Null,
         None,
     )

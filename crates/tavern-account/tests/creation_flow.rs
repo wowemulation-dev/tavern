@@ -108,7 +108,7 @@ async fn creation_flow_full_sequence() {
     let (status, resp_headers, resp) = send_json(
         &app,
         Method::GET,
-        "/creation/flow/creation-full",
+        "/creation/api/init",
         serde_json::Value::Null,
         None,
     )
