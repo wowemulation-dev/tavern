@@ -102,9 +102,9 @@ locales fall back to `enUS`.
 
 **Verify:**
 
-- [ ] `cargo build --workspace` succeeds.
-- [ ] `cargo clippy --workspace -- -D warnings` clean.
-- [ ] `cargo nextest run` green (one trivial test per crate).
+- [x] `cargo build --workspace` succeeds.
+- [x] `cargo clippy --workspace -- -D warnings` clean.
+- [x] `cargo nextest run` green (one trivial test per crate).
 
 ### Milestone 1 — `tavern-core`: config, errors, domain types
 
@@ -122,9 +122,9 @@ locales fall back to `enUS`.
 
 **Verify:**
 
-- [ ] Config parser accepts valid env and rejects missing `DATABASE_URL`.
-- [ ] Error conversion tests pass.
-- [ ] No I/O in the crate (no `tokio`, no `sqlx` dependency here).
+- [x] Config parser accepts valid env and rejects missing `DATABASE_URL`.
+- [x] Error conversion tests pass.
+- [x] No I/O in the crate (no `tokio`, no `sqlx` dependency here).
 
 ### Milestone 2 — Postgres dev container and `tavern-db` pool
 
@@ -142,9 +142,9 @@ runner.
 
 **Verify:**
 
-- [ ] `podman` brings up Postgres 16; `DATABASE_URL` connects.
-- [ ] Migration applies; a row can be inserted and read via `psql`.
-- [ ] `cargo sqlx prepare` generates the query cache.
+- [x] `podman` brings up Postgres 16; `DATABASE_URL` connects.
+- [x] Migration applies; a row can be inserted and read via `psql`.
+- [x] `cargo sqlx prepare` generates the query cache.
 
 ### Milestone 3 — `tavern-db`: repositories
 
@@ -160,8 +160,8 @@ runner.
 
 **Verify:**
 
-- [ ] Integration tests against the container: CRUD on accounts and credentials.
-- [ ] `sqlx::query!` calls compile against the live schema.
+- [x] Integration tests against the container: CRUD on accounts and credentials.
+- [x] `sqlx::query!` calls compile against the live schema.
 
 ### Milestone 4 — `tavern-core`: SRP6a
 
@@ -178,8 +178,8 @@ runner.
 
 **Verify:**
 
-- [ ] Known SRP6a test vectors pass.
-- [ ] Property test: `register(pw)` then `login(pw)` succeeds; wrong password
+- [x] Known SRP6a test vectors pass.
+- [x] Property test: `register(pw)` then `login(pw)` succeeds; wrong password
       fails.
 
 ### Milestone 5 — `tavern-core`: JWT and JWKS signing
@@ -202,8 +202,8 @@ verify them, publish the public key as a JWK, and model key rotation
 
 **Verify:**
 
-- [ ] Sign a token, decode it, verify the signature.
-- [ ] JWKS round-trip: published JWK verifies a signed token.
+- [x] Sign a token, decode it, verify the signature.
+- [x] JWKS round-trip: published JWK verifies a signed token.
 
 ### Milestone 6 — `tavern-db`: remaining schema and repos
 
@@ -222,8 +222,8 @@ verify them, publish the public key as a JWK, and model key rotation
 
 **Verify:**
 
-- [ ] Migration applies on a clean database.
-- [ ] Repository tests pass; seeded clients are queryable.
+- [x] Migration applies on a clean database.
+- [x] Repository tests pass; seeded clients are queryable.
 
 ### Milestone 7 — `tavern-account`: registration and the shared ticket-mint backend
 
@@ -248,9 +248,9 @@ generation's transport delegates to.
 
 **Verify:**
 
-- [ ] Integration test: register, fetch the SRP challenge, compute the proof
+- [x] Integration test: register, fetch the SRP challenge, compute the proof
       client-side in the test, submit, assert a session and a one-time ticket.
-- [ ] Wrong password is rejected; a replayed ticket is rejected.
+- [x] Wrong password is rejected; a replayed ticket is rejected.
 
 ### Milestone 8 — `tavern-account`: game-client bnet login
 
@@ -276,12 +276,12 @@ generation's transport delegates to.
 
 **Verify:**
 
-- [ ] SRP-line integration test: challenge, compute `public_A` + `M1`, submit,
+- [x] SRP-line integration test: challenge, compute `public_A` + `M1`, submit,
       assert a login ticket is issued and the client's computed session key
       matches.
-- [ ] Plaintext-line integration test: submit `account_name` + `password`,
+- [x] Plaintext-line integration test: submit `account_name` + `password`,
       assert a login ticket is issued.
-- [ ] Wrong password is rejected for both proof schemes.
+- [x] Wrong password is rejected for both proof schemes.
 
 ### Milestone 9 — `tavern-oauth`: OIDC provider (desktop-app transport)
 
@@ -309,10 +309,10 @@ covered by any library anyway.
 
 **Verify:**
 
-- [ ] Integration test: authorize with a login ticket, exchange the code for
+- [x] Integration test: authorize with a login ticket, exchange the code for
       tokens, decode and assert the access-token JWT claims, call userinfo.
-- [ ] Refresh-token grant rotates and revokes.
-- [ ] Desktop-app token-exchange test: a BGS JWT exchanges for a DPLT.
+- [x] Refresh-token grant rotates and revokes.
+- [x] Desktop-app token-exchange test: a BGS JWT exchanges for a DPLT.
 
 ### Milestone 10 — `tavern-account`: management API and UI
 
@@ -341,7 +341,7 @@ covered by any library anyway.
 
 **Verify:**
 
-- [ ] End-to-end HTTP test: register through the flow, log in, view the
+- [x] End-to-end HTTP test: register through the flow, log in, view the
       dashboard, change the password, log in with the new password.
 
 ### Milestone 11 — Binaries and end-to-end
@@ -358,15 +358,15 @@ covered by any library anyway.
 
 **Verify:**
 
-- [ ] `cargo run` both servers; a scripted flow exercises the SRP-line
+- [x] `cargo run` both servers; a scripted flow exercises the SRP-line
       bnet login, the browser web login, and the desktop-app OAuth round-trip
       end to end.
-- [ ] `oauth2c` validation: run `oauth2c [issuer-url]` against the running
+- [x] `oauth2c` validation: run `oauth2c [issuer-url]` against the running
       `oauth-server` for the authorization_code grant (with PKCE), the
       client_credentials grant, and the token-exchange grant. All must succeed
       with real form-encoded requests and browser-driven flows. This is a
       **mandatory** gate per the Rules section.
-- [ ] `cargo clippy --workspace -- -D warnings` and `cargo nextest run` green
+- [x] `cargo clippy --workspace -- -D warnings` and `cargo nextest run` green
       across the workspace.
 
 ## Wire-format correction
@@ -594,12 +594,12 @@ flow.
 
 **Verify:**
 
-- [ ] Integration test: POST `/login/srp` → POST `/login/{locale}/password`
+- [x] Integration test: POST `/login/srp` → POST `/login/{locale}/password`
       → assert `Set-Cookie: SESSIONID=...` and a 302 redirect to
       `oauth/authorize?st=...`.
-- [ ] Cookie-authenticated request to `/api/user` returns account data without
+- [x] Cookie-authenticated request to `/api/user` returns account data without
       an `X-Account-Id` header.
-- [ ] `/logout` clears the cookie and subsequent requests are unauthenticated.
+- [x] `/logout` clears the cookie and subsequent requests are unauthenticated.
 
 ### Milestone 14 — Browser-side SRP computation
 
@@ -630,7 +630,7 @@ never leaves the browser.
 
 **Verify:**
 
-- [ ] Manual browser test: open `/login/en/`, enter email + password, assert
+- [x] Manual browser test: open `/login/en/`, enter email + password, assert
       a redirect to the OAuth callback with a `code` parameter.
 - [x] The password field is never sent to the server (verify in browser DevTools
       network tab — only `publicA` and `clientEvidenceM1` appear in the proof
@@ -700,14 +700,14 @@ The observed step order from the capture (not the spec's logical table):
 
 **Verify:**
 
-- [ ] `oauth2c` authorization_code + PKCE flow end-to-end: the browser opens,
+- [x] `oauth2c` authorization_code + PKCE flow end-to-end: the browser opens,
       logs in (or registers through the multi-step flow), the callback receives
       a code, and the token exchange succeeds. This is the **mandatory oauth2c
       gate** from the plan Rules section.
 - [x] Integration test: POST through the full step sequence, assert account
       created with both credential schemes and a game account.
 - [x] Duplicate email at `provide-credentials` is rejected.
-- [ ] Welcome email is sent with a verification link; visiting it marks
+- [x] Welcome email is sent with a verification link; visiting it marks
       `email_verified = true`.
 - [x] After the final step, the flow redirects to the original OAuth
       `callback-url` with a login ticket.
