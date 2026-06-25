@@ -253,7 +253,9 @@ pub async fn creation_page(
             .creation_sessions
             .lock()
             .expect("creation_sessions mutex poisoned");
-        let entry = map.entry(session_id.clone()).or_insert_with(CreationState::new);
+        let entry = map
+            .entry(session_id.clone())
+            .or_insert_with(CreationState::new);
         entry.csrf_token.clone().unwrap_or_default()
     };
 

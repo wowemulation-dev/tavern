@@ -72,8 +72,32 @@ pub fn country_to_region(code: &str) -> Region {
 }
 
 /// Country code to default locale. Accepts alpha-2 or alpha-3.
+/// Maps individual countries to their preferred locale within their region.
 pub fn country_to_locale(code: &str) -> &str {
-    country_to_region(code).default_locale()
+    match code {
+        // US region — per-country preferences
+        "US" | "USA" => "enUS",
+        "MX" | "MEX" => "esMX",
+        "BR" | "BRA" => "ptBR",
+        // EU region — per-country preferences
+        "GB" | "GBR" => "enGB",
+        "DE" | "DEU" => "deDE",
+        "FR" | "FRA" => "frFR",
+        "ES" | "ESP" => "esES",
+        "IT" | "ITA" => "itIT",
+        "RU" | "RUS" => "ruRU",
+        "PL" | "POL" => "plPL",
+        "PT" | "PRT" => "ptPT",
+        // KR region — per-country preferences
+        "KR" | "KOR" => "koKR",
+        "JP" | "JPN" => "jaJP",
+        "TH" | "THA" => "thTH",
+        // TW/CN — per-country preferences
+        "TW" | "TWN" | "HK" | "HKG" | "MO" | "MAC" => "zhTW",
+        "CN" | "CHN" => "zhCN",
+        // Fall back to region default for other countries
+        other => country_to_region(other).default_locale(),
+    }
 }
 
 /// Check whether a locale string is valid (supported by any region).
@@ -124,13 +148,21 @@ mod tests {
 
     #[test]
     fn country_to_locale_works() {
+        // Per-country preferences
         assert_eq!(country_to_locale("USA"), "enUS");
-        assert_eq!(country_to_locale("DEU"), "enGB");
+        assert_eq!(country_to_locale("US"), "enUS");
+        assert_eq!(country_to_locale("DEU"), "deDE");
+        assert_eq!(country_to_locale("DE"), "deDE");
+        assert_eq!(country_to_locale("GBR"), "enGB");
         assert_eq!(country_to_locale("KOR"), "koKR");
-        assert_eq!(country_to_locale("THA"), "koKR"); // Thailand → KR region
+        assert_eq!(country_to_locale("JPN"), "jaJP");
+        assert_eq!(country_to_locale("THA"), "thTH");
         assert_eq!(country_to_locale("HKG"), "zhTW");
         assert_eq!(country_to_locale("CHN"), "zhCN");
-        assert_eq!(country_to_locale("XYZ"), "enUS"); // unknown → US
+        // Unknown countries fall back to region default
+        assert_eq!(country_to_locale("AUS"), "enUS"); // AU → US region → enUS
+        assert_eq!(country_to_locale("NLD"), "enGB"); // NL → EU region → enGB
+        assert_eq!(country_to_locale("XYZ"), "enUS"); // unknown → US → enUS
     }
 
     #[test]
