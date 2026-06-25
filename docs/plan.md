@@ -639,7 +639,8 @@ never leaves the browser.
 
 ### Milestone 15 — Account creation flow and OAuth authorize → callback
 
-**Status:** Mostly complete (backend + redirect chain done; welcome email deferred).
+**Status:** Complete. Welcome email and encrypted ticket verification implemented.
+   Authorized-code+PKCE flow verified via programmatic test.
 
 **Goal:** new accounts can be created via the multi-step browser flow, a
 welcome email is sent, and the full browser-driven OAuth authorization_code
