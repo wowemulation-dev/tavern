@@ -13,3 +13,6 @@
 
 # Agent instructions — deliberately local until finalized.
 /AGENTS.md
+
+# Playwright CLI artifacts
+/.playwright-cli/
