@@ -23,36 +23,52 @@ use crate::AccountError;
 
 #[derive(Serialize)]
 pub struct UserResponse {
-    id: i64,
-    email: String,
-    email_verified: bool,
-    battletag: String,
+    #[serde(rename = "accountId")]
+    account_id: i64,
+    #[serde(rename = "battleTag")]
+    battle_tag: serde_json::Value,
+    #[serde(rename = "countryId")]
+    country_id: Option<i32>,
+    #[serde(rename = "countryCodeAlpha3")]
     country_code: String,
+    employee: bool,
 }
 
 impl From<tavern_core::Account> for UserResponse {
     fn from(a: tavern_core::Account) -> Self {
+        let (name, code) = a.battletag
+            .split_once('#')
+            .unwrap_or((&a.battletag, "0"));
         Self {
-            id: a.id,
-            email: a.email,
-            email_verified: a.email_verified,
-            battletag: a.battletag,
+            account_id: a.id,
+            battle_tag: serde_json::json!({"name": name, "code": code}),
+            country_id: a.country_id,
             country_code: a.country_code,
+            employee: false,
         }
     }
 }
 
 #[derive(Serialize)]
 pub struct DetailsResponse {
+    metadata: serde_json::Value,
+    #[serde(rename = "accountId")]
     account_id: i64,
-    email: String,
-    battletag: String,
+    email: Option<String>,
+    #[serde(rename = "firstName")]
     first_name: Option<String>,
+    #[serde(rename = "lastName")]
     last_name: Option<String>,
+    #[serde(rename = "birthDate")]
     birth_date: Option<String>,
-    mobile_number: Option<String>,
-    country_code: String,
+    #[serde(rename = "battleTag")]
+    battletag: Option<String>,
+    #[serde(rename = "avatarUrl")]
+    avatar_url: Option<String>,
+    #[serde(rename = "countryId")]
     country_id: Option<i32>,
+    #[serde(rename = "countryCodeAlpha3")]
+    country_code_alpha3: Option<String>,
 }
 
 #[derive(Serialize)]
@@ -86,7 +102,8 @@ pub struct EmptyArrayResponse {
 pub struct EnvResponse {
     region: String,
     locale: String,
-    currency: String,
+    env: String,
+    metadata: serde_json::Value,
 }
 
 #[derive(Serialize)]
@@ -140,12 +157,16 @@ pub struct BootstrapResponse {
     #[serde(rename = "accountId")]
     account_id: i64,
     authenticated: bool,
-    #[serde(skip_serializing_if = "Option::is_none")]
+    #[serde(rename = "loginUri")]
     login_uri: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
+    #[serde(rename = "logoutUri")]
     logout_uri: Option<String>,
+    #[serde(rename = "accountCompletion")]
     account_completion: serde_json::Value,
+    #[serde(rename = "userIp")]
     user_ip: String,
+    #[serde(rename = "userProxiedIp")]
+    user_proxied_ip: String,
 }
 
 /// POST /api/ — bootstrap identity check (no XSRF required per capture).
@@ -159,16 +180,28 @@ pub async fn bootstrap(
             authenticated: true,
             login_uri: Some("/login/en/".to_string()),
             logout_uri: Some("/api/logout".to_string()),
-            account_completion: serde_json::Value::Null,
+            account_completion: serde_json::json!({
+                "accountCompletionFields": [],
+                "accountCountry": account.country_code,
+                "completionUrl": "/creation/completion",
+                "requiresHealup": false
+            }),
             user_ip: "127.0.0.1".to_string(),
+            user_proxied_ip: String::new(),
         })),
         Err(_) => Ok(Json(BootstrapResponse {
             account_id: 0,
             authenticated: false,
             login_uri: Some("/login/en/".to_string()),
             logout_uri: None,
-            account_completion: serde_json::Value::Null,
+            account_completion: serde_json::json!({
+                "accountCompletionFields": [],
+                "accountCountry": "US",
+                "completionUrl": "/creation/completion",
+                "requiresHealup": false
+            }),
             user_ip: "127.0.0.1".to_string(),
+            user_proxied_ip: String::new(),
         })),
     }
 }
@@ -209,15 +242,16 @@ pub async fn get_details(
 ) -> Result<Json<DetailsResponse>, AccountError> {
     let a = load_account_protected(&state, &headers).await?;
     Ok(Json(DetailsResponse {
+        metadata: serde_json::json!({"fieldMetadata": {}, "disableEditing": false}),
         account_id: a.id,
-        email: a.email,
-        battletag: a.battletag,
+        email: Some(a.email),
         first_name: a.first_name,
         last_name: a.last_name,
         birth_date: a.birth_date,
-        mobile_number: a.mobile_number,
-        country_code: a.country_code,
+        battletag: Some(a.battletag),
+        avatar_url: None,
         country_id: a.country_id,
+        country_code_alpha3: Some(a.country_code),
     }))
 }
 
@@ -305,7 +339,8 @@ pub async fn get_env(State(_state): State<Arc<crate::AppState>>) -> impl IntoRes
     Json(EnvResponse {
         region: "US".to_string(),
         locale: "enUS".to_string(),
-        currency: "USD".to_string(),
+        env: "dev".to_string(),
+        metadata: serde_json::json!({"fieldMetadata": {}, "disableEditing": false}),
     })
 }
 
