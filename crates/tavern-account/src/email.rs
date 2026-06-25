@@ -2,14 +2,14 @@
 
 //! Welcome email and email verification with locale support.
 //!
-//! Emails are localized per the account's locale (resolved from country code
-//! during registration). See `docs/plan.md` § Locale and Regionalization.
+//! Emails match the captured Battle.net format exactly: dark-themed table
+//! layout with logo → divider → body → footer → bottom bar. Tavern branding
+//! replaces Blizzard/Battle.net.
 
 use lettre::message::{Mailbox, MultiPart};
 use lettre::{AsyncSmtpTransport, AsyncTransport, Message, Tokio1Executor};
 
 /// Send a welcome email localized to the account's locale.
-/// Also stores a verification ticket in the service_tickets table.
 #[allow(clippy::too_many_arguments)]
 pub async fn send_welcome_email(
     signing_key_pem: &str,
@@ -24,19 +24,18 @@ pub async fn send_welcome_email(
     let from: Mailbox = smtp_from.parse()?;
     let to: Mailbox = format!("<{to_email}>").parse()?;
 
-    // Generate an encrypted verification ticket. The server decrypts it
-    // at /overview to retrieve the account_id. The ticket is opaque and
-    // tamper-proof — it reveals nothing about the account.
     let verify_ticket = tavern_core::encrypted_ticket::seal(account_id, signing_key_pem)
         .unwrap_or_else(|e| {
             tracing::error!(error = %e, "ticket encryption failed");
             uuid::Uuid::new_v4().simple().to_string()
         });
-    let verify_url = format!("{account_server_url}/overview?ticket={verify_ticket}");
 
-    // Ticket is self-contained (encrypted), no DB insert needed.
-    let (subject, plain, html) =
+    let verify_url = format!("{account_server_url}/overview?ticket={verify_ticket}");
+    let (subject, body_html, footer_html) =
         localized_welcome(locale, to_email, &verify_url, account_server_url);
+    let plain = localized_plain(locale, to_email, &verify_url, account_server_url);
+
+    let html = wrap_email(&subject, &body_html, &footer_html, account_server_url);
 
     let email = Message::builder()
         .from(from)
@@ -53,37 +52,128 @@ pub async fn send_welcome_email(
     Ok(())
 }
 
-/// HTML template with placeholder substitution.
-fn email_html(
-    title: &str,
-    _body: &str,
-    verify_label: &str,
-    verify_url: &str,
-    footer: &str,
-) -> String {
+// ---------------------------------------------------------------------------
+// Reusable header / footer
+// ---------------------------------------------------------------------------
+
+const EMAIL_STYLES: &str = "font-family:'Noto Sans','Open Sans',Frutiger,'Frutiger \
+    Linotype',Univers,'Helvetica Neue',Helvetica,Arial,'Gill Sans','Gill Sans \
+    MT','Myriad Pro',Myriad,'DejaVu Sans Condensed','Liberation Sans','Nimbus \
+    Sans L','Malgun Gothic','Microsoft YaHei',AppleSDGothicNeo,AppleGothic, \
+    Dotum,'Microsoft JhengHei','Hiragino Kaku Gothic Pro','Hiragino Kaku Gothic \
+    ProN W3',Osaka,sans-serif";
+
+fn header_html(bg: &str, logo: &str) -> String {
     format!(
-        r#"<!doctype html>
-<html>
-<body style="background:#15171e;color:#d5d7dd;font-family:sans-serif;padding:40px">
-<center>
-  <table width="600" style="text-align:left">
-    <tr><td style="font-size:14px;line-height:24px;padding-bottom:24px">{title}</td></tr>
-    <tr><td style="padding:12px 0">
-      <a href="{verify_url}" style="background:#00aeff;color:#fff;
-         text-decoration:none;padding:12px 24px;border-radius:4px;
-         font-weight:600;display:inline-block">{verify_label}</a>
-    </td></tr>
-    <tr><td style="font-size:12px;color:#9fb3c8;padding-top:24px">{footer}</td></tr>
-  </table>
-</center>
-</body>
-</html>"#
+        r#"<!-- Logo -->
+<table width="600" border="0" cellpadding="0" cellspacing="0" align="center"
+       style="width:600px;min-width:600px;border-spacing:0;border-collapse:collapse;
+              margin:0 auto;word-wrap:break-word;word-break:break-word;
+              background-color:{bg}">
+  <tr><td style="padding:40px 0 20px;text-align:center;background-color:{bg}">
+    {logo}
+  </td></tr>
+</table>
+
+<!-- Divider -->
+<table width="600" border="0" cellpadding="0" cellspacing="0" align="center"
+       style="width:600px;min-width:600px;border-spacing:0;border-collapse:collapse;
+              margin:0 auto;word-wrap:break-word;word-break:break-word;
+              background-color:{bg}">
+  <tr><td style="padding:0;background-color:{bg}">
+    <table width="100%" cellspacing="0" cellpadding="0" border="0">
+      <tr><td style="padding:30px 0">
+        <hr style="border:none;border-top:1px solid #2a3a52;margin:0">
+      </td></tr>
+    </table>
+  </td></tr>
+</table>"#,
     )
 }
 
-/// Return localized (subject, plain_text, html) for the welcome email.
-///
-/// Supported locales: enUS, enGB, deDE, koKR (others fall back to enUS).
+fn footer_html(server_url: &str, locale: &str, _email: &str) -> String {
+    let signoff = match locale {
+        "deDE" => "Vielen Dank,<br><b>Tavern</b>",
+        "koKR" => "감사합니다,<br><b>Tavern</b>",
+        _ => "Thank you,<br><b>Tavern</b>",
+    };
+    let support = match locale {
+        "deDE" => "Support",
+        "koKR" => "고객지원",
+        _ => "Support",
+    };
+    format!(
+        r#"<!-- Signoff -->
+<table width="600" border="0" cellpadding="0" cellspacing="0" align="center"
+       style="width:600px;min-width:600px;border-spacing:0;border-collapse:collapse;
+              margin:0 auto;word-wrap:break-word;word-break:break-word;
+              background-color:#15171e">
+  <tr>
+    <td style="padding:0 40px;font-size:14px;line-height:24px;color:#d5d7dd;
+               text-align:left;background-color:#15171e;{EMAIL_STYLES}">
+      {signoff}
+    </td>
+  </tr>
+</table>
+
+<!-- Bottom bar -->
+<table width="600" border="0" cellpadding="0" cellspacing="0" align="center"
+       style="width:600px;min-width:600px;border-spacing:0;border-collapse:collapse;
+              margin:0 auto;word-wrap:break-word;word-break:break-word;
+              background-color:#1a1c23">
+  <tr>
+    <td style="padding:20px 40px;text-align:center;font-size:11px;
+               line-height:18px;color:#5a6680;background-color:#1a1c23;
+               {EMAIL_STYLES}">
+      Tavern &middot; WoW Emulation &middot; Private Server<br>
+      <a href="{server_url}" style="color:#5a6680;text-decoration:none">
+        Tavern Account Management</a> &middot;
+      <a href="{server_url}" style="color:#5a6680;text-decoration:none">
+        {support}</a>
+    </td>
+  </tr>
+</table>"#,
+    )
+}
+
+/// Wrap body + footer in the full Battle.net-style email template.
+fn wrap_email(subject: &str, body: &str, footer: &str, _server_url: &str) -> String {
+    let bg = "#15171e";
+    let logo = "<span style=\"font-size:28px;font-weight:700;color:#00aeff\">TAVERN</span>";
+    format!(
+        r#"<!doctype html>
+<html>
+<head><meta charset="utf-8"><title>{subject}</title></head>
+<body style="background:{bg};margin:0;padding:0">
+<center style="margin:0;padding:0">
+{header}
+
+<!-- Body -->
+<table width="600" border="0" cellpadding="0" cellspacing="0" align="center"
+       style="width:600px;min-width:600px;border-spacing:0;border-collapse:collapse;
+              margin:0 auto;word-wrap:break-word;word-break:break-word;
+              background-color:{bg}">
+  <tr>
+    <td style="padding:0 40px 40px;font-size:14px;line-height:24px;
+               color:#d5d7dd;text-align:left;background-color:{bg};
+               {EMAIL_STYLES}">
+      {body}
+    </td>
+  </tr>
+</table>
+
+{footer}
+</center>
+</body>
+</html>"#,
+        header = header_html(bg, logo),
+    )
+}
+
+// ---------------------------------------------------------------------------
+// Localized content
+// ---------------------------------------------------------------------------
+
 fn localized_welcome(
     locale: &str,
     to_email: &str,
@@ -91,100 +181,97 @@ fn localized_welcome(
     server_url: &str,
 ) -> (String, String, String) {
     match locale {
-        "deDE" => {
-            let subject = "Tavern Konto - E-Mail-Adresse bestätigen".into();
-            let title_html = format!(
-                "Hallo,<br><br>\
-                 Ein <b>Tavern</b>-Konto wurde für folgende E-Mail-Adresse erstellt:<br><br>\
-                 <b>{to_email}</b><br><br>\
-                 Bitte bestätigen Sie Ihre E-Mail-Adresse, indem Sie auf den untenstehenden Link klicken."
-            );
-            let plain = format!(
-                "Hallo,\n\nEin Tavern-Konto wurde für {to_email} erstellt.\n\n\
-                 Bestätigen: {verify_url}\n\n\
-                 Falls Sie dieses Konto nicht erstellt haben, ignorieren Sie diese E-Mail.\n\n\
-                 Vielen Dank,\nTavern"
-            );
-            let footer_html = format!(
-                "Oder besuchen Sie:<br>\
-                 <a href=\"{verify_url}\" style=\"color:#148eff\">{verify_url}</a><br><br>\
-                 Sie können Ihr Konto jederzeit unter<br>\
-                 <a href=\"{server_url}\" style=\"color:#148eff\">Tavern Kontoverwaltung</a> verwalten.<br><br>\
-                 Falls Sie dieses Konto nicht erstellt haben, ignorieren Sie diese E-Mail.<br><br>\
-                 Vielen Dank,<br><b>Tavern</b>"
-            );
-            (
-                subject,
-                plain,
-                email_html(
-                    &title_html,
-                    "",
-                    "E-Mail bestätigen",
-                    verify_url,
-                    &footer_html,
-                ),
-            )
-        }
-        "koKR" => {
-            let subject = "Tavern 계정 - 이메일 인증".into();
-            let title_html = format!(
-                "안녕하세요,<br><br>\
-                 다음 이메일 주소로 <b>Tavern</b> 계정이 생성되었습니다:<br><br>\
-                 <b>{to_email}</b><br><br>\
-                 아래 링크를 클릭하여 이메일 주소를 인증해 주세요."
-            );
-            let plain = format!(
-                "안녕하세요,\n\n{to_email} 님의 Tavern 계정이 생성되었습니다.\n\n\
-                 인증: {verify_url}\n\n\
-                 본인이 생성하지 않은 경우 이 메일을 무시하십시오.\n\n\
-                 감사합니다,\nTavern"
-            );
-            let footer_html = format!(
-                "또는 다음 링크를 방문하세요:<br>\
-                 <a href=\"{verify_url}\" style=\"color:#148eff\">{verify_url}</a><br><br>\
-                 <a href=\"{server_url}\" style=\"color:#148eff\">Tavern 계정 관리</a>에서<br>\
-                 언제든지 계정을 관리할 수 있습니다.<br><br>\
-                 본인이 생성하지 않은 경우 이 메일을 무시하십시오.<br><br>\
-                 감사합니다,<br><b>Tavern</b>"
-            );
-            (
-                subject,
-                plain,
-                email_html(&title_html, "", "이메일 인증", verify_url, &footer_html),
-            )
-        }
-        _ => {
-            // enUS / enGB / fallback
-            let subject = "Tavern Account - Verify Your Email".into();
-            let title_html = format!(
-                "Hello,<br><br>\
-                 A <b>Tavern</b> account has been created for the following email:<br><br>\
-                 <b>{to_email}</b><br><br>\
-                 To complete your registration, please verify your email address by \
-                 clicking the link below."
-            );
-            let plain = format!(
-                "Hello,\n\nA Tavern account was created for {to_email}.\n\n\
-                 Verify: {verify_url}\n\n\
-                 If you did not create this account, ignore this email.\n\n\
-                 Thank you,\nTavern"
-            );
-            let footer_html = format!(
-                "Or visit:<br>\
-                 <a href=\"{verify_url}\" style=\"color:#148eff\">{verify_url}</a><br><br>\
-                 You can manage your account at any time at<br>\
-                 <a href=\"{server_url}\" style=\"color:#148eff\">Tavern Account Management</a>.<br><br>\
-                 If you did not create this account, you can ignore this email.<br><br>\
-                 Thank you,<br><b>Tavern</b>"
-            );
-            (
-                subject,
-                plain,
-                email_html(&title_html, "", "Verify Email", verify_url, &footer_html),
-            )
-        }
+        "deDE" => de_body(to_email, verify_url, server_url),
+        "koKR" => ko_body(to_email, verify_url, server_url),
+        _ => en_body(to_email, verify_url, server_url),
     }
 }
+
+fn localized_plain(locale: &str, to_email: &str, verify_url: &str, server_url: &str) -> String {
+    match locale {
+        "deDE" => format!(
+            "Hallo,\n\nVielen Dank, dass Sie ein Tavern-Konto erstellt haben!\n\n\
+             Das folgende Konto wurde erstellt:\n\n{to_email}\n\n\
+             Bestätigen Sie Ihre E-Mail-Adresse:\n\n{verify_url}\n\n\
+             Kontoverwaltung: {server_url}\n\n\
+             Falls Sie dieses Konto nicht erstellt haben, ignorieren Sie diese E-Mail.\n\n\
+             Vielen Dank,\nTavern"
+        ),
+        "koKR" => format!(
+            "안녕하세요,\n\nTavern 회원으로 가입해 주셔서 감사합니다!\n\n\
+             다음과 같은 계정이 생성되었습니다:\n\n{to_email}\n\n\
+             이메일 인증: {verify_url}\n\n\
+             계정 관리: {server_url}\n\n\
+             본인이 생성하지 않은 경우 이 메일을 무시하십시오.\n\n\
+             감사합니다,\nTavern"
+        ),
+        _ => format!(
+            "Hello,\n\nThank you for creating a Tavern account!\n\n\
+             The following account has been created:\n\n{to_email}\n\n\
+             Please verify your email address:\n\n{verify_url}\n\n\
+             Account management: {server_url}\n\n\
+             If you did not create this account, you can ignore this email.\n\n\
+             Thank you,\nTavern"
+        ),
+    }
+}
+
+fn en_body(to_email: &str, verify_url: &str, _server_url: &str) -> (String, String, String) {
+    let subject = "Tavern Account - Verify Your Email".into();
+    let body = format!(
+        "Hello,<br><br>\
+         Thank you for creating a <b>Tavern</b> account!<br><br>\
+         The following <b>Tavern</b> account has been created:<br><br>\
+         <b>{to_email}</b><br><br>\
+         Please verify your email address by visiting the link below.<br><br>\
+         <a href=\"{verify_url}\" style=\"color:#148eff!important;\
+            text-decoration:underline!important\">{verify_url}</a><br><br>\
+         You can manage your account settings and security information \
+         at any time by visiting the Tavern Account Management page."
+    );
+    let footer = footer_html(_server_url, "enUS", "");
+    (subject, body, footer)
+}
+
+fn de_body(to_email: &str, verify_url: &str, server_url: &str) -> (String, String, String) {
+    let subject = "Tavern Konto - E-Mail-Adresse bestätigen".into();
+    let body = format!(
+        "Hallo,<br><br>\
+         Vielen Dank, dass Sie ein <b>Tavern</b>-Konto erstellt haben!<br><br>\
+         Das folgende <b>Tavern</b>-Konto wurde erstellt:<br><br>\
+         <b>{to_email}</b><br><br>\
+         Bitte bestätigen Sie Ihre E-Mail-Adresse, indem Sie den \
+         untenstehenden Link besuchen.<br><br>\
+         <a href=\"{verify_url}\" style=\"color:#148eff!important;\
+            text-decoration:underline!important\">{verify_url}</a><br><br>\
+         Sie können Ihre Kontoeinstellungen und Sicherheitsinformationen \
+         jederzeit auf der Tavern Kontoverwaltungsseite verwalten."
+    );
+    let footer = footer_html(server_url, "deDE", "");
+    (subject, body, footer)
+}
+
+fn ko_body(to_email: &str, verify_url: &str, server_url: &str) -> (String, String, String) {
+    let subject = "Tavern 계정 - 이메일 인증".into();
+    let body = format!(
+        "안녕하세요,<br><br>\
+         <b>Tavern</b> 회원으로 가입해 주셔서 감사합니다!<br><br>\
+         다음과 같은 <b>Tavern</b> 계정을 만드셨습니다:<br><br>\
+         <b>{to_email}</b><br><br>\
+         아래 링크를 클릭하여 이메일 주소를 인증해 주세요.<br><br>\
+         <a href=\"{verify_url}\" style=\"color:#148eff!important;\
+            text-decoration:underline!important\">{verify_url}</a><br><br>\
+         <a href=\"{server_url}\" style=\"color:#148eff!important;\
+            text-decoration:underline!important\">\
+         Tavern 계정 관리</a> 페이지에서 언제든지 계정을 관리할 수 있습니다."
+    );
+    let footer = footer_html(server_url, "koKR", "");
+    (subject, body, footer)
+}
+
+// ---------------------------------------------------------------------------
+// Email verification
+// ---------------------------------------------------------------------------
 
 /// Mark an account's email as verified.
 pub async fn verify_email(pool: &sqlx::PgPool, account_id: i64) -> Result<bool, sqlx::Error> {
@@ -205,5 +292,19 @@ mod tests {
     fn mailbox_parsing_works() {
         let m: Mailbox = "noreply@wowemu.dev".parse().unwrap();
         assert_eq!(m.to_string(), "noreply@wowemu.dev");
+    }
+
+    #[test]
+    fn email_renders() {
+        let (subject, body, footer) = en_body(
+            "user@example.com",
+            "https://example.com/overview?ticket=x",
+            "https://example.com",
+        );
+        assert!(subject.contains("Tavern"));
+        assert!(body.contains("user@example.com"));
+        let html = wrap_email(&subject, &body, &footer, "https://example.com");
+        assert!(html.contains("TAVERN"));
+        assert!(html.contains("Thank you for creating"));
     }
 }
