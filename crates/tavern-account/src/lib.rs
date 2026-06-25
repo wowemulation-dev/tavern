@@ -68,6 +68,8 @@ pub struct PendingChallenge {
 /// Build the account-service router.
 pub fn router(state: std::sync::Arc<AppState>) -> Router {
     Router::new()
+        // Landing page.
+        .route("/", get(ui::landing))
         // Browser web login + UI (M7, M10, M12).
         .route(
             "/login/{locale}/",

@@ -23,6 +23,11 @@ pub struct LoginPage {
     pub srp6a_js: String,
 }
 
+/// The landing page template.
+#[derive(Template)]
+#[template(path = "landing.html")]
+pub struct LandingPage;
+
 /// The account dashboard template.
 #[derive(Template)]
 #[template(path = "dashboard.html")]
@@ -38,6 +43,11 @@ pub struct DashboardPage {
 pub struct GameAccountView {
     pub name: String,
     pub expansion: u32,
+}
+
+/// `GET /` — landing page with sign-in and registration links.
+pub async fn landing() -> impl IntoResponse {
+    Html(LandingPage.render().unwrap_or_default())
 }
 
 /// `GET /login/{locale}/` — the browser login page.
