@@ -36,7 +36,7 @@ pub struct Config {
 impl Config {
     const DEFAULT_BIND_ADDR: &str = "127.0.0.1:8080";
     const DEFAULT_ISSUER_URL: &str = "http://localhost:8080";
-    const DEFAULT_SIGNING_KEY_PATH: &str = "signing.pem";
+    const DEFAULT_SIGNING_KEY_PATH: &str = "keys/signing.pem";
 
     /// Parse configuration from an iterator of `(key, value)` pairs.
     ///

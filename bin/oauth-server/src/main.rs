@@ -17,7 +17,7 @@ use tavern_core::Config;
 
 const SIGNING_KEY_FALLBACK: &str = include_str!(concat!(
     env!("CARGO_MANIFEST_DIR"),
-    "/../../crates/tavern-core/tests/data/test_key_pkcs8.pem"
+    "/../../keys/signing.pem"
 ));
 
 #[tokio::main]
