@@ -151,11 +151,11 @@ fn footer_html(server_url: &str, locale: &str, _email: &str) -> String {
         r#"<!-- Signoff -->
 <table width="600" border="0" cellpadding="0" cellspacing="0" align="center"
        style="width:600px;min-width:600px;border-spacing:0;border-collapse:collapse;
-              margin:0 auto;word-wrap:break-word;word-break:break-word;
-              background:var(--bg)">
+              word-wrap:break-word;word-break:break-word;
+              background-color:var(--bg)">
   <tr>
     <td style="padding:0 40px;font-size:14px;line-height:24px;color:var(--text);
-               text-align:left;background:var(--bg);{EMAIL_STYLES}">
+               text-align:left;background-color:var(--bg);{EMAIL_STYLES}">
       {signoff}
     </td>
   </tr>
@@ -164,15 +164,16 @@ fn footer_html(server_url: &str, locale: &str, _email: &str) -> String {
 <!-- Bottom bar -->
 <table width="600" border="0" cellpadding="0" cellspacing="0" align="center"
        style="width:600px;min-width:600px;border-spacing:0;border-collapse:collapse;
-              margin:0 auto;word-wrap:break-word;word-break:break-word;
-              background:var(--footer-bg)">
+              word-wrap:break-word;word-break:break-word;
+              background-color:var(--footer-bg)">
   <tr>
     <td style="padding:20px 40px;text-align:center;font-size:11px;
-               line-height:18px;color:var(--footer-text);background:var(--footer-bg);
+               line-height:18px;color:var(--footer-text);
+               background-color:var(--footer-bg);
                {EMAIL_STYLES}">
       Tavern &middot; <a href="https://wowemulation.dev/" style="color:var(--footer-text);text-decoration:underline">WoW Emulation</a> &middot; Digital Preservation<br>
       <br>
-      <a href="https://github.com/wowemulation-dev/tavern" style="color:var(--footer-text);text-decoration:underline">Tavern</a> is available for free under the AGPL 3.0 license.<br>
+      <a href="https://github.com/wowemulation-dev/tavern" style="color:var(--footer-text);text-decoration:underline">Tavern</a> is free software under the AGPL 3.0 license.<br>
       <a href="{server_url}" style="color:var(--footer-text);text-decoration:none">
         Tavern Account Management</a> &middot;
       <a href="{server_url}" style="color:var(--footer-text);text-decoration:none">
