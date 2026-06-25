@@ -81,17 +81,9 @@ fn email_html(
     )
 }
 
-/// Country code (ISO 3166-1 alpha-3) to locale mapping.
-pub fn country_to_locale(country_alpha3: &str) -> &str {
-    match country_alpha3 {
-        "KOR" => "koKR",
-        "DEU" | "AUT" | "CHE" => "deDE",
-        "GBR" => "enGB",
-        _ => "enUS",
-    }
-}
-
 /// Return localized (subject, plain_text, html) for the welcome email.
+///
+/// Supported locales: enUS, enGB, deDE, koKR (others fall back to enUS).
 fn localized_welcome(
     locale: &str,
     to_email: &str,
@@ -208,14 +200,6 @@ pub async fn verify_email(pool: &sqlx::PgPool, account_id: i64) -> Result<bool, 
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn locale_from_country() {
-        assert_eq!(country_to_locale("KOR"), "koKR");
-        assert_eq!(country_to_locale("DEU"), "deDE");
-        assert_eq!(country_to_locale("USA"), "enUS");
-        assert_eq!(country_to_locale("THA"), "enUS"); // fallback
-    }
 
     #[test]
     fn mailbox_parsing_works() {

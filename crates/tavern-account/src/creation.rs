@@ -572,7 +572,7 @@ pub async fn step_set_password(
     let email_addr = email.clone();
     let account_server_url = "http://localhost:8081".to_string();
     let locale =
-        crate::email::country_to_locale(creation.country.as_deref().unwrap_or("USA")).to_string();
+        crate::locale::country_to_locale(creation.country.as_deref().unwrap_or("USA")).to_string();
 
     // Update the account's locale.
     let _ = sqlx::query!(

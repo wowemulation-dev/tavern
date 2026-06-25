@@ -17,6 +17,7 @@ pub mod bnet_types;
 pub mod callback;
 pub mod creation;
 pub mod email;
+pub mod locale;
 pub mod login;
 pub mod registration;
 pub mod security;

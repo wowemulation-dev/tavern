@@ -37,17 +37,32 @@ locale. The locale is resolved during registration from the selected country
 and stored in the `accounts.locale` column. Supported locales mirror the
 Battle.net login page set:
 
-| Locale | Language | Region hint |
+| Locale | Language | Region |
 | --- | --- | --- |
-| `enUS` | English | Americas |
-| `enGB` | English | Europe |
-| `deDE` | German | Europe |
-| `koKR` | Korean | Asia |
+| `enUS` | English | US (Americas, Oceania) |
+| `esMX` | Spanish (Mexico) | US |
+| `ptBR` | Portuguese (Brazil) | US |
+| `enGB` | English | EU (Europe, Russia, ME, Africa) |
+| `deDE` | German | EU |
+| `frFR` | French | EU |
+| `esES` | Spanish (Spain) | EU |
+| `itIT` | Italian | EU |
+| `ruRU` | Russian | EU |
+| `plPL` | Polish | EU |
+| `ptPT` | Portuguese (Portugal) | EU |
+| `koKR` | Korean | KR (Korea, Japan, SE Asia) |
+| `jaJP` | Japanese | KR |
+| `thTH` | Thai | KR |
+| `zhTW` | Chinese (Traditional) | TW (Taiwan, HK, Macau) |
+| `zhCN` | Chinese (Simplified) | CN (China) |
 
-Emails select the subject and body from a locale→translation map. Unknown
-locales fall back to `enUS`. The country selection in the creation flow
-(`get-started` step) maps to a default locale (e.g., `THA` → `enUS`, `KOR`
-→ `koKR`, `DEU` → `deDE`).
+Country codes are mapped via ISO 3166-1 (alpha-2 and alpha-3 accepted) to
+their default region and locale. The default locale per region is the first
+in the list above. Unknown country codes fall back to `enUS`.
+
+Emails select the subject and body from a locale→translation map.
+Currently supported for email: `enUS`, `enGB`, `deDE`, `koKR`. Other
+locales fall back to `enUS`.
 
 **Out of scope** (post-MVP, listed at the end):
 
