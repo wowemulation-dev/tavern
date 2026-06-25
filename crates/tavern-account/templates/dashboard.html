@@ -5,29 +5,44 @@
         <meta name="viewport" content="width=device-width, initial-scale=1" />
         <title>Account - Tavern</title>
         <style>
+            :root {
+                --bg: #15171e;
+                --card: #1a1c23;
+                --border: #2a3a52;
+                --text: #c1c6cc;
+                --text-secondary: #9fb3c8;
+                --accent: #00aeff;
+                --accent-hover: #0099dd;
+                --badge-ok: #1a3a2a;
+                --badge-ok-text: #4ade80;
+                --badge-warn: #3a2a1a;
+                --badge-warn-text: #f59e0b;
+            }
             * {
                 margin: 0;
                 padding: 0;
                 box-sizing: border-box;
             }
             body {
-                font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
-                background: #0e1a2b;
-                color: #fff;
+                font-family: -apple-system, BlinkMacSystemFont, "Segoe UI",
+                    sans-serif;
+                background: var(--bg);
+                color: var(--text);
                 min-height: 100vh;
             }
+            /* --- Top bar --- */
             .top-bar {
-                background: #162236;
+                background: var(--card);
                 padding: 0.75rem 2rem;
                 display: flex;
                 justify-content: space-between;
                 align-items: center;
-                border-bottom: 1px solid #2a3a52;
+                border-bottom: 1px solid var(--border);
             }
             .top-bar .brand {
                 font-size: 1.125rem;
                 font-weight: 700;
-                color: #00aeff;
+                color: var(--accent);
             }
             .top-bar .user-info {
                 display: flex;
@@ -35,22 +50,26 @@
                 gap: 1rem;
             }
             .top-bar .battletag {
-                color: #9fb3c8;
+                color: var(--text-secondary);
                 font-size: 0.875rem;
             }
-            .top-bar button {
+            .top-bar button,
+            .top-bar a.button {
                 background: none;
-                border: 1px solid #2a3a52;
-                color: #9fb3c8;
+                border: 1px solid var(--border);
+                color: var(--text-secondary);
                 padding: 0.375rem 0.75rem;
                 border-radius: 4px;
                 cursor: pointer;
                 font-size: 0.875rem;
+                text-decoration: none;
             }
-            .top-bar button:hover {
+            .top-bar button:hover,
+            .top-bar a.button:hover {
                 background: #1a2a3a;
-                color: #fff;
+                color: var(--text);
             }
+            /* --- Layout --- */
             .layout {
                 max-width: 1000px;
                 margin: 0 auto;
@@ -58,6 +77,7 @@
                 gap: 1.5rem;
                 padding: 1.5rem 2rem;
             }
+            /* --- Sidebar --- */
             .sidebar {
                 width: 200px;
                 flex-shrink: 0;
@@ -65,7 +85,7 @@
             .sidebar a {
                 display: block;
                 padding: 0.5rem 0.75rem;
-                color: #9fb3c8;
+                color: var(--text-secondary);
                 text-decoration: none;
                 border-radius: 4px;
                 font-size: 0.9rem;
@@ -73,15 +93,16 @@
             }
             .sidebar a:hover,
             .sidebar a.active {
-                background: #162236;
-                color: #fff;
+                background: var(--card);
+                color: var(--text);
             }
+            /* --- Content --- */
             .content {
                 flex: 1;
                 min-width: 0;
             }
             .section {
-                background: #162236;
+                background: var(--card);
                 border-radius: 8px;
                 padding: 1.5rem;
                 margin-bottom: 1rem;
@@ -90,7 +111,10 @@
                 font-size: 1.125rem;
                 margin-bottom: 1rem;
                 padding-bottom: 0.5rem;
-                border-bottom: 1px solid #2a3a52;
+                border-bottom: 1px solid var(--border);
+            }
+            .section p {
+                color: var(--text-secondary);
             }
             .kv {
                 display: flex;
@@ -102,25 +126,26 @@
                 border-bottom: none;
             }
             .kv .label {
-                color: #9fb3c8;
+                color: var(--text-secondary);
             }
             .badge {
                 display: inline-block;
-                padding: 0.125rem 0.5rem;
+                padding: 0.125rem 0.625rem;
                 border-radius: 3px;
                 font-size: 0.75rem;
                 font-weight: 600;
             }
             .badge-ok {
-                background: #1a3a2a;
-                color: #4ade80;
+                background: var(--badge-ok);
+                color: var(--badge-ok-text);
             }
             .badge-warn {
-                background: #3a2a1a;
-                color: #f59e0b;
+                background: var(--badge-warn);
+                color: var(--badge-warn-text);
             }
-            .loading {
-                color: #9fb3c8;
+            .loading,
+            .empty {
+                color: var(--text-secondary);
                 padding: 2rem;
                 text-align: center;
             }
@@ -129,8 +154,14 @@
                 padding: 2rem;
                 text-align: center;
             }
-            .hidden {
-                display: none;
+            /* --- Footer --- */
+            .footer {
+                text-align: center;
+                padding: 2rem;
+                color: var(--text-secondary);
+                font-size: 0.8125rem;
+                border-top: 1px solid var(--border);
+                margin-top: 2rem;
             }
         </style>
     </head>
@@ -146,7 +177,7 @@
         <div class="layout">
             <nav class="sidebar">
                 <a href="#" data-page="overview" class="active">Overview</a>
-                <a href="#" data-page="games">Games & Subs</a>
+                <a href="#" data-page="games">Games &amp; Subs</a>
                 <a href="#" data-page="security">Security</a>
                 <a href="#" data-page="details">Account Details</a>
                 <a href="#" data-page="privacy">Privacy</a>
@@ -157,13 +188,13 @@
             </main>
         </div>
 
-        <script>
-            // SPA — all data comes from /api/ endpoints.
-            const API = "/api";
+        <div class="footer">
+            &copy; 2026 Tavern &mdash; Battle.net account and authentication
+            service.
+        </div>
 
-            let accountId = 0;
-            let userData = {};
-            let detailsData = {};
+        <script>
+            const API = "/api";
 
             function getXsrfToken() {
                 const m = document.cookie.match(
@@ -180,7 +211,6 @@
                 }
                 const resp = await fetch(API + path, o);
                 if (!resp.ok) {
-                    // If unauthorized, redirect to login
                     if (resp.status === 400 || resp.status === 403) {
                         window.location.href = "/login/en/";
                         return {};
@@ -195,19 +225,18 @@
                     const data = await api("/", { method: "POST" });
                     if (!data.authenticated) {
                         window.location.href = "/login/en/";
-                        return;
+                        return false;
                     }
-                    accountId = data.accountId;
                     return true;
                 } catch {
                     window.location.href = "/login/en/";
+                    return false;
                 }
             }
 
             async function loadPage(page) {
                 const main = document.getElementById("main-content");
                 main.innerHTML = '<div class="loading">Loading...</div>';
-
                 try {
                     switch (page) {
                         case "overview":
@@ -239,62 +268,49 @@
                     api("/details").catch(() => null),
                     api("/user").catch(() => null),
                 ]);
-                userData = user || {};
-                detailsData = details || {};
 
-                let html = "";
-
-                // Account info
-                html += '<div class="section">';
-                html += "<h2>Account</h2>";
-                html +=
-                    '<div class="kv"><span class="label">Email</span><span>' +
-                    (details?.email || "—") +
-                    "</span></div>";
-                html +=
-                    '<div class="kv"><span class="label">BattleTag</span><span>' +
-                    (details?.battleTag || "—") +
-                    "</span></div>";
-                html +=
-                    '<div class="kv"><span class="label">Name</span><span>' +
-                    (details?.firstName || "") +
-                    " " +
-                    (details?.lastName || "") +
-                    "</span></div>";
-                html +=
-                    '<div class="kv"><span class="label">Country</span><span>' +
-                    (details?.countryCodeAlpha3 || "—") +
-                    "</span></div>";
-                html += "</div>";
-
-                // Security status
-                if (overview?.accountSecurityStatus) {
-                    const s = overview.accountSecurityStatus;
-                    html += '<div class="section">';
-                    html += "<h2>Security Status</h2>";
-                    html +=
-                        '<div class="kv"><span class="label">Email verified</span><span class="badge ' +
-                        (s.emailVerified ? "badge-ok" : "badge-warn") +
-                        '">' +
-                        (s.emailVerified ? "Yes" : "No") +
-                        "</span></div>";
-                    html +=
-                        '<div class="kv"><span class="label">Authenticator</span><span class="badge ' +
-                        (s.authenticatorAttached ? "badge-ok" : "badge-warn") +
-                        '">' +
-                        (s.authenticatorAttached ? "Attached" : "Not set up") +
-                        "</span></div>";
-                    html += "</div>";
-                }
-
-                main.innerHTML = html;
-
-                // Update header
                 const bt =
                     user?.battleTag?.name && user.battleTag.code
                         ? user.battleTag.name + "#" + user.battleTag.code
                         : details?.battleTag || "";
                 document.getElementById("header-battletag").textContent = bt;
+
+                let html = "";
+                html +=
+                    "<h1 style='font-size:1.5rem;margin-bottom:1.5rem;color:var(--accent)'>" +
+                    (bt || "Account") +
+                    "</h1>";
+
+                // Account details
+                html += '<div class="section"><h2>Account Details</h2>';
+                html +=
+                    kv("Email", details?.email) +
+                    kv("BattleTag", details?.battleTag) +
+                    kv("First name", details?.firstName) +
+                    kv("Country", details?.countryCodeAlpha3);
+                html += "</div>";
+
+                // Security status
+                if (overview?.accountSecurityStatus) {
+                    const s = overview.accountSecurityStatus;
+                    html += '<div class="section"><h2>Security</h2>';
+                    html +=
+                        kv(
+                            "Email verified",
+                            badge(s.emailVerified, "Yes", "No")
+                        ) +
+                        kv(
+                            "Authenticator",
+                            badge(
+                                s.authenticatorAttached,
+                                "Attached",
+                                "Not set up"
+                            )
+                        );
+                    html += "</div>";
+                }
+
+                main.innerHTML = html;
             }
 
             async function renderGames(main) {
@@ -302,20 +318,23 @@
                     api("/games-and-subs").catch(() => null),
                     api("/classic-games").catch(() => null),
                 ]);
+                let html =
+                    "<h1 style='font-size:1.5rem;margin-bottom:1.5rem;color:var(--accent)'>Games &amp; Subscriptions</h1>";
 
-                let html = '<div class="section"><h2>Game Accounts</h2>';
+                html += '<div class="section"><h2>Game Accounts</h2>';
                 const items = games?.gameAccounts || [];
                 if (items.length === 0) {
-                    html +=
-                        '<p style="color:#9fb3c8">No game accounts.</p>';
+                    html += '<p class="empty">No game accounts.</p>';
                 }
                 for (const g of items) {
-                    html +=
-                        '<div class="kv"><span>' +
-                        (g.name || g.handle) +
-                        '</span><span style="color:#9fb3c8">' +
-                        (g.expansion ? "Expansion " + g.expansion : "") +
-                        "</span></div>";
+                    html += kv(
+                        g.name || g.handle,
+                        g.expansion
+                            ? '<span style="color:var(--text-secondary)">Expansion ' +
+                                  g.expansion +
+                                  "</span>"
+                            : ""
+                    );
                 }
                 html += "</div>";
 
@@ -323,10 +342,7 @@
                     html +=
                         '<div class="section"><h2>Classic Games</h2>';
                     for (const g of classic.classicGames) {
-                        html +=
-                            '<div class="kv"><span>' +
-                            (g.name || g.handle) +
-                            "</span></div>";
+                        html += kv(g.name || g.handle, "");
                     }
                     html += "</div>";
                 }
@@ -337,34 +353,37 @@
                 const sec = await api("/security").catch(() => null);
                 if (!sec) {
                     main.innerHTML =
-                        '<div class="error">Failed to load security data.</div>';
+                        '<div class="error">Failed to load.</div>';
                     return;
                 }
-                let html = '<div class="section"><h2>Security</h2>';
+                let html =
+                    "<h1 style='font-size:1.5rem;margin-bottom:1.5rem;color:var(--accent)'>Security</h1>" +
+                    '<div class="section"><h2>Authentication</h2>';
                 html +=
-                    '<div class="kv"><span class="label">Email</span><span>' +
-                    (sec.email || "—") +
-                    "</span></div>";
-                html +=
-                    '<div class="kv"><span class="label">Authenticator</span><span class="badge ' +
-                    (sec.blizzardAuthenticatorAttached
-                        ? "badge-ok"
-                        : "badge-warn") +
-                    '">' +
-                    (sec.blizzardAuthenticatorAttached
-                        ? "Attached"
-                        : "Not set up") +
-                    "</span></div>";
-                html +=
-                    '<div class="kv"><span class="label">SMS Protect</span><span class="badge ' +
-                    (sec.smsProtectActive ? "badge-ok" : "badge-warn") +
-                    '">' +
-                    (sec.smsProtectActive ? "Active" : "Not set up") +
-                    "</span></div>";
-                html +=
-                    '<div class="kv"><span class="label">Mobile alerts</span><span>' +
-                    (sec.mobileAlertsEnabled ? "Enabled" : "Disabled") +
-                    "</span></div>";
+                    kv(
+                        "Authenticator",
+                        badge(
+                            sec.blizzardAuthenticatorAttached,
+                            "Attached",
+                            "Not set up"
+                        )
+                    ) +
+                    kv(
+                        "SMS Protect",
+                        badge(
+                            sec.smsProtectActive,
+                            "Active",
+                            "Not set up"
+                        )
+                    ) +
+                    kv(
+                        "Mobile alerts",
+                        badge(
+                            sec.mobileAlertsEnabled,
+                            "Enabled",
+                            "Disabled"
+                        )
+                    );
                 html += "</div>";
                 main.innerHTML = html;
             }
@@ -373,34 +392,19 @@
                 const det = await api("/details").catch(() => null);
                 if (!det) {
                     main.innerHTML =
-                        '<div class="error">Failed to load details.</div>';
+                        '<div class="error">Failed to load.</div>';
                     return;
                 }
-                let html = '<div class="section"><h2>Account Details</h2>';
+                let html =
+                    "<h1 style='font-size:1.5rem;margin-bottom:1.5rem;color:var(--accent)'>Account Details</h1>" +
+                    '<div class="section"><h2>Personal Information</h2>';
                 html +=
-                    '<div class="kv"><span class="label">Email</span><span>' +
-                    (det.email || "—") +
-                    "</span></div>";
-                html +=
-                    '<div class="kv"><span class="label">BattleTag</span><span>' +
-                    (det.battleTag || "—") +
-                    "</span></div>";
-                html +=
-                    '<div class="kv"><span class="label">First Name</span><span>' +
-                    (det.firstName || "—") +
-                    "</span></div>";
-                html +=
-                    '<div class="kv"><span class="label">Last Name</span><span>' +
-                    (det.lastName || "—") +
-                    "</span></div>";
-                html +=
-                    '<div class="kv"><span class="label">Birth Date</span><span>' +
-                    (det.birthDate || "—") +
-                    "</span></div>";
-                html +=
-                    '<div class="kv"><span class="label">Country</span><span>' +
-                    (det.countryCodeAlpha3 || "—") +
-                    "</span></div>";
+                    kv("Email", det.email) +
+                    kv("BattleTag", det.battleTag) +
+                    kv("First name", det.firstName) +
+                    kv("Last name", det.lastName) +
+                    kv("Birth date", det.birthDate) +
+                    kv("Country", det.countryCodeAlpha3);
                 html += "</div>";
                 main.innerHTML = html;
             }
@@ -409,28 +413,45 @@
                 const priv = await api("/privacy").catch(() => null);
                 if (!priv) {
                     main.innerHTML =
-                        '<div class="error">Failed to load privacy data.</div>';
+                        '<div class="error">Failed to load.</div>';
                     return;
                 }
-                let html = '<div class="section"><h2>Privacy</h2>';
+                let html =
+                    "<h1 style='font-size:1.5rem;margin-bottom:1.5rem;color:var(--accent)'>Privacy</h1>" +
+                    '<div class="section"><h2>Communication Settings</h2>';
                 const items = [
-                    ["Text Chat", priv.enableTextChat],
-                    ["Voice Chat", priv.enableVoiceChat],
+                    ["Text chat", priv.enableTextChat],
+                    ["Voice chat", priv.enableVoiceChat],
                     ["Real ID", priv.enableRealId],
-                    ["Friends of Friends", priv.enableFriendsOfFriends],
+                    ["Friends of friends", priv.enableFriendsOfFriends],
                 ];
                 for (const [label, val] of items) {
-                    html +=
-                        '<div class="kv"><span class="label">' +
-                        label +
-                        '</span><span class="badge ' +
-                        (val ? "badge-ok" : "badge-warn") +
-                        '">' +
-                        (val ? "Enabled" : "Disabled") +
-                        "</span></div>";
+                    html += kv(
+                        label,
+                        badge(val, "Enabled", "Disabled")
+                    );
                 }
                 html += "</div>";
                 main.innerHTML = html;
+            }
+
+            function kv(label, value) {
+                const v =
+                    value || value === false || value === 0
+                        ? value
+                        : '<span style="color:var(--text-secondary)">&mdash;</span>';
+                return (
+                    '<div class="kv"><span class="label">' +
+                    label +
+                    "</span><span>" +
+                    v +
+                    "</span></div>"
+                );
+            }
+
+            function badge(cond, yes, no) {
+                const cls = cond ? "badge badge-ok" : "badge badge-warn";
+                return '<span class="' + cls + '">' + (cond ? yes : no) + "</span>";
             }
 
             // Navigation
@@ -455,7 +476,6 @@
                     window.location.href = "/login/en/";
                 });
 
-            // Startup
             (async () => {
                 const ok = await bootstrap();
                 if (ok) loadPage("overview");

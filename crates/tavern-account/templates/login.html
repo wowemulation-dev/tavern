@@ -5,11 +5,20 @@
         <meta name="viewport" content="width=device-width, initial-scale=1" />
         <title>Sign In - Tavern</title>
         <style>
+            :root {
+                --bg: #15171e;
+                --card: #1a1c23;
+                --border: #2a3a52;
+                --text: #c1c6cc;
+                --text-secondary: #9fb3c8;
+                --accent: #00aeff;
+                --accent-hover: #0099dd;
+            }
             body {
                 font-family:
                     -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
-                background: #0e1a2b;
-                color: #fff;
+                background: var(--bg);
+                color: var(--text);
                 display: flex;
                 justify-content: center;
                 align-items: center;
@@ -17,7 +26,7 @@
                 margin: 0;
             }
             .card {
-                background: #162236;
+                background: var(--card);
                 border-radius: 8px;
                 padding: 2rem;
                 width: 360px;
@@ -31,16 +40,16 @@
                 display: block;
                 margin: 0.5rem 0 0.25rem;
                 font-size: 0.875rem;
-                color: #9fb3c8;
+                color: var(--text-secondary);
             }
             input {
                 width: 100%;
                 box-sizing: border-box;
                 padding: 0.625rem;
                 border-radius: 4px;
-                border: 1px solid #2a3a52;
-                background: #0e1a2b;
-                color: #fff;
+                border: 1px solid var(--border);
+                background: var(--bg);
+                color: var(--text);
                 font-size: 1rem;
             }
             input:read-only {
@@ -52,14 +61,14 @@
                 margin-top: 1rem;
                 border: none;
                 border-radius: 4px;
-                background: #00aeff;
+                background: var(--accent);
                 color: #fff;
                 font-size: 1rem;
                 cursor: pointer;
                 font-weight: 600;
             }
             button:hover {
-                background: #0099dd;
+                background: var(--accent-hover);
             }
             button:disabled {
                 opacity: 0.5;
@@ -77,12 +86,12 @@
                 display: block;
                 margin-top: 1rem;
                 font-size: 0.875rem;
-                color: #9fb3c8;
+                color: var(--text-secondary);
                 text-align: center;
                 text-decoration: none;
             }
             .switch-account:hover {
-                color: #00aeff;
+                color: var(--accent);
             }
         </style>
     </head>
@@ -120,7 +129,7 @@
             <div id="password-step" class="hidden">
                 <p
                     id="welcome-back"
-                    style="color: #9fb3c8; margin-bottom: 1rem"
+                    style="color: var(--text-secondary); margin-bottom: 1rem"
                 ></p>
                 <label for="password">Password</label>
                 <input
