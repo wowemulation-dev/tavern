@@ -239,19 +239,23 @@ fn validate_csrf(creation: &CreationState, csrf: &str) -> Result<(), Response> {
 // --- Entry point ---
 
 /// `GET /creation/flow/creation-full` — the creation SPA/wizard page.
-pub async fn creation_page(State(state): State<Arc<AppState>>) -> impl IntoResponse {
-    let session_id = Uuid::new_v4().to_string();
-    let creation = CreationState::new();
-    let csrf = creation.csrf_token.clone().unwrap_or_default();
+/// Creates a new session on first visit; subsequent visits return the
+/// existing session state.
+pub async fn creation_page(
+    State(state): State<Arc<AppState>>,
+    headers: axum::http::HeaderMap,
+) -> impl IntoResponse {
+    let session_id = extract_session(&headers).unwrap_or_else(|| Uuid::new_v4().to_string());
 
-    // Initialize server-side state so subsequent steps can validate CSRF.
-    {
+    // Only create a new state if one doesn't exist for this session.
+    let csrf = {
         let mut map = state
             .creation_sessions
             .lock()
             .expect("creation_sessions mutex poisoned");
-        map.insert(session_id.clone(), creation);
-    }
+        let entry = map.entry(session_id.clone()).or_insert_with(CreationState::new);
+        entry.csrf_token.clone().unwrap_or_default()
+    };
 
     let mut resp = Json(serde_json::json!({
         "sessionId": session_id,
@@ -262,7 +266,7 @@ pub async fn creation_page(State(state): State<Arc<AppState>>) -> impl IntoRespo
     let headers = resp.headers_mut();
     headers.insert(
         axum::http::header::SET_COOKIE,
-        format!("creation-session={session_id}; Path=/creation; Secure; HttpOnly")
+        format!("creation-session={session_id}; Path=/creation; HttpOnly")
             .parse()
             .unwrap(),
     );
