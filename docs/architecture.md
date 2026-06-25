@@ -20,6 +20,12 @@ because that service shares the same account database.
   omitted.
 - **Simple persistence.** One relational database, schema managed by SQL
   migrations, accessed through `sqlx`.
+- **Multi-region deployable.** The Tavern installation must support
+  regionally prefixed hosts (e.g., `us.account.wowemu.dev`,
+  `kr.account.wowemu.dev`) and multi-locale login (`/login/en/`,
+  `/login/ko/`, …) matching the real Battle.net regional deployment model.
+  Cookie domains, SSO tokens, service tickets, and authorization codes
+  carry region tags to enable cross-region interop.
 
 ## Service Topology
 

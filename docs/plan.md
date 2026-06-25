@@ -428,14 +428,15 @@ SameSite=None`:
 | `BA-tassadar-cl` | `/login` | session | Client nonce |
 | `cl` | `/login` | session | Same as BA-tassadar-cl |
 
-Tavern sets `login.key` (= `BA-tassadar-login.key`, same random hex) and `opt`.
-The `BA-tassadar*` and `cl` cookies are on `/login` and don't reach the OAuth
-or management hosts — they can be set but are not critical for the MVP flow.
+Tavern sets all 6 cookies matching the capture. For a multi-region deployment
+with region-specific hosts, the domain is the base domain (e.g.,
+`wowemu.dev`).
 
 **Validation gate:**
 
-- [x] After successful `POST /login/{locale}/password`, at least `login.key`
-      and `opt` cookies are set on the response.
+- [x] After successful `POST /login/{locale}/password`, all 6 SSO cookies
+      (`BA-tassadar`, `BA-tassadar-login.key`, `login.key`, `opt`,
+      `BA-tassadar-cl`, `cl`) are set on the response.
 
 #### D. OAuth authorize — two-hop redirect + code format
 

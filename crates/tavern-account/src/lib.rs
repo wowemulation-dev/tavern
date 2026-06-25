@@ -59,7 +59,7 @@ pub fn router(state: std::sync::Arc<AppState>) -> Router {
         // Browser web login + UI (M7, M10, M12).
         .route("/login/{locale}/", get(ui::login_page).post(login::submit_email))
         .route("/login/srp", post(login::srp_challenge))
-        .route("/login/{locale}/password", post(login::srp_proof))
+        .route("/login/{locale}/password", get(ui::password_page).post(login::srp_proof))
         // Game-client bnet login (M8).
         .route("/bnetserver/login/", get(bnet::get_form).post(bnet::post_login))
         .route("/bnetserver/login/srp/", post(bnet::post_srp_challenge))

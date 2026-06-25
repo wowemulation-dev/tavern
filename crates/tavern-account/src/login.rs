@@ -138,8 +138,17 @@ pub async fn submit_email(
             // Account exists → redirect to password page.
             let password_url = format!("/login/{locale}/password");
             let mut resp = Redirect::to(&password_url).into_response();
-            resp.headers_mut()
-                .insert("authentication-state", "LOGIN_CREDENTIAL".parse().unwrap());
+            let headers = resp.headers_mut();
+            headers.insert("authentication-state", "LOGIN_CREDENTIAL".parse().unwrap());
+            // Set bnet.extra cookie (capture: long-lived opaque value).
+            let bnet_extra = generate_client_nonce();
+            set_cookie(
+                headers,
+                "bnet.extra",
+                &bnet_extra,
+                "/login",
+                2_147_483_647,
+            );
             resp
         }
         Ok(None) => {
@@ -247,22 +256,31 @@ pub async fn srp_proof(
             let headers = resp.headers_mut();
             headers.insert("authentication-state", "DONE".parse().unwrap());
 
-            // Set SSO cookies (capture section C): login.key + opt.
-            // The login.key is a random hex that enables cross-domain SSO.
+            // Set all 6 SSO cookies matching the capture (section C).
             let login_key = generate_login_key();
-            headers.append(
-                axum::http::header::SET_COOKIE,
-                format!(
-                    "login.key={login_key}; Path=/; Max-Age=31556900; Secure; HttpOnly; SameSite=None"
-                )
-                .parse()
-                .unwrap(),
+            let client_nonce = generate_client_nonce();
+            let ba_tassadar = format!("US-{login_key}-{account_id}");
+
+            set_cookie(
+                headers,
+                "BA-tassadar", &ba_tassadar, "/login", 31556900,
             );
-            headers.append(
-                axum::http::header::SET_COOKIE,
-                "opt=1; Path=/; Max-Age=31556900; Secure; HttpOnly; SameSite=None"
-                    .parse()
-                    .unwrap(),
+            set_cookie(
+                headers,
+                "BA-tassadar-login.key", &login_key, "/", 31556900,
+            );
+            set_cookie(
+                headers,
+                "login.key", &login_key, "/", 31556900,
+            );
+            set_cookie(headers, "opt", "1", "/", 31556900);
+            set_cookie(
+                headers,
+                "BA-tassadar-cl", &client_nonce, "/login", 0,
+            );
+            set_cookie(
+                headers,
+                "cl", &client_nonce, "/login", 0,
             );
             resp
         }
@@ -321,4 +339,34 @@ fn generate_login_key() -> String {
     let mut bytes = [0u8; 16];
     rand::thread_rng().fill_bytes(&mut bytes);
     hex::encode(bytes)
+}
+
+/// Generate a 64-char hex client nonce for the `BA-tassadar-cl` / `cl` cookies.
+fn generate_client_nonce() -> String {
+    use rand::RngCore;
+    let mut bytes = [0u8; 32];
+    rand::thread_rng().fill_bytes(&mut bytes);
+    hex::encode(bytes)
+}
+
+/// Set a cookie with the given name, value, path, and max-age.
+/// A max-age of 0 means session cookie (no Max-Age).
+pub(crate) fn set_cookie(
+    headers: &mut axum::http::HeaderMap,
+    name: &str,
+    value: &str,
+    path: &str,
+    max_age: u32,
+) {
+    let cookie = if max_age > 0 {
+        format!(
+            "{name}={value}; Path={path}; Max-Age={max_age}; Secure; HttpOnly; SameSite=None"
+        )
+    } else {
+        format!("{name}={value}; Path={path}; Secure; HttpOnly; SameSite=None")
+    };
+    headers.append(
+        axum::http::header::SET_COOKIE,
+        cookie.parse().unwrap(),
+    );
 }

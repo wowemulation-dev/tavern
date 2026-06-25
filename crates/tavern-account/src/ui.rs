@@ -46,6 +46,35 @@ pub async fn login_page(
     Html(LoginPage.render().unwrap_or_default())
 }
 
+/// `GET /login/{locale}/password` — the password entry page.
+///
+/// Sets the `bnet.pam` cookie (matching the capture: `base64|PASSWORD`).
+pub async fn password_page() -> impl IntoResponse {
+    use crate::login::set_cookie;
+
+    let mut resp = Html(LoginPage.render().unwrap_or_default()).into_response();
+    let headers = resp.headers_mut();
+    // bnet.pam: <random-base64>|PASSWORD (capture shows "PASSWORD" as the page type).
+    let pam_payload = base64_pam_payload();
+    set_cookie(
+        headers,
+        "bnet.pam",
+        &format!("{pam_payload}|PASSWORD"),
+        "/login",
+        31_536_000,
+    );
+    resp
+}
+
+/// Generate a random base64 string for the `bnet.pam` cookie payload.
+fn base64_pam_payload() -> String {
+    use base64::Engine;
+    use rand::RngCore;
+    let mut bytes = [0u8; 24];
+    rand::thread_rng().fill_bytes(&mut bytes);
+    base64::engine::general_purpose::STANDARD.encode(bytes)
+}
+
 /// `GET /overview` — the account dashboard (redirects to the SSR page).
 pub async fn dashboard(
     State(state): State<Arc<crate::AppState>>,
