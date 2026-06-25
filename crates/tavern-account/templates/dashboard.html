@@ -3,20 +3,40 @@
     <head>
         <meta charset="utf-8" />
         <meta name="viewport" content="width=device-width, initial-scale=1" />
+        <meta name="color-scheme" content="light dark" />
         <title>Account - Tavern</title>
         <style>
             :root {
-                --bg: #15171e;
-                --card: #1a1c23;
-                --border: #2a3a52;
-                --text: #c1c6cc;
-                --text-secondary: #9fb3c8;
-                --accent: #00aeff;
-                --accent-hover: #0099dd;
-                --badge-ok: #1a3a2a;
-                --badge-ok-text: #4ade80;
-                --badge-warn: #3a2a1a;
-                --badge-warn-text: #f59e0b;
+                --bg: #dfe0e6;
+                --card: #ffffff;
+                --text: #1a1a2e;
+                --text-secondary: #4b5563;
+                --footer-bg: #ffffff;
+                --footer-text: #4b5563;
+                --divider: #d1d5db;
+                --link: #0056b3;
+                --accent: #0074cc;
+                --badge-ok: #d1fae5;
+                --badge-ok-text: #065f46;
+                --badge-warn: #fef3c7;
+                --badge-warn-text: #92400e;
+            }
+            @media (prefers-color-scheme: dark) {
+                :root {
+                    --bg: #15171e;
+                    --card: #1a1c23;
+                    --text: #d5d7dd;
+                    --text-secondary: #b0b8c8;
+                    --footer-bg: #111318;
+                    --footer-text: #b0b8c8;
+                    --divider: #2a3a52;
+                    --link: #5cb8ff;
+                    --accent: #00aeff;
+                    --badge-ok: #064e3b;
+                    --badge-ok-text: #6ee7b7;
+                    --badge-warn: #78350f;
+                    --badge-warn-text: #fcd34d;
+                }
             }
             * {
                 margin: 0;
@@ -29,6 +49,8 @@
                 background: var(--bg);
                 color: var(--text);
                 min-height: 100vh;
+                display: flex;
+                flex-direction: column;
             }
             /* --- Top bar --- */
             .top-bar {
@@ -37,7 +59,7 @@
                 display: flex;
                 justify-content: space-between;
                 align-items: center;
-                border-bottom: 1px solid var(--border);
+                border-bottom: 1px solid var(--divider);
             }
             .top-bar .brand {
                 font-size: 1.125rem;
@@ -53,31 +75,29 @@
                 color: var(--text-secondary);
                 font-size: 0.875rem;
             }
-            .top-bar button,
-            .top-bar a.button {
+            .top-bar button {
                 background: none;
-                border: 1px solid var(--border);
+                border: 1px solid var(--divider);
                 color: var(--text-secondary);
                 padding: 0.375rem 0.75rem;
                 border-radius: 4px;
                 cursor: pointer;
                 font-size: 0.875rem;
-                text-decoration: none;
             }
-            .top-bar button:hover,
-            .top-bar a.button:hover {
-                background: #1a2a3a;
+            .top-bar button:hover {
+                background: var(--card);
                 color: var(--text);
             }
             /* --- Layout --- */
             .layout {
                 max-width: 1000px;
+                width: 100%;
                 margin: 0 auto;
                 display: flex;
                 gap: 1.5rem;
                 padding: 1.5rem 2rem;
+                flex: 1;
             }
-            /* --- Sidebar --- */
             .sidebar {
                 width: 200px;
                 flex-shrink: 0;
@@ -96,7 +116,6 @@
                 background: var(--card);
                 color: var(--text);
             }
-            /* --- Content --- */
             .content {
                 flex: 1;
                 min-width: 0;
@@ -111,7 +130,7 @@
                 font-size: 1.125rem;
                 margin-bottom: 1rem;
                 padding-bottom: 0.5rem;
-                border-bottom: 1px solid var(--border);
+                border-bottom: 1px solid var(--divider);
             }
             .section p {
                 color: var(--text-secondary);
@@ -120,7 +139,7 @@
                 display: flex;
                 justify-content: space-between;
                 padding: 0.5rem 0;
-                border-bottom: 1px solid #1a2a40;
+                border-bottom: 1px solid var(--divider);
             }
             .kv:last-child {
                 border-bottom: none;
@@ -154,14 +173,19 @@
                 padding: 2rem;
                 text-align: center;
             }
-            /* --- Footer --- */
+            /* --- Footer (matches email footer) --- */
             .footer {
+                background: var(--footer-bg);
+                padding: 24px 40px;
                 text-align: center;
-                padding: 2rem;
-                color: var(--text-secondary);
-                font-size: 0.8125rem;
-                border-top: 1px solid var(--border);
-                margin-top: 2rem;
+                font-size: 11px;
+                line-height: 18px;
+                color: var(--footer-text);
+                border-top: 1px solid var(--divider);
+            }
+            .footer a {
+                color: var(--footer-text);
+                text-decoration: underline;
             }
         </style>
     </head>
@@ -189,8 +213,11 @@
         </div>
 
         <div class="footer">
-            &copy; 2026 Tavern &mdash; Battle.net account and authentication
-            service.
+            Tavern &middot;
+            <a href="https://github.com/wowemulation-dev/tavern">Tavern</a>
+            is free software under the AGPL 3.0 license.<br />
+            <a href="/">Tavern Account Management</a> &middot;
+            <a href="https://github.com/wowemulation-dev/tavern">Support</a>
         </div>
 
         <script>
@@ -277,11 +304,10 @@
 
                 let html = "";
                 html +=
-                    "<h1 style='font-size:1.5rem;margin-bottom:1.5rem;color:var(--accent)'>" +
+                    '<h1 style="font-size:1.5rem;margin-bottom:1.5rem;color:var(--accent)">' +
                     (bt || "Account") +
                     "</h1>";
 
-                // Account details
                 html += '<div class="section"><h2>Account Details</h2>';
                 html +=
                     kv("Email", details?.email) +
@@ -290,7 +316,6 @@
                     kv("Country", details?.countryCodeAlpha3);
                 html += "</div>";
 
-                // Security status
                 if (overview?.accountSecurityStatus) {
                     const s = overview.accountSecurityStatus;
                     html += '<div class="section"><h2>Security</h2>';
@@ -319,7 +344,7 @@
                     api("/classic-games").catch(() => null),
                 ]);
                 let html =
-                    "<h1 style='font-size:1.5rem;margin-bottom:1.5rem;color:var(--accent)'>Games &amp; Subscriptions</h1>";
+                    '<h1 style="font-size:1.5rem;margin-bottom:1.5rem;color:var(--accent)">Games &amp; Subscriptions</h1>';
 
                 html += '<div class="section"><h2>Game Accounts</h2>';
                 const items = games?.gameAccounts || [];
@@ -357,7 +382,7 @@
                     return;
                 }
                 let html =
-                    "<h1 style='font-size:1.5rem;margin-bottom:1.5rem;color:var(--accent)'>Security</h1>" +
+                    '<h1 style="font-size:1.5rem;margin-bottom:1.5rem;color:var(--accent)">Security</h1>' +
                     '<div class="section"><h2>Authentication</h2>';
                 html +=
                     kv(
@@ -370,11 +395,7 @@
                     ) +
                     kv(
                         "SMS Protect",
-                        badge(
-                            sec.smsProtectActive,
-                            "Active",
-                            "Not set up"
-                        )
+                        badge(sec.smsProtectActive, "Active", "Not set up")
                     ) +
                     kv(
                         "Mobile alerts",
@@ -396,7 +417,7 @@
                     return;
                 }
                 let html =
-                    "<h1 style='font-size:1.5rem;margin-bottom:1.5rem;color:var(--accent)'>Account Details</h1>" +
+                    '<h1 style="font-size:1.5rem;margin-bottom:1.5rem;color:var(--accent)">Account Details</h1>' +
                     '<div class="section"><h2>Personal Information</h2>';
                 html +=
                     kv("Email", det.email) +
@@ -417,7 +438,7 @@
                     return;
                 }
                 let html =
-                    "<h1 style='font-size:1.5rem;margin-bottom:1.5rem;color:var(--accent)'>Privacy</h1>" +
+                    '<h1 style="font-size:1.5rem;margin-bottom:1.5rem;color:var(--accent)">Privacy</h1>' +
                     '<div class="section"><h2>Communication Settings</h2>';
                 const items = [
                     ["Text chat", priv.enableTextChat],
@@ -426,10 +447,7 @@
                     ["Friends of friends", priv.enableFriendsOfFriends],
                 ];
                 for (const [label, val] of items) {
-                    html += kv(
-                        label,
-                        badge(val, "Enabled", "Disabled")
-                    );
+                    html += kv(label, badge(val, "Enabled", "Disabled"));
                 }
                 html += "</div>";
                 main.innerHTML = html;
@@ -451,10 +469,15 @@
 
             function badge(cond, yes, no) {
                 const cls = cond ? "badge badge-ok" : "badge badge-warn";
-                return '<span class="' + cls + '">' + (cond ? yes : no) + "</span>";
+                return (
+                    '<span class="' +
+                    cls +
+                    '">' +
+                    (cond ? yes : no) +
+                    "</span>"
+                );
             }
 
-            // Navigation
             document.querySelectorAll(".sidebar a").forEach((link) => {
                 link.addEventListener("click", (e) => {
                     e.preventDefault();
@@ -466,7 +489,6 @@
                 });
             });
 
-            // Logout
             document
                 .getElementById("logout-btn")
                 .addEventListener("click", async () => {

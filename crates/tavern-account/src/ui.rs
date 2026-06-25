@@ -132,8 +132,9 @@ pub async fn dashboard(
 
     let mut resp = Html(DashboardPage.render().unwrap_or_default()).into_response();
     // Set XSRF-TOKEN cookie so the SPA can call /api/* endpoints.
+    // No Secure flag — the JS needs to read this cookie on any protocol.
     let xsrf_token = uuid::Uuid::new_v4().to_string();
-    let xsrf_cookie = format!("XSRF-TOKEN={xsrf_token}; Path=/; Secure");
+    let xsrf_cookie = format!("XSRF-TOKEN={xsrf_token}; Path=/; SameSite=Lax");
     resp.headers_mut()
         .append(axum::http::header::SET_COOKIE, xsrf_cookie.parse().unwrap());
     Ok(resp)

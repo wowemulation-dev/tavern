@@ -3,16 +3,37 @@
     <head>
         <meta charset="utf-8" />
         <meta name="viewport" content="width=device-width, initial-scale=1" />
+        <meta name="color-scheme" content="light dark" />
         <title>Tavern</title>
         <style>
             :root {
-                --bg: #15171e;
-                --card: #1a1c23;
-                --border: #2a3a52;
-                --text: #c1c6cc;
-                --text-secondary: #9fb3c8;
-                --accent: #00aeff;
-                --accent-hover: #0099dd;
+                --bg: #dfe0e6;
+                --card: #ffffff;
+                --text: #1a1a2e;
+                --text-secondary: #4b5563;
+                --footer-bg: #ffffff;
+                --footer-text: #4b5563;
+                --divider: #d1d5db;
+                --link: #0056b3;
+                --accent: #0074cc;
+            }
+            @media (prefers-color-scheme: dark) {
+                :root {
+                    --bg: #15171e;
+                    --card: #1a1c23;
+                    --text: #d5d7dd;
+                    --text-secondary: #b0b8c8;
+                    --footer-bg: #111318;
+                    --footer-text: #b0b8c8;
+                    --divider: #2a3a52;
+                    --link: #5cb8ff;
+                    --accent: #00aeff;
+                }
+            }
+            * {
+                margin: 0;
+                padding: 0;
+                box-sizing: border-box;
             }
             body {
                 font-family: -apple-system, BlinkMacSystemFont, "Segoe UI",
@@ -52,7 +73,7 @@
                 font-size: 1rem;
             }
             a.button:hover {
-                background: var(--accent-hover);
+                filter: brightness(1.1);
             }
             a.secondary {
                 display: block;
@@ -62,7 +83,7 @@
                 text-decoration: none;
             }
             a.secondary:hover {
-                color: var(--accent);
+                color: var(--link);
             }
         </style>
     </head>
