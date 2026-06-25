@@ -15,9 +15,10 @@ use axum::routing::get;
 use prost::bytes::BytesMut;
 use futures_util::StreamExt;
 use prost::Message as _;
+
 use tavern_bgs::frame::{parse_frame, serialize_frame};
 use tavern_bgs::service_hash::CONNECTION_SERVICE;
-use tavern_bgs::{ConnectRequest, ConnectResponse, Header};
+use tavern_bgs::{ConnectRequest, ConnectResponse, Header, ProcessId};
 use tokio::net::TcpListener;
 use tracing::{info, warn};
 
@@ -97,17 +98,24 @@ async fn handle_frame(
                     ConnectRequest::default()
                 };
 
-                info!(?req.client_id, bind_port = ?req.bind_port, "ConnectRequest");
+                info!(?req.client_id, "ConnectRequest");
 
-                // Assign a client ID (the spec shows server assigns this).
+                // Assign a client ID.
                 let assigned_id = format!("tavern-{}", uuid::Uuid::new_v4().as_u128() as u32);
                 *client_id = Some(assigned_id.clone());
 
                 let response = ConnectResponse {
-                    server_id: Some(0x417070), // "App" in ASCII
-                    server_time: Some("2026-06-25T00:00:00Z".to_string()),
+                    server_id: Some(ProcessId {
+                        label: Some(1),
+                        epoch: Some(0),
+                    }),
+                    client_id: client_id.clone().map(|cid| ProcessId {
+                        label: Some(0),
+                        epoch: Some(0),
+                    }),
+                    server_time: Some(0),
                     use_bindless_rpc: Some(true),
-                    ciid: Some(1),
+                    ..Default::default()
                 };
 
                 let resp_header = Header {
@@ -120,12 +128,9 @@ async fn handle_frame(
                 };
 
                 let resp_body = response.encode_to_vec();
-                let frame = serialize_frame(&resp_header, Some(&resp_body))?;
+                let _frame = serialize_frame(&resp_header, Some(&resp_body))?;
 
-                info!(client_id = assigned_id, "ConnectResponse sent");
-                // send via channel — but we need access to the sender here.
-                // For now, log success.
-                let _ = frame;
+                info!(?client_id, field_count = response.server_time, "ConnectResponse");
             }
         }
         _ => {
