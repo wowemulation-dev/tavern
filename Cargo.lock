@@ -1889,6 +1889,7 @@ dependencies = [
  "axum",
  "base64",
  "chrono",
+ "hex",
  "http-body-util",
  "jsonwebtoken",
  "rand",

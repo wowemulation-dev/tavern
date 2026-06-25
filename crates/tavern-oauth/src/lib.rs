@@ -363,7 +363,7 @@ async fn token(
                     "client_credentials requires client authentication",
                 ));
             }
-            handle_client_credentials_grant(&state, req).await
+            handle_client_credentials_grant(&state, &authenticated_client.client_id, req).await
         }
         "urn:ietf:params:oauth:grant-type:token-exchange" => {
             // token-exchange requires client authentication (Phoenix Basic auth).
@@ -372,7 +372,7 @@ async fn token(
                     "token-exchange requires client authentication",
                 ));
             }
-            handle_token_exchange(&state, req).await
+            handle_token_exchange(&state, &authenticated_client.client_id, req).await
         }
         other => Err(OAuthError::unsupported_grant_type(format!(
             "grant type '{other}' is not supported"
@@ -443,12 +443,10 @@ async fn handle_refresh_grant(
 
 async fn handle_client_credentials_grant(
     state: &OAuthState,
+    resolved_client_id: &str,
     req: TokenRequest,
 ) -> Result<Json<TokenResponse>, OAuthError> {
-    let client_id = req
-        .client_id
-        .as_deref()
-        .ok_or_else(|| OAuthError::invalid_client("missing 'client_id'"))?;
+    let client_id = resolved_client_id;
 
     let client = tavern_db::oauth_clients::find_by_id(&state.pool, client_id)
         .await?
@@ -508,6 +506,7 @@ async fn handle_client_credentials_grant(
 
 async fn handle_token_exchange(
     state: &OAuthState,
+    resolved_client_id: &str,
     req: TokenRequest,
 ) -> Result<Json<TokenResponse>, OAuthError> {
     let subject_token = req
@@ -520,10 +519,7 @@ async fn handle_token_exchange(
     let claims = jwt::verify(subject_token, &state.issuer, &jwks)
         .map_err(|e| OAuthError::invalid_grant(format!("subject_token verification failed: {e}")))?;
 
-    let client_id = req
-        .client_id
-        .as_deref()
-        .unwrap_or("a7f9b73e4e9c4e01a9c8056cddabff71");
+    let client_id = resolved_client_id;
     let scope = req.scope.as_deref().unwrap_or("");
 
     // The subject_token's sub may be a numeric account id (user token) or a
@@ -765,30 +761,35 @@ async fn resolve_client_auth(
     use base64::Engine;
 
     // Try Basic auth first (Authorization: Basic <base64(id:secret)>).
-    let (client_id, client_secret) =
-        if let Some(auth_val) = headers
-            .get(axum::http::header::AUTHORIZATION)
-            .and_then(|v| v.to_str().ok())
-            .filter(|s| s.len() > 6 && s[..6].eq_ignore_ascii_case("Basic "))
-        {
-            let basic = &auth_val[6..];
+    let auth_val = headers
+        .get(axum::http::header::AUTHORIZATION)
+        .and_then(|v| v.to_str().ok());
+
+    let (client_id, client_secret) = if let Some(av) = auth_val {
+        if av.len() > 6 && av[..6].eq_ignore_ascii_case("Basic ") {
             let decoded = base64::engine::general_purpose::STANDARD
-                .decode(basic)
+                .decode(&av[6..])
                 .map_err(|_| OAuthError::invalid_client("invalid Basic auth encoding"))?;
-            let creds =
-                std::str::from_utf8(&decoded).map_err(|_| OAuthError::invalid_client("invalid Basic auth"))?;
+            let creds = std::str::from_utf8(&decoded)
+                .map_err(|_| OAuthError::invalid_client("invalid Basic auth"))?;
             let (id, secret) = creds
                 .split_once(':')
                 .ok_or_else(|| OAuthError::invalid_client("invalid Basic auth format"))?;
             (id.to_string(), Some(secret.to_string()))
         } else {
-            // Fall back to form-encoded client_id + client_secret.
             let id = req
                 .client_id
                 .clone()
                 .ok_or_else(|| OAuthError::invalid_client("missing client_id"))?;
             (id, req.client_secret.clone())
-        };
+        }
+    } else {
+        let id = req
+            .client_id
+            .clone()
+            .ok_or_else(|| OAuthError::invalid_client("missing client_id"))?;
+        (id, req.client_secret.clone())
+    };
 
     let client = tavern_db::oauth_clients::find_by_id(&state.pool, &client_id)
         .await?
