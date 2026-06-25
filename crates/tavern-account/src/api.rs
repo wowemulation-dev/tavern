@@ -178,10 +178,10 @@ pub async fn logout(
     State(state): State<Arc<crate::AppState>>,
     headers: axum::http::HeaderMap,
 ) -> impl axum::response::IntoResponse {
-    if let Ok(id) = crate::session::resolve_session(&state, &headers).await {
-        // Delete the session.
-        let _ = tavern_db::sessions::delete(&state.pool, uuid::Uuid::nil()).await; // TODO: resolve actual session UUID
-        tracing::info!(account_id = id, "session ended");
+    // Extract the SESSIONID from the cookie and delete the session.
+    if let Some(session_id) = crate::session::extract_session_id(&headers) {
+        let _ = tavern_db::sessions::delete(&state.pool, session_id).await;
+        tracing::info!(%session_id, "session ended");
     }
     // Clear the SESSIONID cookie.
     (

@@ -103,3 +103,9 @@ fn decode_session_id(raw: &str) -> Option<Uuid> {
 pub fn encode_session_id(uuid: Uuid) -> String {
     base64::engine::general_purpose::STANDARD.encode(uuid.to_string())
 }
+
+/// Extract the SESSIONID from a cookie header and decode to UUID.
+pub fn extract_session_id(headers: &HeaderMap) -> Option<Uuid> {
+    let raw = extract_cookie(headers, "SESSIONID")?;
+    decode_session_id(&raw)
+}
