@@ -602,6 +602,8 @@ never leaves the browser.
 
 ### Milestone 15 — Account creation flow and OAuth authorize → callback
 
+**Status:** Mostly complete (backend + redirect chain done; welcome email deferred).
+
 **Goal:** new accounts can be created via the multi-step browser flow, a
 welcome email is sent, and the full browser-driven OAuth authorization_code
 flow completes with `oauth2c`.
@@ -665,12 +667,12 @@ The observed step order from the capture (not the spec's logical table):
       logs in (or registers through the multi-step flow), the callback receives
       a code, and the token exchange succeeds. This is the **mandatory oauth2c
       gate** from the plan Rules section.
-- [ ] Integration test: POST through the full step sequence, assert account
+- [x] Integration test: POST through the full step sequence, assert account
       created with both credential schemes and a game account.
-- [ ] Duplicate email at `provide-credentials` is rejected.
+- [x] Duplicate email at `provide-credentials` is rejected.
 - [ ] Welcome email is sent with a verification link; visiting it marks
       `email_verified = true`.
-- [ ] After the final step, the flow redirects to the original OAuth
+- [x] After the final step, the flow redirects to the original OAuth
       `callback-url` with a login ticket.
 
 ## Post-MVP

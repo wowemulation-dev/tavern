@@ -239,17 +239,34 @@ fn validate_csrf(creation: &CreationState, csrf: &str) -> Result<(), Response> {
 // --- Entry point ---
 
 /// `GET /creation/flow/creation-full` — the creation SPA/wizard page.
-pub async fn creation_page() -> impl IntoResponse {
-    // Return a simple redirect to step-based flow start.
-    // A proper SPA would render a rich UI here; for M15 we redirect.
+pub async fn creation_page(State(state): State<Arc<AppState>>) -> impl IntoResponse {
     let session_id = Uuid::new_v4().to_string();
+    let creation = CreationState::new();
+    let csrf = creation.csrf_token.clone().unwrap_or_default();
 
-    Json(serde_json::json!({
+    // Initialize server-side state so subsequent steps can validate CSRF.
+    {
+        let mut map = state
+            .creation_sessions
+            .lock()
+            .expect("creation_sessions mutex poisoned");
+        map.insert(session_id.clone(), creation);
+    }
+
+    let mut resp = Json(serde_json::json!({
         "sessionId": session_id,
         "step": "get-started",
-        "app": "bas",
-        "csrfToken": "",
+        "csrfToken": csrf,
     }))
+    .into_response();
+    let headers = resp.headers_mut();
+    headers.insert(
+        axum::http::header::SET_COOKIE,
+        format!("creation-session={session_id}; Path=/creation; Secure; HttpOnly")
+            .parse()
+            .unwrap(),
+    );
+    resp
 }
 
 /// `GET /creation/flow/creation-full/back` — navigate back one step.
