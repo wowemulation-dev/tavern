@@ -43,6 +43,9 @@
                 color: #fff;
                 font-size: 1rem;
             }
+            input:read-only {
+                opacity: 0.7;
+            }
             button {
                 width: 100%;
                 padding: 0.75rem;
@@ -58,55 +61,213 @@
             button:hover {
                 background: #0099dd;
             }
+            button:disabled {
+                opacity: 0.5;
+                cursor: default;
+            }
             .error {
                 color: #ff6b6b;
                 font-size: 0.875rem;
                 margin-top: 0.5rem;
+            }
+            .hidden {
+                display: none;
+            }
+            .switch-account {
+                display: block;
+                margin-top: 1rem;
+                font-size: 0.875rem;
+                color: #9fb3c8;
+                text-align: center;
+                text-decoration: none;
+            }
+            .switch-account:hover {
+                color: #00aeff;
             }
         </style>
     </head>
     <body>
         <div class="card">
             <h1>Sign In</h1>
-            <form id="login-form">
-                <label for="email">Email</label>
-                <input type="email" id="email" name="email" required />
-                <label for="password">Password</label>
-                <input type="password" id="password" name="password" required />
+
+            <!-- Email step (shown on /login/{locale}/) -->
+            <form id="email-step" method="post" action="">
+                <label for="email">Email or Phone</label>
+                <input type="text" id="email" name="accountName"
+                       placeholder="Email or Phone" required />
+                <input type="hidden" name="srpEnabled" value="false" />
+                <input type="hidden" name="csrftoken" id="email-csrftoken" value="" />
+                <input type="hidden" name="sessionTimeout" id="session-timeout" value="" />
                 <button type="submit">Continue</button>
             </form>
-            <div id="error" class="error" style="display: none"></div>
-        </div>
-        <script>
-            document
-                .getElementById("login-form")
-                .addEventListener("submit", async (e) => {
-                    e.preventDefault();
-                    const email = document.getElementById("email").value;
-                    const password = document.getElementById("password").value;
-                    const errDiv = document.getElementById("error");
-                    errDiv.style.display = "none";
 
-                    // Step 1: fetch SRP challenge.
-                    const srpResp = await fetch("/login/srp", {
-                        method: "POST",
-                        headers: { "Content-Type": "application/json" },
-                        body: JSON.stringify({ account_name: email }),
-                    });
-                    if (!srpResp.ok) {
-                        errDiv.textContent =
-                            "Account not found or server error.";
-                        errDiv.style.display = "block";
-                        return;
-                    }
-                    // Step 2: In a full implementation, the browser JS computes the
-                    // SRP proof (publicA, clientEvidenceM1) using the challenge
-                    // parameters. For the MVP SSR flow, the password is submitted
-                    // directly via the bnetserver plaintext path.
-                    errDiv.textContent =
-                        "SRP challenge received. Full browser SRP requires client-side JS (planned for a later iteration).";
-                    errDiv.style.display = "block";
+            <!-- Password step (shown on /login/{locale}/password) -->
+            <div id="password-step" class="hidden">
+                <p id="welcome-back" style="color: #9fb3c8; margin-bottom: 1rem;"></p>
+                <label for="password">Password</label>
+                <input type="password" id="password" name="password"
+                       placeholder="Password" autocomplete="current-password" />
+                <button type="button" id="login-button" onclick="doSrpLogin()">
+                    Log In
+                </button>
+                <a href="/login/en/" class="switch-account">Switch account</a>
+            </div>
+
+            <div id="error" class="error hidden"></div>
+        </div>
+
+        <script>
+        // --- SRP6a client module (inline) ---
+        {{ srp6a_js }}
+
+        // --- Form helpers ---
+
+        function showError(msg) {
+            const el = document.getElementById("error");
+            el.textContent = msg;
+            el.classList.remove("hidden");
+        }
+
+        function hideError() {
+            document.getElementById("error").classList.add("hidden");
+        }
+
+        function getCsrfToken() {
+            return crypto.randomUUID();
+        }
+
+        function getSessionTimeout() {
+            return String(Math.floor(Date.now() / 1000) + 3600);
+        }
+
+        // --- Page detection ---
+
+        const isPasswordPage = window.location.pathname.includes("/password");
+        const email = new URLSearchParams(window.location.search).get("accountName") || "";
+
+        if (isPasswordPage) {
+            // Password page: hide email form, show password form.
+            document.getElementById("email-step").classList.add("hidden");
+            document.getElementById("password-step").classList.remove("hidden");
+            document.querySelector("h1").textContent = "Welcome Back";
+            document.getElementById("welcome-back").textContent =
+                email || "Enter your password to continue.";
+
+            // Focus password field.
+            document.getElementById("password").focus();
+        } else {
+            // Email page: set CSRF token and session timeout.
+            document.getElementById("email-csrftoken").value = getCsrfToken();
+            document.getElementById("session-timeout").value = getSessionTimeout();
+        }
+
+        // --- SRP login ---
+
+        async function doSrpLogin() {
+            const password = document.getElementById("password").value;
+            const btn = document.getElementById("login-button");
+            hideError();
+
+            if (!password) {
+                showError("Please enter your password.");
+                return;
+            }
+
+            btn.disabled = true;
+            btn.textContent = "Signing in…";
+
+            try {
+                // Step 1: fetch SRP challenge from server.
+                const srpResp = await fetch("/login/srp", {
+                    method: "POST",
+                    headers: {
+                        "Content-Type": "application/json",
+                        "X-Requested-With": "XMLHttpRequest",
+                    },
+                    body: JSON.stringify({
+                        inputs: [{ input_id: "account_name", value: email }],
+                    }),
                 });
+
+                if (!srpResp.ok) {
+                    showError("Account not found or server error.");
+                    btn.disabled = false;
+                    btn.textContent = "Log In";
+                    return;
+                }
+
+                const challenge = await srpResp.json();
+                const csrfToken = challenge.csrf_token;
+
+                if (!csrfToken) {
+                    showError("Server did not provide a CSRF token.");
+                    btn.disabled = false;
+                    btn.textContent = "Log In";
+                    return;
+                }
+
+                // Step 2: compute SRP proof client-side.
+                const { publicA, clientEvidenceM1 } = await clientProof(
+                    challenge.username,
+                    password,
+                    challenge.salt,
+                    challenge.public_B,
+                    challenge.modulus,
+                    challenge.generator,
+                    challenge.iterations
+                );
+
+                const publicAHex = publicA.toString(16).toUpperCase();
+                const m1Hex = clientEvidenceM1.toString(16).toUpperCase();
+
+                // Step 3: build form-encoded body (all 11 capture fields).
+                // Replace password with dots (matching the real client).
+                const dotPassword = ".".repeat(password.length);
+
+                const body = new URLSearchParams();
+                body.append("username", email);
+                body.append("password", dotPassword);
+                body.append("useSrp", "true");
+                body.append("publicA", publicAHex);
+                body.append("clientEvidenceM1", m1Hex);
+                body.append("srpEnabled", "true");
+                body.append("persistLogin", "on");
+                body.append("csrftoken", csrfToken);
+                body.append("accountName", email);
+                body.append("usePasskey", "false");
+
+                // Step 4: submit form-encoded POST. The server responds with
+                // a 302 redirect to the OAuth authorize endpoint.
+                const form = document.createElement("form");
+                form.method = "POST";
+                form.action = window.location.pathname;
+                form.style.display = "none";
+
+                for (const [key, value] of body) {
+                    const input = document.createElement("input");
+                    input.type = "hidden";
+                    input.name = key;
+                    input.value = value;
+                    form.appendChild(input);
+                }
+
+                document.body.appendChild(form);
+                form.submit();
+            } catch (err) {
+                showError("An error occurred during login. Please try again.");
+                console.error("SRP login error:", err);
+                btn.disabled = false;
+                btn.textContent = "Log In";
+            }
+        }
+
+        // Allow Enter key on password field to trigger login.
+        document.getElementById("password").addEventListener("keydown", (e) => {
+            if (e.key === "Enter") {
+                e.preventDefault();
+                doSrpLogin();
+            }
+        });
         </script>
     </body>
 </html>

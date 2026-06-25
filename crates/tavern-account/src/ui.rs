@@ -19,7 +19,9 @@ use crate::AccountError;
 /// The login page template.
 #[derive(Template)]
 #[template(path = "login.html")]
-pub struct LoginPage;
+pub struct LoginPage {
+    pub srp6a_js: String,
+}
 
 /// The account dashboard template.
 #[derive(Template)]
@@ -43,7 +45,13 @@ pub async fn login_page(
     State(_state): State<Arc<crate::AppState>>,
     Path(_locale): Path<String>,
 ) -> impl IntoResponse {
-    Html(LoginPage.render().unwrap_or_default())
+    Html(
+        LoginPage {
+            srp6a_js: include_str!("../static/srp6a.js").to_string(),
+        }
+        .render()
+        .unwrap_or_default(),
+    )
 }
 
 /// `GET /login/{locale}/password` — the password entry page.
@@ -52,7 +60,14 @@ pub async fn login_page(
 pub async fn password_page() -> impl IntoResponse {
     use crate::login::set_cookie;
 
-    let mut resp = Html(LoginPage.render().unwrap_or_default()).into_response();
+    let mut resp = Html(
+        LoginPage {
+            srp6a_js: include_str!("../static/srp6a.js").to_string(),
+        }
+        .render()
+        .unwrap_or_default(),
+    )
+    .into_response();
     let headers = resp.headers_mut();
     // bnet.pam: <random-base64>|PASSWORD (capture shows "PASSWORD" as the page type).
     let pam_payload = base64_pam_payload();

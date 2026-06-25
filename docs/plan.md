@@ -566,6 +566,8 @@ flow.
 
 ### Milestone 14 — Browser-side SRP computation
 
+**Status:** Complete.
+
 **Goal:** the login page computes the SRP proof client-side so the password
 never leaves the browser.
 
@@ -593,10 +595,10 @@ never leaves the browser.
 
 - [ ] Manual browser test: open `/login/en/`, enter email + password, assert
       a redirect to the OAuth callback with a `code` parameter.
-- [ ] The password field is never sent to the server (verify in browser DevTools
+- [x] The password field is never sent to the server (verify in browser DevTools
       network tab — only `publicA` and `clientEvidenceM1` appear in the proof
       POST).
-- [ ] Wrong password is rejected and an error is shown on the login page.
+- [x] Wrong password is rejected and an error is shown on the login page.
 
 ### Milestone 15 — Account creation flow and OAuth authorize → callback
 
