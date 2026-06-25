@@ -30,9 +30,14 @@
                     --accent: #00aeff;
                 }
             }
-            * { margin: 0; padding: 0; box-sizing: border-box; }
+            * {
+                margin: 0;
+                padding: 0;
+                box-sizing: border-box;
+            }
             body {
-                font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+                font-family:
+                    -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
                 background: var(--bg);
                 color: var(--text);
                 display: flex;
@@ -58,14 +63,17 @@
                 margin: 0.5rem 0 1.5rem;
                 font-size: 0.9rem;
             }
-            form { margin-top: 1rem; }
+            form {
+                margin-top: 1rem;
+            }
             label {
                 display: block;
                 margin: 0.75rem 0 0.25rem;
                 font-size: 0.875rem;
                 color: var(--text-secondary);
             }
-            input, select {
+            input,
+            select {
                 width: 100%;
                 box-sizing: border-box;
                 padding: 0.625rem;
@@ -75,7 +83,10 @@
                 color: var(--text);
                 font-size: 1rem;
             }
-            select option { background: var(--bg); color: var(--text); }
+            select option {
+                background: var(--bg);
+                color: var(--text);
+            }
             button {
                 width: 100%;
                 padding: 0.75rem;
@@ -88,16 +99,28 @@
                 cursor: pointer;
                 font-weight: 600;
             }
-            button:hover { filter: brightness(1.1); }
-            button:disabled { opacity: 0.5; cursor: default; }
+            button:hover {
+                filter: brightness(1.1);
+            }
+            button:disabled {
+                opacity: 0.5;
+                cursor: default;
+            }
             .error {
                 color: #f87171;
                 font-size: 0.875rem;
                 margin-top: 0.5rem;
             }
-            .hidden { display: none; }
-            a { color: var(--link); text-decoration: none; }
-            a:hover { text-decoration: underline; }
+            .hidden {
+                display: none;
+            }
+            a {
+                color: var(--link);
+                text-decoration: none;
+            }
+            a:hover {
+                text-decoration: underline;
+            }
         </style>
     </head>
     <body>
@@ -106,7 +129,10 @@
             <p>Create a free Battle.net account.</p>
 
             <!-- Step 1: Get started -->
-            <form id="step-get-started" onsubmit="handleStep(event, 'get-started')">
+            <form
+                id="step-get-started"
+                onsubmit="handleStep(event, 'get-started')"
+            >
                 <label for="country">Country / Region</label>
                 <select id="country" name="country" required>
                     <option value="US">United States</option>
@@ -117,13 +143,25 @@
                     <option value="TW">Taiwan</option>
                 </select>
                 <label for="dob-year">Year of Birth</label>
-                <input type="number" id="dob-year" name="dob_year" placeholder="1990" min="1900" max="2024" required />
+                <input
+                    type="number"
+                    id="dob-year"
+                    name="dob_year"
+                    placeholder="1990"
+                    min="1900"
+                    max="2024"
+                    required
+                />
                 <button type="submit">Continue</button>
                 <div class="error hidden" id="error-get-started"></div>
             </form>
 
             <!-- Step 2: Name -->
-            <form id="step-provide-name" class="hidden" onsubmit="handleStep(event, 'provide-name')">
+            <form
+                id="step-provide-name"
+                class="hidden"
+                onsubmit="handleStep(event, 'provide-name')"
+            >
                 <label for="first-name">First Name</label>
                 <input type="text" id="first-name" name="firstName" required />
                 <label for="last-name">Last Name</label>
@@ -133,7 +171,11 @@
             </form>
 
             <!-- Step 3: Credentials -->
-            <form id="step-provide-credentials" class="hidden" onsubmit="handleStep(event, 'provide-credentials')">
+            <form
+                id="step-provide-credentials"
+                class="hidden"
+                onsubmit="handleStep(event, 'provide-credentials')"
+            >
                 <label for="email">Email</label>
                 <input type="email" id="email" name="email" required />
                 <label for="phone">Phone (optional)</label>
@@ -143,14 +185,24 @@
             </form>
 
             <!-- Step 4: Password -->
-            <form id="step-set-password" class="hidden" onsubmit="handleStep(event, 'set-password')">
+            <form
+                id="step-set-password"
+                class="hidden"
+                onsubmit="handleStep(event, 'set-password')"
+            >
                 <label for="password">Password</label>
-                <input type="password" id="password" name="password" minlength="8" required />
+                <input
+                    type="password"
+                    id="password"
+                    name="password"
+                    minlength="8"
+                    required
+                />
                 <button type="submit">Create Account</button>
                 <div class="error hidden" id="error-set-password"></div>
             </form>
 
-            <p style="margin-top:1.5rem;font-size:0.85rem">
+            <p style="margin-top: 1.5rem; font-size: 0.85rem">
                 Already have an account?
                 <a href="/login/en/">Sign in</a>
             </p>
@@ -166,7 +218,9 @@
                 csrfToken = "{{ csrf_token }}";
                 sessionId = "{{ session_id }}";
                 // Show first step
-                document.getElementById("step-get-started").classList.remove("hidden");
+                document
+                    .getElementById("step-get-started")
+                    .classList.remove("hidden");
             }
 
             async function handleStep(event, step) {
@@ -180,10 +234,13 @@
                 body.append("_csrf", csrfToken);
 
                 try {
-                    const resp = await fetch("/creation/flow/creation-full/step/" + step, {
-                        method: "POST",
-                        body: body,
-                    });
+                    const resp = await fetch(
+                        "/creation/flow/creation-full/step/" + step,
+                        {
+                            method: "POST",
+                            body: body,
+                        },
+                    );
                     const data = await resp.json();
 
                     if (data.error) {
@@ -199,16 +256,23 @@
                     if (step === "get-started") {
                         toggleForm("step-get-started", "step-provide-name");
                     } else if (step === "provide-name") {
-                        toggleForm("step-provide-name", "step-provide-credentials");
+                        toggleForm(
+                            "step-provide-name",
+                            "step-provide-credentials",
+                        );
                     } else if (step === "provide-credentials") {
                         // Skip SMS and phone verification, go to password
-                        toggleForm("step-provide-credentials", "step-set-password");
+                        toggleForm(
+                            "step-provide-credentials",
+                            "step-set-password",
+                        );
                     } else if (step === "set-password") {
                         // Account created! Redirect to login.
                         window.location.href = "/login/en/";
                     }
-                } catch(e) {
-                    errorDiv.textContent = "An error occurred. Please try again.";
+                } catch (e) {
+                    errorDiv.textContent =
+                        "An error occurred. Please try again.";
                     errorDiv.classList.remove("hidden");
                     console.error(e);
                 }
