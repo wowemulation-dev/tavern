@@ -109,6 +109,14 @@ pub struct Claims {
     pub env: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none", default)]
     pub active: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none", default)]
+    pub account_authorities: Option<Vec<String>>,
+    #[serde(skip_serializing_if = "Option::is_none", default)]
+    pub client_authorities: Option<Vec<String>>,
+    #[serde(skip_serializing_if = "Option::is_none", default)]
+    pub account_id: Option<i64>,
+    #[serde(skip_serializing_if = "Option::is_none", default)]
+    pub username: Option<String>,
 }
 
 /// A parsed RSA signing keypair: the private key for signing and the public
@@ -278,6 +286,10 @@ mod tests {
             programs: None,
             env: None,
             active: None,
+            account_authorities: None,
+            client_authorities: None,
+            account_id: None,
+            username: None,
         }
     }
 

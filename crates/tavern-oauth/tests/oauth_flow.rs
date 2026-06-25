@@ -272,6 +272,10 @@ async fn token_exchange_grant() {
             programs: None,
             env: None,
             active: None,
+            account_authorities: None,
+            client_authorities: None,
+            account_id: None,
+            username: None,
     };
     let bgs_jwt =
         tavern_core::jwt::sign(&claims, state.signing_keys.active()).expect("sign jwt");

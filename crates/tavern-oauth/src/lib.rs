@@ -491,6 +491,10 @@ async fn handle_client_credentials_grant(
         programs: Some(vec![]),
         env: Some("prod".to_string()),
         active: Some(true),
+            account_authorities: Some(vec![]),
+            client_authorities: Some(vec![]),
+            account_id: None,
+            username: None,
     };
     let access_token = jwt::sign(&claims, state.signing_keys.active())?;
 
@@ -560,6 +564,10 @@ async fn handle_token_exchange(
             programs: None,
             env: None,
             active: None,
+            account_authorities: None,
+            client_authorities: None,
+            account_id: None,
+            username: None,
         };
         let access_token = jwt::sign(&new_claims, state.signing_keys.active())?;
         Ok(Json(TokenResponse {
@@ -613,6 +621,10 @@ async fn issue_tokens(
         programs: Some(vec!["ALL".to_string()]),
         env: Some("prod".to_string()),
         active: Some(true),
+            account_authorities: Some(vec![]),
+            client_authorities: Some(vec![]),
+            account_id: None,
+            username: None,
     };
 
     let access_token = jwt::sign(&claims, state.signing_keys.active())?;
