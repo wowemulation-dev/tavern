@@ -236,6 +236,11 @@
                     }
 
                     const challenge = await srpResp.json();
+                    console.log("SRP challenge received", {
+                        B: challenge.public_B.substring(0, 16) + '...',
+                        salt: challenge.salt.substring(0, 8) + '...',
+                        csrf: challenge.csrf_token,
+                    });
                     const csrfToken = challenge.csrf_token;
 
                     if (!csrfToken) {
@@ -283,6 +288,12 @@
 
                     // Step 4: submit form-encoded POST. The server responds with
                     // a 302 redirect to the OAuth authorize endpoint.
+                    console.log("SRP proof computed", {
+                        publicA: publicAHex.substring(0, 16) + '...',
+                        m1: m1Hex.substring(0, 16) + '...',
+                        csrf: csrfToken,
+                        email: email,
+                    });
                     const form = document.createElement("form");
                     form.method = "POST";
                     form.action = window.location.pathname;
