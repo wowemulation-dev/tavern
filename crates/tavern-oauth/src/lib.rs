@@ -482,7 +482,7 @@ async fn handle_client_credentials_grant(
         verified_email_address_flag: None,
         employee_flag: None,
         aud: None,
-        azp: Some(client_id.to_string()),
+        azp: None,
         nonce: None,
         at_hash: None,
         client_roles: Some(vec!["ROLE_CLIENT".to_string()]),
@@ -555,7 +555,7 @@ async fn handle_token_exchange(
             verified_email_address_flag: None,
             employee_flag: None,
             aud: None,
-            azp: Some(client_id.to_string()),
+            azp: None,
             nonce: None,
             at_hash: None,
             client_roles: None,
@@ -593,7 +593,9 @@ async fn issue_tokens(
         .ok_or_else(|| OAuthError::server("account not found"))?;
 
     let now = chrono::Utc::now().timestamp();
-    let claims = Claims {
+
+    // Access token: no aud, no azp (per capture — these appear only in ID tokens).
+    let access_claims = Claims {
         sub: account.id.to_string(),
         iss: state.issuer.clone(),
         iat: now,
@@ -611,8 +613,8 @@ async fn issue_tokens(
         country_id: None,
         verified_email_address_flag: Some(account.email_verified),
         employee_flag: Some(false),
-        aud: Some(client_id.to_string()),
-        azp: Some(client_id.to_string()),
+        aud: None,
+        azp: None,
         nonce: None,
         at_hash: None,
         client_roles: Some(vec!["ROLE_USER".to_string()]),
@@ -627,7 +629,7 @@ async fn issue_tokens(
             username: None,
     };
 
-    let access_token = jwt::sign(&claims, state.signing_keys.active())?;
+    let access_token = jwt::sign(&access_claims, state.signing_keys.active())?;
 
     // Refresh token (not issued for client_credentials).
     let rt = format!("rt-{}", uuid::Uuid::new_v4().simple());
@@ -641,8 +643,13 @@ async fn issue_tokens(
     };
     tavern_db::refresh_tokens::insert(&state.pool, &refresh).await?;
 
-    // ID token (OIDC Core 1.0).
-    let id_token = jwt::sign(&claims, state.signing_keys.active())?;
+    // ID token (OIDC Core 1.0): aud and azp are set here, not in the access token.
+    let id_claims = Claims {
+        aud: Some(client_id.to_string()),
+        azp: Some(client_id.to_string()),
+        ..access_claims.clone()
+    };
+    let id_token = jwt::sign(&id_claims, state.signing_keys.active())?;
 
     Ok(TokenResponse {
         access_token,
