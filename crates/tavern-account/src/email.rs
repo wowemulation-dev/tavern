@@ -208,7 +208,7 @@ fn wrap_email(
     --bg: #f4f4f6;
     --text: #1a1a2e;
     --text-secondary: #4b5563;
-    --footer-bg: #e8e8ec;
+    --footer-bg: #dfe0e6;
     --footer-text: #4b5563;
     --divider: #d1d5db;
     --link: #0056b3;
@@ -219,7 +219,7 @@ fn wrap_email(
       --bg: #15171e;
       --text: #d5d7dd;
       --text-secondary: #b0b8c8;
-      --footer-bg: #1a1c23;
+      --footer-bg: #0a0c10;
       --footer-text: #b0b8c8;
       --divider: #2a3a52;
       --link: #5cb8ff;
