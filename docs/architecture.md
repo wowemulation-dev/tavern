@@ -1,6 +1,6 @@
 # Architecture
 
-> **Status:** Design proposal. Nothing described here is implemented yet.
+> **Status:** Implemented (M0–M13). The design matches the running code.
 > Grounded in captured network traffic and reference implementations of the
 > Battle.net account and authentication protocols.
 

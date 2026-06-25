@@ -7,7 +7,7 @@ digital preservation of retired World of Warcraft Classic client builds.
 
 [![Discord](https://img.shields.io/discord/1394228766414471219?logo=discord&style=flat-square)](https://discord.gg/Jj4uWy3DGP)
 [![License](https://img.shields.io/badge/license-AGPL--3.0-blue.svg)](LICENSE)
-![Status](https://img.shields.io/badge/status-early_development-red.svg)
+![Status](https://img.shields.io/badge/status-MVP_complete-brightgreen.svg)
 
 </div>
 
@@ -21,9 +21,11 @@ The Tavern is part of the [wowemulation-dev][org] collection of free and
 open-source World of Warcraft server components. It is independent of, and not
 affiliated with, Blizzard Entertainment.
 
-> **Status:** Early project. This repository currently defines the intended
-> scope and tooling. There is no runnable implementation yet. Functionality
-> described below is planned, not available.
+> **Status:** MVP complete (Milestones 0–13). Two runnable services:
+> `oauth-server` and `account-server`. Browser login, OAuth/OIDC, game-client
+> bnet login, account registration, management API, and SSR UI are functional.
+> Browser-side SRP JS (M14) and the full creation flow (M15) are next.
+> See [`docs/plan.md`](docs/plan.md).
 
 ## Supported Client Builds
 
@@ -64,18 +66,25 @@ active commercial offering.
 
 ## What It Provides
 
-The Tavern reimplements the two main Blizzard services that game clients depend
-on:
+The Tavern provides two services that replace `account.battle.net` and
+`oauth.battle.net`:
 
-- **OAuth backend** — Handles authentication and token issuance. Game clients
-  connect to this service to verify their credentials and receive session tokens.
-- **Account management web frontend** — Handles account creation, credentials,
-  and account state. This is the web-facing service that players interact with
-  to manage their accounts.
-- **Game client authentication** — The custom RPC interface that game clients
-  use to log in. This replaces Blizzard's BGS authentication server.
-- **Authentication token issuance** — The tokens game clients need to access
-  realm servers.
+- **OAuth/OIDC provider** (`oauth-server`) — Discovery, RS256 token signing
+  (JWT), JWKS, authorization code flow with PKCE, client credentials,
+  refresh tokens, RFC 8693 token-exchange (desktop app), introspection,
+  userinfo. Validated against real Battle.net captures.
+- **Account service** (`account-server`) — Browser SRP6a login (two-step
+  form-encoded, SSO cookies), game-client bnet login (`LoginForm` envelope
+  with dual proof schemes: BnetSRP6v2 + plaintext `sha_pass_hash`),
+  registration, session management (SESSIONID + XSRF cookies),
+  management API (/api/*), and SSR UI (login page, dashboard).
+
+Currently implemented grant types:
+
+- `authorization_code` (with PKCE)
+- `refresh_token`
+- `client_credentials` (with Basic auth)
+- `urn:ietf:params:oauth:grant-type:token-exchange` (desktop app M2M)
 
 Out of scope:
 
@@ -86,20 +95,22 @@ Out of scope:
 
 ## How It Works
 
-Blizzard's game authentication infrastructure consists of two main services:
+Tavern runs two services sharing one Postgres database:
 
-- An **OAuth backend** (`oauth.battle.net`) that handles authentication and
-  token issuance.
-- An **account management web frontend** (`account.battle.net`) that handles
-  account creation and credentials.
+- `oauth-server` at `oauth.wowemu.dev` — OAuth/OIDC endpoints. Access tokens
+are RS256 JWTs. Refresh tokens are opaque and stored.
+- `account-server` at `account.wowemu.dev` — Browser login, game-client bnet
+login, account registration, management API, SSR UI.
 
-Game clients do not speak OAuth directly — they use a custom RPC protocol to
-authenticate against the same account database that backs the OAuth backend. The
-desktop app and web clients use OAuth, with the desktop app also using a token
-exchange to convert game session tokens into desktop platform tokens.
+Game clients log in over `/bnetserver/login/` with a `LoginForm` envelope,
+choosing a password-proof scheme based on their generation: Vanilla 1.13/1.14
+uses plaintext (`sha_pass_hash`); TBC/WotLK/Cata Classic use BnetSRP6v2.
+Every login mints an opaque service ticket stored in the database.
 
-Tavern reimplements both services so that retired game clients can authenticate
-and play without connecting to any Blizzard infrastructure.
+The Battle.net desktop app (Phoenix) authenticates via BGS and exchanges its
+session JWT at the token-exchange endpoint for a DPLT platform token.
+
+BGS v1 WSS transport (`bgs-auth`) is deferred to post-MVP.
 
 ## For Developers
 
@@ -117,12 +128,34 @@ Prerequisites are installed with mise:
 mise install
 ```
 
-Once a workspace is in place, the standard Cargo commands apply:
+Start the dev database (requires `podman`):
 
 ```bash
-cargo build
-cargo test
-cargo clippy -- -D warnings
+bash dev/db.sh restart
+```
+
+Run the servers:
+
+```bash
+# OAuth provider (oauth.wowemu.dev)
+DATABASE_URL=postgres://tavern:tavern@localhost:5432/tavern \
+  cargo run -p oauth-server
+
+# Account service (account.wowemu.dev)
+DATABASE_URL=postgres://tavern:tavern@localhost:5432/tavern \
+  BIND_ADDR=127.0.0.1:8081 \
+  cargo run -p account-server
+```
+
+The oauth-server ships with a demo signing key at `keys/signing.pem`.
+It logs a warning if used in production — see `keys/README.md` for how
+to generate a production key.
+
+Run tests and lint:
+
+```bash
+cargo test --workspace
+cargo clippy --workspace -- -D warnings
 ```
 
 ### Protocol Details
@@ -142,7 +175,6 @@ and duties.
 
 [org]: https://github.com/wowemulation-dev
 [mise]: https://mise.jdx.dev/
-[agpl]: https://www.gnu.org/licenses/agpl-3.0.html
 [public-builds]: https://warcraft.wiki.gg/wiki/Public_client_builds
 
 ---

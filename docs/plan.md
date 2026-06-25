@@ -1,7 +1,7 @@
 # Implementation Plan
 
-> **Status:** Plan. Nothing here is implemented yet. Each milestone leaves the
-> workspace building and tests passing.
+> **Status:** M0–M13 complete. M14 (browser-side SRP JS) and M15 (creation
+> flow + full oauth2c integration) remain.
 
 This plan bootstraps Tavern in atomic, verifiable units. Every game-client
 line logs in over the same `/bnetserver/login/` path with a `LoginForm`
@@ -352,8 +352,10 @@ which gains fields).
 
 Source of truth: the SRP login network capture, steps A.1–A.4.
 
-Current state: JSON API (`POST /login/srp` with `{account_name}`, `POST
-/login/{locale}/password` with JSON proof). WRONG.
+Current state: CORRECT per capture. Form-encoded login flow, SRP challenge in
+`{inputs:[...]}` format, 302 redirects, `csrftoken` correlation, 11-field
+proof POST, SSO cookies, `authentication-state`/`error-code` headers. All
+gates pass.
 
 Correct wire format:
 
@@ -382,17 +384,17 @@ Correct wire format:
 
 **Validation gates (integration tests):**
 
-- [ ] `POST /login/en/` with form-encoded `accountName` returns 302 to
+- [x] `POST /login/en/` with form-encoded `accountName` returns 302 to
       `/login/en/password`. Captured at A.1.
-- [ ] `POST /login/srp?csrfToken=true` request body matches
+- [x] `POST /login/srp?csrfToken=true` request body matches
       `{inputs:[{input_id,value}]}` format. Response includes all 9 fields
       including `csrf_token`. Captured at A.3.
-- [ ] `POST /login/en/password` accepts form-encoded body with all 11 fields.
+- [x] `POST /login/en/password` accepts form-encoded body with all 11 fields.
       Returns 302 to oauth/authorize with `ST=<region>-<hex>-<id>`. Captured
       at A.4.
-- [ ] `authentication-state` header present on all login responses
+- [x] `authentication-state` header present on all login responses
       (`LOGIN_CREDENTIAL`, `DONE`).
-- [ ] Wrong password returns 302 to `/login/en/password` with
+- [x] Wrong password returns 302 to `/login/en/password` with
       `error-code: INVALID_CREDENTIALS` header.
 
 #### B. Service ticket format
@@ -404,7 +406,7 @@ Current: `ST-<uuid>`. Correct: `<REGION>-<32-char-hex>-<accountId>` (e.g.,
 
 **Validation gate:**
 
-- [ ] `mint_login_ticket` returns `<region>-<32hex>-<accountId>`. The region
+- [x] `mint_login_ticket` returns `<region>-<32hex>-<accountId>`. The region
       is configurable (default `US`); the hex is random; the accountId is the
       numeric account id.
 
@@ -432,7 +434,7 @@ or management hosts — they can be set but are not critical for the MVP flow.
 
 **Validation gate:**
 
-- [ ] After successful `POST /login/{locale}/password`, at least `login.key`
+- [x] After successful `POST /login/{locale}/password`, at least `login.key`
       and `opt` cookies are set on the response.
 
 #### D. OAuth authorize — two-hop redirect + code format
@@ -452,11 +454,11 @@ Code format: `<REGION>STP<random>` — 40 uppercase alphanumeric chars, e.g.,
 
 **Validation gates:**
 
-- [ ] `GET /authorize?...&ST=...` returns 302 to the same URL without ST.
+- [x] `GET /authorize?...&ST=...` returns 302 to the same URL without ST.
       Captured at A.5.
-- [ ] `GET /authorize?...` (no ST) returns 303 to the redirect_uri with
+- [x] `GET /authorize?...` (no ST) returns 303 to the redirect_uri with
       `code=<REGION>STP<40-chars>` and `state=<echoed>`. Captured at A.6.
-- [ ] Authorization code is 40 uppercase alphanumeric chars.
+- [x] Authorization code is 40 uppercase alphanumeric chars.
 
 #### E. Management API — XSRF double-submit + bootstrap
 
@@ -477,34 +479,39 @@ Current: `X-Account-Id` header for auth. Correct:
 
 **Validation gates:**
 
-- [ ] After OAuth callback, `SESSIONID` cookie (30-min TTL) and
+- [x] After OAuth callback, `SESSIONID` cookie (30-min TTL) and
       `XSRF-TOKEN` cookie are set. Captured at A.7.
-- [ ] `POST /api/` (no XSRF) returns `{accountId, authenticated:true,...}`.
+- [x] `POST /api/` (no XSRF) returns `{accountId, authenticated:true,...}`.
       Captured at C.1/A.9.2.
-- [ ] `/api/*` without `X-XSRF-TOKEN` header returns 403. With the header
+- [x] `/api/*` without `X-XSRF-TOKEN` header returns 403. With the header
       returns data. Captured at C.*.
 
 #### F. ID token claims + userinfo casing
 
 Source: Section 7 (captured ID token), Section 8 (userinfo).
 
-Current `Claims` struct: `sub, iss, iat, exp, jti, scope, client_id,
-battle_tag, country_code, aud, azp`. Missing 10 fields.
+Current `Claims` struct: 27 fields covering all captured JWT claims.
 
-Correct ID token claims (add to `tavern-core/src/jwt.rs::Claims`):
+All captured claims are present:
+`sub`, `iss`, `iat`, `exp`, `jti`, `scope`, `client_id`, `battle_tag`,
+`country_code`, `account_identifier`, `first_name`, `last_name`,
+`birth_date`, `mobile_number`, `country_id`, `verified_email_address_flag`,
+`employee_flag`, `aud`, `azp`, `nonce`, `at_hash`, `client_roles`,
+`account_roles`, `authorities`, `programs`, `env`, `active`,
+`account_authorities`, `client_authorities`, `account_id`, `username`.
 
-`birth_date`, `first_name`, `last_name`, `mobile_number`,
-`account_identifier`, `verified_email_address_flag`, `employee_flag`,
-`nonce`, `at_hash`, `country_id`.
+`aud` and `azp` appear only in ID tokens (not access tokens), matching
+the capture. `account_authorities` and `client_authorities` are empty
+arrays for M2M tokens, also matching the capture.
 
-Casing fix: `userinfo` returns `battletag` (lowercase); `id_token` returns
-`battle_tag` (snake_case). Tavern must produce both spellings per endpoint.
+Casing: `userinfo` returns `battletag` (lowercase); `id_token` returns
+`battle_tag` (snake_case).
 
 **Validation gates:**
 
-- [ ] ID token contains all 17 claims from the captured JWT (Section 7).
-- [ ] `/userinfo` returns `battletag` (lowercase), not `battle_tag`.
-- [ ] `/userinfo` returns `id` (numeric) in addition to `sub`.
+- [x] ID token contains all 17 claims from the captured JWT (Section 7).
+- [x] `/userinfo` returns `battletag` (lowercase), not `battle_tag`.
+- [x] `/userinfo` returns `id` (numeric) in addition to `sub`.
 
 #### G. Creation flow wire format (plan correction for M15)
 
@@ -523,11 +530,11 @@ in HTML. This is documented here for the M15 creation milestone.
 
 ## Browser flow milestones
 
-Three wiring milestones close the gaps identified in the M11 assessment so the
-browser experience works end-to-end. They depend on M12 (wire-format
-correction).
+M13 is complete. M14 and M15 remain pending.
 
 ### Milestone 13 — Browser login flow: session cookie + redirect chain
+
+**Status:** Complete.
 
 **Goal:** a human can log in via the browser and reach the OAuth authorize
 flow.
@@ -594,8 +601,9 @@ flow completes with `oauth2c`.
 **Build:**
 
 The creation flow mirrors the real `account.battle.net` multi-step wizard,
-verified against the captured creation flow trace. Each step is a `POST /creation/flow/creation-full/step/<step>` with
-`_csrf`, session state in cookies, and a `flow-resume-context` cookie
+verified against the captured creation flow trace. Each step is a
+`POST /creation/flow/creation-full/step/<step>` with `_csrf`, session state
+in cookies, and a `flow-resume-context` cookie carrying the original OAuth
 carrying the original OAuth callback URL.
 
 The observed step order from the capture (not the spec's logical table):
