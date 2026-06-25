@@ -16,6 +16,7 @@ tavern-core = { path = "crates/tavern-core" }
 tavern-db = { path = "crates/tavern-db" }
 tavern-oauth = { path = "crates/tavern-oauth" }
 tavern-account = { path = "crates/tavern-account" }
+tavern-bgs = { path = "crates/tavern-bgs" }
 
 # Async runtime
 tokio = { version = "1", features = ["full"] }
@@ -72,7 +73,13 @@ lettre = { version = "0.11", default-features = false, features = [
   "tokio1-rustls-tls",
 ] }
 
-# Common utilities
+# BGS WebSocket / protobuf
+prost = "0.13"
+bytes = "1"
+tokio-tungstenite = "0.24"
+futures-util = "0.3"
+rustls = "0.23"
+rustls-pemfile = "2"
 chrono = { version = "0.4", default-features = false, features = [
   "serde",
   "clock",

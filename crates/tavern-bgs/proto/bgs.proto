@@ -1,0 +1,30 @@
+syntax = "proto2";
+package bgs.protocol;
+
+// RPC frame header.
+message Header {
+  optional uint32 service_id = 1;
+  optional uint32 method_id = 2 [default = 1];
+  optional uint32 token = 3;
+  optional uint64 service_hash = 4;
+  optional bool is_response = 5 [default = false];
+  optional uint32 status = 6;
+}
+
+// ConnectionService — method 1.
+message ConnectRequest {
+  optional string client_id = 1;
+  optional uint32 bind_port = 2;
+}
+
+message ConnectResponse {
+  optional uint32 server_id = 1;
+  optional string server_time = 2;
+  optional bool use_bindless_rpc = 3 [default = true];
+  optional uint32 ciid = 4;
+}
+
+message BoundService {
+  optional fixed32 hash = 1;
+  optional uint32 id = 2;
+}
