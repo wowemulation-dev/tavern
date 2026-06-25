@@ -29,6 +29,7 @@ use std::collections::HashMap;
 use std::sync::Mutex;
 use std::time::Instant;
 
+use axum::extract::{Query, State};
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
@@ -155,6 +156,9 @@ pub fn router(state: std::sync::Arc<AppState>) -> Router {
             get(creation::battletag_suggestion),
         )
         // Email verification via /overview?ticket= (M15).
+        // GeoIP and SSO (M16).
+        .route("/geoip", get(geoip))
+        .route("/login/sso", get(sso_redirect))
         // SSR UI (M10).
         .route("/overview", get(ui::dashboard))
         // OAuth code callback (M13).
@@ -225,4 +229,83 @@ impl IntoResponse for AccountError {
         )
             .into_response()
     }
+}
+
+/// `GET /geoip` — region detection called by Phoenix desktop app.
+#[allow(dead_code)]
+async fn geoip() -> impl IntoResponse {
+    Json(serde_json::json!({
+        "datacenter_region": "US",
+        "country_alpha2": "US",
+    }))
+}
+
+/// `GET /login/sso` — cross-site SSO redirector with encrypted ticket.
+#[derive(serde::Deserialize)]
+#[allow(dead_code)]
+struct SsoQuery {
+    token: Option<String>,
+    #[serde(rename = "ref")]
+    r#ref: Option<String>,
+}
+
+#[allow(dead_code)]
+async fn sso_redirect(
+    State(state): State<std::sync::Arc<AppState>>,
+    Query(params): Query<SsoQuery>,
+) -> Result<impl IntoResponse, AccountError> {
+    use axum::http::header;
+    use axum::response::Redirect;
+
+    let token = params
+        .token
+        .as_deref()
+        .ok_or_else(|| AccountError::BadRequest("missing SSO token".into()))?;
+
+    let ref_url = params
+        .r#ref
+        .as_deref()
+        .ok_or_else(|| AccountError::BadRequest("missing ref URL".into()))?;
+
+    // Decrypt the ticket to get the account_id.
+    let account_id = tavern_core::encrypted_ticket::open(token, &state.signing_key_pem)
+        .map_err(|e| AccountError::BadRequest(format!("invalid SSO token: {e}")))?;
+
+    let _account = tavern_db::accounts::find_by_id(&state.pool, account_id)
+        .await?
+        .ok_or(AccountError::NotFound)?;
+
+    // Create a management session.
+    let session_id = uuid::Uuid::new_v4();
+    let xsrf_token = uuid::Uuid::new_v4().to_string();
+    let session = tavern_core::Session {
+        session_id,
+        account_id,
+        expires_at: chrono::Utc::now() + chrono::Duration::minutes(30),
+        created_at: chrono::Utc::now(),
+        user_agent: None,
+        ip: None,
+    };
+    tavern_db::sessions::insert(&state.pool, &session).await?;
+
+    let mut resp = Redirect::to(ref_url).into_response();
+    let headers = resp.headers_mut();
+    headers.append(
+        header::SET_COOKIE,
+        format!(
+            "SESSIONID={}; Path=/; Max-Age=1800; Secure; HttpOnly; SameSite=None",
+            crate::session::encode_session_id(session_id)
+        )
+        .parse()
+        .unwrap(),
+    );
+    headers.append(
+        header::SET_COOKIE,
+        format!("XSRF-TOKEN={xsrf_token}; Path=/; Secure")
+            .parse()
+            .unwrap(),
+    );
+
+    tracing::info!(account_id, "SSO redirect");
+    Ok(resp)
 }
