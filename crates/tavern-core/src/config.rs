@@ -11,6 +11,9 @@ pub const KEY_DATABASE_URL: &str = "DATABASE_URL";
 pub const KEY_BIND_ADDR: &str = "BIND_ADDR";
 pub const KEY_ISSUER_URL: &str = "ISSUER_URL";
 pub const KEY_SIGNING_KEY_PATH: &str = "SIGNING_KEY_PATH";
+pub const KEY_SMTP_HOST: &str = "SMTP_HOST";
+pub const KEY_SMTP_PORT: &str = "SMTP_PORT";
+pub const KEY_SMTP_FROM: &str = "SMTP_FROM";
 
 /// Runtime configuration for a Tavern service.
 ///
@@ -31,12 +34,21 @@ pub struct Config {
 
     /// Filesystem path to the RSA signing key (PEM).
     pub signing_key_path: PathBuf,
+    /// SMTP server hostname for sending emails.
+    pub smtp_host: String,
+    /// SMTP server port.
+    pub smtp_port: u16,
+    /// From address for outgoing emails.
+    pub smtp_from: String,
 }
 
 impl Config {
     const DEFAULT_BIND_ADDR: &str = "127.0.0.1:8080";
     const DEFAULT_ISSUER_URL: &str = "http://localhost:8080";
     const DEFAULT_SIGNING_KEY_PATH: &str = "keys/signing.pem";
+    const DEFAULT_SMTP_HOST: &str = "localhost";
+    const DEFAULT_SMTP_PORT: u16 = 1025;
+    const DEFAULT_SMTP_FROM: &str = "noreply@wowemu.dev";
 
     /// Parse configuration from an iterator of `(key, value)` pairs.
     ///
@@ -53,6 +65,9 @@ impl Config {
         let mut bind_addr = None;
         let mut issuer_url = None;
         let mut signing_key_path = None;
+        let mut smtp_host = None;
+        let mut smtp_port = None;
+        let mut smtp_from = None;
 
         for (key, value) in pairs {
             match key.as_ref() {
@@ -60,6 +75,9 @@ impl Config {
                 KEY_BIND_ADDR => bind_addr = Some(value.as_ref().to_owned()),
                 KEY_ISSUER_URL => issuer_url = Some(value.as_ref().to_owned()),
                 KEY_SIGNING_KEY_PATH => signing_key_path = Some(value.as_ref().to_owned()),
+                KEY_SMTP_HOST => smtp_host = Some(value.as_ref().to_owned()),
+                KEY_SMTP_PORT => smtp_port = Some(value.as_ref().to_owned()),
+                KEY_SMTP_FROM => smtp_from = Some(value.as_ref().to_owned()),
                 _ => {}
             }
         }
@@ -73,12 +91,20 @@ impl Config {
         let signing_key_path = signing_key_path
             .map(PathBuf::from)
             .unwrap_or_else(|| PathBuf::from(Self::DEFAULT_SIGNING_KEY_PATH));
+        let smtp_host = smtp_host.unwrap_or_else(|| Self::DEFAULT_SMTP_HOST.to_owned());
+        let smtp_port = smtp_port
+            .and_then(|v| v.parse().ok())
+            .unwrap_or(Self::DEFAULT_SMTP_PORT);
+        let smtp_from = smtp_from.unwrap_or_else(|| Self::DEFAULT_SMTP_FROM.to_owned());
 
         Ok(Self {
             database_url,
             bind_addr,
             issuer_url,
             signing_key_path,
+            smtp_host,
+            smtp_port,
+            smtp_from,
         })
     }
 

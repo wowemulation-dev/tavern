@@ -16,6 +16,7 @@ pub mod bnet;
 pub mod bnet_types;
 pub mod callback;
 pub mod creation;
+pub mod email;
 pub mod login;
 pub mod registration;
 pub mod security;
@@ -47,6 +48,10 @@ pub struct AppState {
     pub bnet_sessions: Mutex<HashMap<String, crate::bnet::BnetSrpSession>>,
     /// Creation flow sessions, keyed by session UUID.
     pub creation_sessions: Mutex<HashMap<String, crate::creation::CreationState>>,
+    /// SMTP configuration for outgoing mail.
+    pub smtp_host: String,
+    pub smtp_port: u16,
+    pub smtp_from: String,
 }
 
 /// A pending SRP challenge awaiting the client's proof.
@@ -146,6 +151,8 @@ pub fn router(state: std::sync::Arc<AppState>) -> Router {
             "/creation/api/battletag-suggestion",
             get(creation::battletag_suggestion),
         )
+        // Email verification (M15).
+        .route("/api/email/confirm", get(email::email_confirm))
         // SSR UI (M10).
         .route("/overview", get(ui::dashboard))
         // OAuth code callback (M13).
@@ -167,6 +174,9 @@ pub fn app_state(pool: sqlx::PgPool) -> std::sync::Arc<AppState> {
         challenges: Mutex::new(HashMap::new()),
         bnet_sessions: Mutex::new(HashMap::new()),
         creation_sessions: Mutex::new(HashMap::new()),
+        smtp_host: "localhost".to_string(),
+        smtp_port: 1025,
+        smtp_from: "noreply@wowemu.dev".to_string(),
     })
 }
 

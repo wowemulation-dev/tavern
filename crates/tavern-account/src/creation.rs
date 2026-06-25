@@ -565,6 +565,31 @@ pub async fn step_set_password(
 
     tracing::info!(account_id, "account created via creation flow");
 
+    // Send welcome email in the background (non-blocking).
+    let smtp_host = state.smtp_host.clone();
+    let smtp_port = state.smtp_port;
+    let smtp_from = state.smtp_from.clone();
+    let email_addr = email.clone();
+    let account_server_url = "http://localhost:8081".to_string();
+    tokio::spawn(async move {
+        if let Err(e) = crate::email::send_welcome_email(
+            &smtp_host,
+            smtp_port,
+            &smtp_from,
+            &email_addr,
+            account_id,
+            &account_server_url,
+        )
+        .await
+        {
+            tracing::warn!(
+                account_id,
+                error = %e,
+                "failed to send welcome email (non-fatal)"
+            );
+        }
+    });
+
     // Return the account_id so the SPA can use it for the final step.
     Json(serde_json::json!({
         "success": true,
