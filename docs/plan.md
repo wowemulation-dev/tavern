@@ -734,8 +734,8 @@ connection.
 
 **Verify:**
 
-- [ ] `GET /geoip` returns `{datacenter_region, country_alpha2}`.
-- [ ] `GET /login/sso?token=<>&ref=<>` redirects to `ref` with session
+- [x] `GET /geoip` returns `{datacenter_region, country_alpha2}`.
+- [x] `GET /login/sso?token=<>&ref=<>` redirects to `ref` with session
       cookies set.
 
 ### Milestone 17 — BGS WebSocket RPC transport
