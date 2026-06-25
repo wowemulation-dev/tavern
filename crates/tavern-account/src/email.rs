@@ -63,14 +63,14 @@ const EMAIL_STYLES: &str = "font-family:'Noto Sans','Open Sans',Frutiger,'Frutig
     Dotum,'Microsoft JhengHei','Hiragino Kaku Gothic Pro','Hiragino Kaku Gothic \
     ProN W3',Osaka,sans-serif";
 
-fn header_html(bg: &str, logo: &str) -> String {
+fn header_html(_bg: &str, logo: &str) -> String {
     format!(
         r#"<!-- Logo -->
 <table width="600" border="0" cellpadding="0" cellspacing="0" align="center"
        style="width:600px;min-width:600px;border-spacing:0;border-collapse:collapse;
               margin:0 auto;word-wrap:break-word;word-break:break-word;
-              background-color:{bg}">
-  <tr><td style="padding:40px 0 20px;text-align:center;background-color:{bg}">
+              background:var(--bg)">
+  <tr><td style="padding:40px 0 20px;text-align:center;background:var(--bg)">
     {logo}
   </td></tr>
 </table>
@@ -79,8 +79,8 @@ fn header_html(bg: &str, logo: &str) -> String {
 <table width="600" border="0" cellpadding="0" cellspacing="0" align="center"
        style="width:600px;min-width:600px;border-spacing:0;border-collapse:collapse;
               margin:0 auto;word-wrap:break-word;word-break:break-word;
-              background-color:{bg}">
-  <tr><td style="padding:0;background-color:{bg}">
+              background:var(--bg)">
+  <tr><td style="padding:0;background:var(--bg)">
     <table width="100%" cellspacing="0" cellpadding="0" border="0">
       <tr><td style="padding:30px 0">
         <hr style="border:none;border-top:1px solid #2a3a52;margin:0">
@@ -109,7 +109,7 @@ fn footer_html(server_url: &str, locale: &str, _email: &str) -> String {
               margin:0 auto;word-wrap:break-word;word-break:break-word;
               background-color:#15171e">
   <tr>
-    <td style="padding:0 40px;font-size:14px;line-height:24px;color:#d5d7dd;
+    <td style="padding:0 40px;font-size:14px;line-height:24px;color:var(--text);
                text-align:left;background-color:#15171e;{EMAIL_STYLES}">
       {signoff}
     </td>
@@ -120,15 +120,15 @@ fn footer_html(server_url: &str, locale: &str, _email: &str) -> String {
 <table width="600" border="0" cellpadding="0" cellspacing="0" align="center"
        style="width:600px;min-width:600px;border-spacing:0;border-collapse:collapse;
               margin:0 auto;word-wrap:break-word;word-break:break-word;
-              background-color:#1a1c23">
+              background:var(--footer-bg)">
   <tr>
     <td style="padding:20px 40px;text-align:center;font-size:11px;
-               line-height:18px;color:#5a6680;background-color:#1a1c23;
+               line-height:18px;color:var(--footer-text);background:var(--footer-bg);
                {EMAIL_STYLES}">
       Tavern &middot; WoW Emulation &middot; Private Server<br>
-      <a href="{server_url}" style="color:#5a6680;text-decoration:none">
+      <a href="{server_url}" style="color:var(--footer-text);text-decoration:none">
         Tavern Account Management</a> &middot;
-      <a href="{server_url}" style="color:#5a6680;text-decoration:none">
+      <a href="{server_url}" style="color:var(--footer-text);text-decoration:none">
         {support}</a>
     </td>
   </tr>
@@ -143,8 +143,36 @@ fn wrap_email(subject: &str, body: &str, footer: &str, _server_url: &str) -> Str
     format!(
         r#"<!doctype html>
 <html>
-<head><meta charset="utf-8"><title>{subject}</title></head>
-<body style="background:{bg};margin:0;padding:0">
+<head>
+<meta charset="utf-8">
+<meta name="color-scheme" content="light dark">
+<meta name="supported-color-schemes" content="light dark">
+<title>{subject}</title>
+<style>
+  :root {{
+    --bg: #f4f4f6;
+    --text: #1a1a2e;
+    --text-secondary: #6b7280;
+    --footer-bg: #e8e8ec;
+    --footer-text: #6b7280;
+    --divider: #d1d5db;
+    --link: #0074e0;
+    --logo: #00aeff;
+  }}
+  @media (prefers-color-scheme: dark) {{
+    :root {{
+      --bg: #15171e;
+      --text: #d5d7dd;
+      --text-secondary: #9fb3c8;
+      --footer-bg: #1a1c23;
+      --footer-text: #5a6680;
+      --divider: #2a3a52;
+      --link: #148eff;
+      --logo: #00aeff;
+    }}
+  }}
+</style></head>
+<body style="background:var(--bg);margin:0;padding:0">
 <center style="margin:0;padding:0">
 {header}
 
@@ -152,10 +180,10 @@ fn wrap_email(subject: &str, body: &str, footer: &str, _server_url: &str) -> Str
 <table width="600" border="0" cellpadding="0" cellspacing="0" align="center"
        style="width:600px;min-width:600px;border-spacing:0;border-collapse:collapse;
               margin:0 auto;word-wrap:break-word;word-break:break-word;
-              background-color:{bg}">
+              background:var(--bg)">
   <tr>
     <td style="padding:0 40px 40px;font-size:14px;line-height:24px;
-               color:#d5d7dd;text-align:left;background-color:{bg};
+               color:var(--text);text-align:left;background:var(--bg);
                {EMAIL_STYLES}">
       {body}
     </td>
