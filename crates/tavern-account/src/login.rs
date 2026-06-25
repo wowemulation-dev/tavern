@@ -156,8 +156,8 @@ pub async fn submit_email(
             resp
         }
         Ok(None) => {
-            // Account not found → redirect to creation.
-            let mut resp = Redirect::to("/creation/").into_response();
+            // Account not found → redirect to creation flow.
+            let mut resp = Redirect::to("/creation/flow/creation-full").into_response();
             let headers = resp.headers_mut();
             headers.insert("authentication-state", "LOGIN".parse().unwrap());
             headers.insert("error-code", "INVALID_ACCOUNT".parse().unwrap());
