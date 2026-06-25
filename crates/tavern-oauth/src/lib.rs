@@ -847,7 +847,7 @@ fn format_authorization_code(region: &str) -> String {
     use rand::RngCore;
     const CHARSET: &[u8] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789";
     let mut rng = rand::thread_rng();
-    let random: String = (0..35)
+    let random: String = (0..29)
         .map(|_| {
             let mut byte = [0u8; 1];
             rng.fill_bytes(&mut byte);

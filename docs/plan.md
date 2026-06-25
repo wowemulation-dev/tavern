@@ -446,10 +446,10 @@ Current: single-hop, code = `ac-<uuid>`. Correct:
 1. `GET /authorize?...&ST=<ticket>` → **302** to `/authorize?...` (ST stripped).
    Sets `SESSIONID` cookie (oauth session).
 2. `GET /authorize?...` → **303** to
-   `<redirect_uri>?code=<REGION>STP<40-uppercase-alnum>&state=<state>`.
+   `<redirect_uri>?code=<REGION>STP<34-uppercase-alnum>&state=<state>`.
    Sets `SESSIONID` (oauth, HttpOnly).
 
-Code format: `<REGION>STP<random>` — 40 uppercase alphanumeric chars, e.g.,
+Code format: `<REGION>STP<random>` — 34 uppercase alphanumeric chars, e.g.,
 `KRSTPFJSTPJKQ6VFFEGAONXJGN94KKM8FA`.
 
 **Validation gates:**
@@ -457,8 +457,8 @@ Code format: `<REGION>STP<random>` — 40 uppercase alphanumeric chars, e.g.,
 - [x] `GET /authorize?...&ST=...` returns 302 to the same URL without ST.
       Captured at A.5.
 - [x] `GET /authorize?...` (no ST) returns 303 to the redirect_uri with
-      `code=<REGION>STP<40-chars>` and `state=<echoed>`. Captured at A.6.
-- [x] Authorization code is 40 uppercase alphanumeric chars.
+      `code=<REGION>STP<34-chars>` and `state=<echoed>`. Captured at A.6.
+- [x] Authorization code is 34 uppercase alphanumeric chars.
 
 #### E. Management API — XSRF double-submit + bootstrap
 
