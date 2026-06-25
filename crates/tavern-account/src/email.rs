@@ -32,10 +32,17 @@ pub async fn send_welcome_email(
 
     let verify_url = format!("{account_server_url}/overview?ticket={verify_ticket}");
     let (subject, body_html, footer_html) =
-        localized_welcome(locale, to_email, &verify_url, account_server_url);
+        localized_welcome(locale, to_email, &verify_url, account_server_url, None);
     let plain = localized_plain(locale, to_email, &verify_url, account_server_url);
 
-    let html = wrap_email(&subject, &body_html, &footer_html, account_server_url);
+    let html = wrap_email(
+        &subject,
+        &body_html,
+        &footer_html,
+        account_server_url,
+        None,
+        locale,
+    );
 
     let email = Message::builder()
         .from(from)
@@ -63,7 +70,11 @@ const EMAIL_STYLES: &str = "font-family:'Noto Sans','Open Sans',Frutiger,'Frutig
     Dotum,'Microsoft JhengHei','Hiragino Kaku Gothic Pro','Hiragino Kaku Gothic \
     ProN W3',Osaka,sans-serif";
 
-fn header_html(_bg: &str, logo: &str) -> String {
+fn header_html(_bg: &str, logo: &str, battletag: Option<&str>, locale: &str) -> String {
+    let security_bar = match battletag {
+        Some(tag) => security_note(tag, locale),
+        None => String::new(),
+    };
     format!(
         r#"<!-- Logo -->
 <table width="600" border="0" cellpadding="0" cellspacing="0" align="center"
@@ -75,6 +86,8 @@ fn header_html(_bg: &str, logo: &str) -> String {
   </td></tr>
 </table>
 
+{security_bar}
+
 <!-- Divider -->
 <table width="600" border="0" cellpadding="0" cellspacing="0" align="center"
        style="width:600px;min-width:600px;border-spacing:0;border-collapse:collapse;
@@ -83,11 +96,43 @@ fn header_html(_bg: &str, logo: &str) -> String {
   <tr><td style="padding:0;background:var(--bg)">
     <table width="100%" cellspacing="0" cellpadding="0" border="0">
       <tr><td style="padding:30px 0">
-        <hr style="border:none;border-top:1px solid #2a3a52;margin:0">
+        <hr style="border:none;border-top:1px solid var(--divider);margin:0">
       </td></tr>
     </table>
   </td></tr>
 </table>"#,
+    )
+}
+
+/// Security note showing the user's BattleTag (not shown in signup emails).
+fn security_note(battletag: &str, locale: &str) -> String {
+    let text = match locale {
+        "deDE" => format!(
+            "Hallo! Falls Ihre BattleTag nicht <b>{battletag}</b> lautet, \
+             klicken Sie auf keine Links in dieser E-Mail!"
+        ),
+        "koKR" => format!(
+            "안녕하세요! 회원님의 BattleTag가 <b>{battletag}</b> 이(가) 아닐 경우 \
+             이메일 내 링크를 클릭하지 마세요!"
+        ),
+        _ => format!(
+            "Hello! If your BattleTag is not <b>{battletag}</b>, \
+             do not click any links in this email!"
+        ),
+    };
+    format!(
+        r#"<table width="600" border="0" cellpadding="0" cellspacing="0" align="center"
+       style="width:600px;min-width:600px;border-spacing:0;border-collapse:collapse;
+              margin:0 auto;word-wrap:break-word;word-break:break-word;
+              background:var(--bg)">
+  <tr>
+    <td style="padding:0 40px 0 43px;font-size:14px;line-height:22px;
+               color:var(--text-secondary);text-align:left;
+               background:var(--bg);font-family:inherit">
+      &#x1f512; {text}
+    </td>
+  </tr>
+</table>"#
     )
 }
 
@@ -137,7 +182,14 @@ fn footer_html(server_url: &str, locale: &str, _email: &str) -> String {
 }
 
 /// Wrap body + footer in the full Battle.net-style email template.
-fn wrap_email(subject: &str, body: &str, footer: &str, _server_url: &str) -> String {
+fn wrap_email(
+    subject: &str,
+    body: &str,
+    footer: &str,
+    _server_url: &str,
+    battletag: Option<&str>,
+    locale: &str,
+) -> String {
     let bg = "#15171e";
     let logo = "<span style=\"font-size:28px;font-weight:700;color:#00aeff\">TAVERN</span>";
     format!(
@@ -194,7 +246,7 @@ fn wrap_email(subject: &str, body: &str, footer: &str, _server_url: &str) -> Str
 </center>
 </body>
 </html>"#,
-        header = header_html(bg, logo),
+        header = header_html(bg, logo, battletag, locale),
     )
 }
 
@@ -207,11 +259,12 @@ fn localized_welcome(
     to_email: &str,
     verify_url: &str,
     server_url: &str,
+    battletag: Option<&str>,
 ) -> (String, String, String) {
     match locale {
-        "deDE" => de_body(to_email, verify_url, server_url),
-        "koKR" => ko_body(to_email, verify_url, server_url),
-        _ => en_body(to_email, verify_url, server_url),
+        "deDE" => de_body(to_email, verify_url, server_url, battletag),
+        "koKR" => ko_body(to_email, verify_url, server_url, battletag),
+        _ => en_body(to_email, verify_url, server_url, battletag),
     }
 }
 
@@ -244,7 +297,12 @@ fn localized_plain(locale: &str, to_email: &str, verify_url: &str, server_url: &
     }
 }
 
-fn en_body(to_email: &str, verify_url: &str, _server_url: &str) -> (String, String, String) {
+fn en_body(
+    to_email: &str,
+    verify_url: &str,
+    _server_url: &str,
+    _battletag: Option<&str>,
+) -> (String, String, String) {
     let subject = "Tavern Account - Verify Your Email".into();
     let body = format!(
         "Hello,<br><br>\
@@ -261,7 +319,12 @@ fn en_body(to_email: &str, verify_url: &str, _server_url: &str) -> (String, Stri
     (subject, body, footer)
 }
 
-fn de_body(to_email: &str, verify_url: &str, server_url: &str) -> (String, String, String) {
+fn de_body(
+    to_email: &str,
+    verify_url: &str,
+    server_url: &str,
+    _battletag: Option<&str>,
+) -> (String, String, String) {
     let subject = "Tavern Konto - E-Mail-Adresse bestätigen".into();
     let body = format!(
         "Hallo,<br><br>\
@@ -279,7 +342,12 @@ fn de_body(to_email: &str, verify_url: &str, server_url: &str) -> (String, Strin
     (subject, body, footer)
 }
 
-fn ko_body(to_email: &str, verify_url: &str, server_url: &str) -> (String, String, String) {
+fn ko_body(
+    to_email: &str,
+    verify_url: &str,
+    server_url: &str,
+    _battletag: Option<&str>,
+) -> (String, String, String) {
     let subject = "Tavern 계정 - 이메일 인증".into();
     let body = format!(
         "안녕하세요,<br><br>\
@@ -328,10 +396,18 @@ mod tests {
             "user@example.com",
             "https://example.com/overview?ticket=x",
             "https://example.com",
+            None,
         );
         assert!(subject.contains("Tavern"));
         assert!(body.contains("user@example.com"));
-        let html = wrap_email(&subject, &body, &footer, "https://example.com");
+        let html = wrap_email(
+            &subject,
+            &body,
+            &footer,
+            "https://example.com",
+            None,
+            "enUS",
+        );
         assert!(html.contains("TAVERN"));
         assert!(html.contains("Thank you for creating"));
     }
