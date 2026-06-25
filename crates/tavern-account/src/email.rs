@@ -170,7 +170,9 @@ fn footer_html(server_url: &str, locale: &str, _email: &str) -> String {
     <td style="padding:20px 40px;text-align:center;font-size:11px;
                line-height:18px;color:var(--footer-text);background:var(--footer-bg);
                {EMAIL_STYLES}">
-      Tavern &middot; WoW Emulation &middot; Private Server<br>
+      Tavern &middot; <a href="https://wowemulation.dev/" style="color:var(--footer-text);text-decoration:underline">WoW Emulation</a> &middot; Digital Preservation<br>
+      <br>
+      <a href="https://github.com/wowemulation-dev/tavern" style="color:var(--footer-text);text-decoration:underline">Tavern</a> is available for free under the AGPL 3.0 license.<br>
       <a href="{server_url}" style="color:var(--footer-text);text-decoration:none">
         Tavern Account Management</a> &middot;
       <a href="{server_url}" style="color:var(--footer-text);text-decoration:none">
