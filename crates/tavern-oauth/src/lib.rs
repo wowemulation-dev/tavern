@@ -655,7 +655,14 @@ async fn userinfo(
     let account_id: i64 = claims
         .sub
         .parse()
-        .map_err(|_| OAuthError::invalid_token("sub is not a valid account id"))?;
+        .map_err(|_| {
+            // Capture: userinfo returns 403 for M2M tokens (client_credentials).
+            OAuthError {
+                code: "insufficient_scope",
+                description: "token does not have user identity".into(),
+                status: StatusCode::FORBIDDEN,
+            }
+        })?;
     let account = tavern_db::accounts::find_by_id(&state.pool, account_id)
         .await?
         .ok_or_else(|| OAuthError::invalid_token("account not found"))?;
