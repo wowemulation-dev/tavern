@@ -26,6 +26,28 @@ The legacy 256-bit realm SRP6 (retail 2.4.3/3.3.5a) is out of scope.
 - Account registration, management API, and SSR UI.
 - The OIDC provider (discovery, authorize, token, userinfo, JWKS, revoke),
   including the desktop-app RFC 8693 token-exchange grant.
+- Locale-aware user-facing content (login pages, emails). Account creation
+  resolves locale from the selected country/region and stores it for the
+  account lifecycle. Emails are sent in the account's locale.
+
+## Locale and Regionalization
+
+All user-facing content (web UI, emails) is localized per the account's
+locale. The locale is resolved during registration from the selected country
+and stored in the `accounts.locale` column. Supported locales mirror the
+Battle.net login page set:
+
+| Locale | Language | Region hint |
+| --- | --- | --- |
+| `enUS` | English | Americas |
+| `enGB` | English | Europe |
+| `deDE` | German | Europe |
+| `koKR` | Korean | Asia |
+
+Emails select the subject and body from a locale→translation map. Unknown
+locales fall back to `enUS`. The country selection in the creation flow
+(`get-started` step) maps to a default locale (e.g., `THA` → `enUS`, `KOR`
+→ `koKR`, `DEU` → `deDE`).
 
 **Out of scope** (post-MVP, listed at the end):
 

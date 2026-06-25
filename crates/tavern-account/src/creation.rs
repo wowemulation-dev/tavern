@@ -571,6 +571,18 @@ pub async fn step_set_password(
     let smtp_from = state.smtp_from.clone();
     let email_addr = email.clone();
     let account_server_url = "http://localhost:8081".to_string();
+    let locale =
+        crate::email::country_to_locale(creation.country.as_deref().unwrap_or("USA")).to_string();
+
+    // Update the account's locale.
+    let _ = sqlx::query!(
+        "UPDATE accounts SET locale = $2, updated_at = NOW() WHERE id = $1",
+        account_id,
+        locale,
+    )
+    .execute(&state.pool)
+    .await;
+
     tokio::spawn(async move {
         if let Err(e) = crate::email::send_welcome_email(
             &smtp_host,
@@ -579,6 +591,7 @@ pub async fn step_set_password(
             &email_addr,
             account_id,
             &account_server_url,
+            &locale,
         )
         .await
         {
