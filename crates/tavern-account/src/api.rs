@@ -9,8 +9,9 @@ use std::sync::Arc;
 
 use axum::Json;
 use axum::extract::State;
+use axum::http::StatusCode;
 use axum::response::IntoResponse;
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
 use tavern_db::accounts;
 
@@ -394,4 +395,88 @@ pub async fn get_details_battletag_rules() -> impl IntoResponse {
 
 pub async fn get_location_country_address_metadata() -> impl IntoResponse {
     Json(serde_json::json!({}))
+}
+
+// --- Address handlers (GET + PUT /api/details/address) ---
+
+#[derive(Serialize)]
+pub struct AddressResponse {
+    primary: bool,
+    #[serde(rename = "addressId")]
+    address_id: i64,
+    #[serde(rename = "firstName")]
+    first_name: Option<String>,
+    #[serde(rename = "lastName")]
+    last_name: Option<String>,
+    street1: Option<String>,
+    street2: Option<String>,
+    city: Option<String>,
+    state: Option<String>,
+    #[serde(rename = "countryCodeIsoAlpha3")]
+    country_code_iso_alpha3: String,
+    #[serde(rename = "postalCode")]
+    postal_code: Option<String>,
+}
+
+#[derive(Deserialize)]
+pub struct AddressRequest {
+    #[serde(default)]
+    #[allow(dead_code)]
+    primary: Option<bool>,
+    #[serde(rename = "addressId", default)]
+    #[allow(dead_code)]
+    address_id: Option<i64>,
+    #[serde(rename = "firstName")]
+    first_name: Option<String>,
+    #[serde(rename = "lastName")]
+    last_name: Option<String>,
+    street1: Option<String>,
+    street2: Option<String>,
+    city: Option<String>,
+    state: Option<String>,
+    #[serde(rename = "countryCodeIsoAlpha3")]
+    country_code_iso_alpha3: Option<String>,
+    #[serde(rename = "postalCode")]
+    postal_code: Option<String>,
+}
+
+/// `GET /api/details/address` — returns the account's address.
+pub async fn get_address(
+    State(state): State<Arc<crate::AppState>>,
+    headers: axum::http::HeaderMap,
+) -> Result<Json<AddressResponse>, AccountError> {
+    let account = crate::api::load_account_protected(&state, &headers).await?;
+    Ok(Json(AddressResponse {
+        primary: true,
+        address_id: account.id,
+        first_name: account.first_name,
+        last_name: account.last_name,
+        street1: account.street1,
+        street2: account.street2,
+        city: account.city,
+        state: account.state,
+        country_code_iso_alpha3: account.country_code,
+        postal_code: account.postal_code,
+    }))
+}
+
+/// `PUT /api/details/address` — updates the account's address.
+pub async fn put_address(
+    State(state): State<Arc<crate::AppState>>,
+    headers: axum::http::HeaderMap,
+    Json(req): Json<AddressRequest>,
+) -> Result<StatusCode, AccountError> {
+    let mut account = crate::api::load_account_protected(&state, &headers).await?;
+    account.first_name = req.first_name;
+    account.last_name = req.last_name;
+    account.street1 = req.street1;
+    account.street2 = req.street2;
+    account.city = req.city;
+    account.state = req.state;
+    account.postal_code = req.postal_code;
+    if let Some(ref cca3) = req.country_code_iso_alpha3 {
+        account.country_code = cca3.clone();
+    }
+    tavern_db::accounts::update(&state.pool, &account).await?;
+    Ok(StatusCode::OK)
 }

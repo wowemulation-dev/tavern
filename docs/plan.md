@@ -266,7 +266,7 @@ covered by any library anyway.
   access, opaque rotatable refresh, ID token), plus the desktop-app
   `urn:ietf:params:oauth:grant-type:token-exchange` grant exchanging a BGS JWT
   for a DPLT.
-- `GET /userinfo`, `POST /revoke`, `POST /v2/check_token`.
+- `GET /userinfo`, `POST /revoke`, `POST /v2/check_token`, `GET /logout`.
 - Issuer is `https://oauth.wowemu.dev` (the deployment host); the discovery
   document and `iss` claim use it.
 
@@ -401,7 +401,7 @@ Correct wire format:
 
 Source: A.4 ST param.
 
-Current: `ST-<uuid>`. Correct: `<REGION>-<32-char-hex>-<accountId>` (e.g.,
+Current: `<REGION>-<32-char-hex>-<accountId>`. Correct: `<REGION>-<32-char-hex>-<accountId>` (e.g.,
 `KR-c0900ff7c7ee06fcbb292fca558c4313-1505337751`).
 
 **Validation gate:**
@@ -414,7 +414,7 @@ Current: `ST-<uuid>`. Correct: `<REGION>-<32-char-hex>-<accountId>` (e.g.,
 
 Source: A.4 Set-Cookie headers.
 
-Current: none (M12 browser milestone planned a single SESSIONID).
+Current: all 6 SSO cookies set matching the capture.
 
 Correct: 6 cookies set on `Domain=battle.net`, all `Secure; HttpOnly;
 SameSite=None`:
@@ -442,7 +442,7 @@ with region-specific hosts, the domain is the base domain (e.g.,
 
 Source: A.5–A.6.
 
-Current: single-hop, code = `ac-<uuid>`. Correct:
+Current: two-hop matching the capture. Correct:
 
 1. `GET /authorize?...&ST=<ticket>` → **302** to `/authorize?...` (ST stripped).
    Sets `SESSIONID` cookie (oauth session).
@@ -465,7 +465,7 @@ Code format: `<REGION>STP<random>` — 34 uppercase alphanumeric chars, e.g.,
 
 Source: A.7, C.1–C.25.
 
-Current: `X-Account-Id` header for auth. Correct:
+Current: `SESSIONID` cookie + `X-XSRF-TOKEN` double-submit. Correct:
 
 1. **Session:** `SESSIONID` cookie (base64-encoded UUID, 30-min TTL, HttpOnly).
 2. **CSRF:** `XSRF-TOKEN` cookie (UUID, NOT HttpOnly — JS-readable). Echoed as

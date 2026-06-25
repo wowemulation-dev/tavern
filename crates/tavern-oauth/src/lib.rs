@@ -44,6 +44,7 @@ pub fn router(state: Arc<OAuthState>) -> Router {
         .route("/userinfo", get(userinfo))
         .route("/revoke", post(revoke))
         .route("/v2/check_token", post(introspect))
+        .route("/logout", get(logout))
         .with_state(state)
 }
 
@@ -873,6 +874,22 @@ async fn revoke(
 ) -> impl IntoResponse {
     let _ = tavern_db::refresh_tokens::revoke(&state.pool, &req.token).await;
     StatusCode::OK
+}
+
+// --- Logout (OIDC Session Management) ---
+
+/// `GET /logout` — end-session endpoint. Clears the SESSIONID cookie and
+/// returns 200. The discovery document advertises this at
+/// `end_session_endpoint`.
+async fn logout() -> impl IntoResponse {
+    (
+        StatusCode::OK,
+        [(
+            axum::http::header::SET_COOKIE,
+            "SESSIONID=; Path=/; Max-Age=0; Secure; HttpOnly; SameSite=None",
+        )],
+        "Logged out",
+    )
 }
 
 // --- Introspection (RFC 7662) ---

@@ -30,6 +30,11 @@ struct AccountRow {
     last_name: Option<String>,
     birth_date: Option<String>,
     mobile_number: Option<String>,
+    street1: Option<String>,
+    street2: Option<String>,
+    city: Option<String>,
+    state: Option<String>,
+    postal_code: Option<String>,
     created_at: DateTime<Utc>,
     updated_at: DateTime<Utc>,
 }
@@ -49,6 +54,11 @@ impl From<AccountRow> for Account {
             last_name: row.last_name,
             birth_date: row.birth_date,
             mobile_number: row.mobile_number,
+            street1: row.street1,
+            street2: row.street2,
+            city: row.city,
+            state: row.state,
+            postal_code: row.postal_code,
             created_at: row.created_at,
             updated_at: row.updated_at,
         }
@@ -68,6 +78,7 @@ where
         VALUES ($1)
         RETURNING id, email, email_verified, battletag, country_code, country_id,
                   region, locale, first_name, last_name, birth_date, mobile_number,
+                  street1, street2, city, state, postal_code,
                   created_at, updated_at
         "#,
         email
@@ -87,6 +98,7 @@ where
         r#"
         SELECT id, email, email_verified, battletag, country_code, country_id,
                region, locale, first_name, last_name, birth_date, mobile_number,
+               street1, street2, city, state, postal_code,
                created_at, updated_at
         FROM accounts
         WHERE id = $1
@@ -109,6 +121,7 @@ where
         r#"
         SELECT id, email, email_verified, battletag, country_code, country_id,
                region, locale, first_name, last_name, birth_date, mobile_number,
+               street1, street2, city, state, postal_code,
                created_at, updated_at
         FROM accounts
         WHERE email = $1::citext
@@ -141,10 +154,16 @@ where
             last_name = $10,
             birth_date = $11,
             mobile_number = $12,
+            street1 = $13,
+            street2 = $14,
+            city = $15,
+            state = $16,
+            postal_code = $17,
             updated_at = NOW()
         WHERE id = $1
         RETURNING id, email, email_verified, battletag, country_code, country_id,
                   region, locale, first_name, last_name, birth_date, mobile_number,
+                  street1, street2, city, state, postal_code,
                   created_at, updated_at
         "#,
         account.id,
@@ -159,6 +178,11 @@ where
         account.last_name.as_deref(),
         account.birth_date.as_deref(),
         account.mobile_number.as_deref(),
+        account.street1.as_deref(),
+        account.street2.as_deref(),
+        account.city.as_deref(),
+        account.state.as_deref(),
+        account.postal_code.as_deref(),
     )
     .fetch_optional(executor)
     .await?;

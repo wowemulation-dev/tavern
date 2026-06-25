@@ -27,5 +27,7 @@ actionlint = "latest"
 # ── Profiling ─────────────────────────────────
 "cargo:flamegraph" = "latest"
 "cargo:inferno" = "latest"
+
+# -- App related tools -------------------------
 protobuf = "latest"
 oauth2c = "latest"

@@ -81,6 +81,10 @@ pub fn router(state: std::sync::Arc<AppState>) -> Router {
         .route("/api/user", get(api::get_user))
         .route("/api/details", get(api::get_details))
         .route(
+            "/api/details/address",
+            get(api::get_address).put(api::put_address),
+        )
+        .route(
             "/api/details/battletag/rules",
             get(api::get_details_battletag_rules),
         )

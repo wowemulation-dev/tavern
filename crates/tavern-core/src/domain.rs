@@ -30,6 +30,11 @@ pub struct Account {
     /// ISO date (`YYYY-MM-DD`).
     pub birth_date: Option<String>,
     pub mobile_number: Option<String>,
+    pub street1: Option<String>,
+    pub street2: Option<String>,
+    pub city: Option<String>,
+    pub state: Option<String>,
+    pub postal_code: Option<String>,
     pub created_at: DateTime<Utc>,
     pub updated_at: DateTime<Utc>,
 }
