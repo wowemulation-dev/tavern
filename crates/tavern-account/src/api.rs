@@ -7,9 +7,9 @@
 
 use std::sync::Arc;
 
+use axum::Json;
 use axum::extract::State;
 use axum::response::IntoResponse;
-use axum::Json;
 use serde::Serialize;
 
 use tavern_db::accounts;
@@ -46,7 +46,10 @@ pub struct DetailsResponse {
     account_id: i64,
     email: String,
     battletag: String,
-    full_name: Option<String>,
+    first_name: Option<String>,
+    last_name: Option<String>,
+    birth_date: Option<String>,
+    mobile_number: Option<String>,
     country_code: String,
     country_id: Option<i32>,
 }
@@ -121,7 +124,6 @@ async fn load_account(
 }
 
 /// Load an account with XSRF validation (for protected endpoints).
-#[allow(dead_code)] // used once M13 routes switch to protected mode
 async fn load_account_protected(
     state: &Arc<crate::AppState>,
     headers: &axum::http::HeaderMap,
@@ -134,12 +136,15 @@ async fn load_account_protected(
 
 #[derive(Serialize)]
 pub struct BootstrapResponse {
+    #[serde(rename = "accountId")]
     account_id: i64,
     authenticated: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     login_uri: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     logout_uri: Option<String>,
+    account_completion: serde_json::Value,
+    user_ip: String,
 }
 
 /// POST /api/ — bootstrap identity check (no XSRF required per capture).
@@ -153,12 +158,16 @@ pub async fn bootstrap(
             authenticated: true,
             login_uri: Some("/login/en/".to_string()),
             logout_uri: Some("/api/logout".to_string()),
+            account_completion: serde_json::Value::Null,
+            user_ip: "127.0.0.1".to_string(),
         })),
         Err(_) => Ok(Json(BootstrapResponse {
             account_id: 0,
             authenticated: false,
             login_uri: Some("/login/en/".to_string()),
             logout_uri: None,
+            account_completion: serde_json::Value::Null,
+            user_ip: "127.0.0.1".to_string(),
         })),
     }
 }
@@ -197,14 +206,17 @@ pub async fn get_details(
     State(state): State<Arc<crate::AppState>>,
     headers: axum::http::HeaderMap,
 ) -> Result<Json<DetailsResponse>, AccountError> {
-    let a = load_account(&state, &headers).await?;
+    let a = load_account_protected(&state, &headers).await?;
     Ok(Json(DetailsResponse {
         account_id: a.id,
         email: a.email,
         battletag: a.battletag,
-        full_name: None,
+        first_name: a.first_name,
+        last_name: a.last_name,
+        birth_date: a.birth_date,
+        mobile_number: a.mobile_number,
         country_code: a.country_code,
-        country_id: None,
+        country_id: a.country_id,
     }))
 }
 
@@ -212,7 +224,7 @@ pub async fn get_security(
     State(state): State<Arc<crate::AppState>>,
     headers: axum::http::HeaderMap,
 ) -> Result<Json<SecurityResponse>, AccountError> {
-    let _ = load_account(&state, &headers).await?;
+    let _ = load_account_protected(&state, &headers).await?;
     Ok(Json(SecurityResponse {
         authenticator_enabled: false,
         passkeys: vec![],
@@ -223,30 +235,30 @@ pub async fn get_security(
 pub async fn get_privacy(
     State(state): State<Arc<crate::AppState>>,
     headers: axum::http::HeaderMap,
-) -> impl IntoResponse {
-    let _ = load_account(&state, &headers).await;
-    Json(serde_json::json!({
+) -> Result<Json<serde_json::Value>, AccountError> {
+    load_account_protected(&state, &headers).await?;
+    Ok(Json(serde_json::json!({
         "marketing_emails": false,
         "third_party_data_sharing": false,
         "personalized_recommendations": false,
-    }))
+    })))
 }
 
 pub async fn get_privacy_profile(
     State(state): State<Arc<crate::AppState>>,
     headers: axum::http::HeaderMap,
-) -> impl IntoResponse {
-    let _ = load_account(&state, &headers).await;
-    Json(serde_json::json!({
+) -> Result<Json<serde_json::Value>, AccountError> {
+    load_account_protected(&state, &headers).await?;
+    Ok(Json(serde_json::json!({
         "is_public": false,
-    }))
+    })))
 }
 
 pub async fn get_overview(
     State(state): State<Arc<crate::AppState>>,
     headers: axum::http::HeaderMap,
 ) -> Result<Json<OverviewResponse>, AccountError> {
-    let account = load_account(&state, &headers).await?;
+    let account = load_account_protected(&state, &headers).await?;
 
     let game_accounts = sqlx::query!(
         "SELECT name FROM game_accounts WHERE account_id = $1 ORDER BY id",
@@ -273,22 +285,22 @@ pub async fn get_overview(
 pub async fn get_games_and_subs(
     State(state): State<Arc<crate::AppState>>,
     headers: axum::http::HeaderMap,
-) -> impl IntoResponse {
-    let _ = load_account(&state, &headers).await;
-    Json(serde_json::json!({ "game_subscriptions": [], "classic_games": [] }))
+) -> Result<Json<serde_json::Value>, AccountError> {
+    load_account_protected(&state, &headers).await?;
+    Ok(Json(
+        serde_json::json!({ "game_subscriptions": [], "classic_games": [] }),
+    ))
 }
 
 pub async fn get_classic_games(
     State(state): State<Arc<crate::AppState>>,
     headers: axum::http::HeaderMap,
-) -> impl IntoResponse {
-    let _ = load_account(&state, &headers).await;
-    Json(EmptyArrayResponse { items: vec![] })
+) -> Result<Json<serde_json::Value>, AccountError> {
+    load_account_protected(&state, &headers).await?;
+    Ok(Json(serde_json::json!({ "items": [] })))
 }
 
-pub async fn get_env(
-    State(_state): State<Arc<crate::AppState>>,
-) -> impl IntoResponse {
+pub async fn get_env(State(_state): State<Arc<crate::AppState>>) -> impl IntoResponse {
     Json(EnvResponse {
         region: "US".to_string(),
         locale: "enUS".to_string(),
@@ -299,9 +311,11 @@ pub async fn get_env(
 pub async fn get_communication_preferences(
     State(state): State<Arc<crate::AppState>>,
     headers: axum::http::HeaderMap,
-) -> impl IntoResponse {
-    let _ = load_account(&state, &headers).await;
-    Json(serde_json::json!({ "email_marketing": false, "sms_marketing": false }))
+) -> Result<Json<serde_json::Value>, AccountError> {
+    load_account_protected(&state, &headers).await?;
+    Ok(Json(
+        serde_json::json!({ "email_marketing": false, "sms_marketing": false }),
+    ))
 }
 
 pub async fn get_location_country_list() -> impl IntoResponse {
@@ -315,25 +329,25 @@ pub async fn get_location_url() -> impl IntoResponse {
 pub async fn get_passkeys(
     State(state): State<Arc<crate::AppState>>,
     headers: axum::http::HeaderMap,
-) -> impl IntoResponse {
-    let _ = load_account(&state, &headers).await;
-    Json(EmptyArrayResponse { items: vec![] })
+) -> Result<Json<serde_json::Value>, AccountError> {
+    load_account_protected(&state, &headers).await?;
+    Ok(Json(serde_json::json!({ "items": [] })))
 }
 
 pub async fn get_approvals(
     State(state): State<Arc<crate::AppState>>,
     headers: axum::http::HeaderMap,
-) -> impl IntoResponse {
-    let _ = load_account(&state, &headers).await;
-    Json(EmptyArrayResponse { items: vec![] })
+) -> Result<Json<serde_json::Value>, AccountError> {
+    load_account_protected(&state, &headers).await?;
+    Ok(Json(serde_json::json!({ "items": [] })))
 }
 
 pub async fn get_account_connections(
     State(state): State<Arc<crate::AppState>>,
     headers: axum::http::HeaderMap,
-) -> impl IntoResponse {
-    let _ = load_account(&state, &headers).await;
-    Json(EmptyArrayResponse { items: vec![] })
+) -> Result<Json<serde_json::Value>, AccountError> {
+    load_account_protected(&state, &headers).await?;
+    Ok(Json(serde_json::json!({ "items": [] })))
 }
 
 // --- Commerce stubs (out of scope, return empty) ---

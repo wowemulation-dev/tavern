@@ -13,12 +13,10 @@ use axum::http::{HeaderMap, Method, Request, StatusCode};
 use http_body_util::BodyExt;
 use tavern_oauth::{oauth_state, router};
 
-const TEST_KEY_PEM: &str =
-    include_str!("../../tavern-core/tests/data/test_key_pkcs8.pem");
+const TEST_KEY_PEM: &str = include_str!("../../tavern-core/tests/data/test_key_pkcs8.pem");
 const ISSUER: &str = "https://oauth.test";
 const CLIENT_ID: &str = "057adb2af62a4d59904f74754838c4c8";
-const REDIRECT_URI: &str =
-    "https://account.battle.net/callback/oauth2/code/account-settings";
+const REDIRECT_URI: &str = "https://account.battle.net/callback/oauth2/code/account-settings";
 
 fn db_url() -> Option<String> {
     std::env::var("DATABASE_URL")
@@ -31,10 +29,7 @@ async fn setup() -> Option<Arc<tavern_oauth::OAuthState>> {
     let url = db_url()?;
     let pool = tavern_db::connect(&url).await.expect("connect");
     tavern_db::run_migrations(&pool).await.expect("migrate");
-    Some(
-        oauth_state(pool, ISSUER.to_string(), TEST_KEY_PEM)
-            .expect("oauth_state"),
-    )
+    Some(oauth_state(pool, ISSUER.to_string(), TEST_KEY_PEM).expect("oauth_state"))
 }
 
 async fn register_account(pool: &sqlx::PgPool, email: &str) -> i64 {
@@ -63,20 +58,31 @@ async fn discovery_lists_endpoints() {
         return;
     };
     let app = router(state);
-    let resp = send(app, Method::GET, "/.well-known/openid-configuration", None, None).await;
+    let resp = send(
+        app,
+        Method::GET,
+        "/.well-known/openid-configuration",
+        None,
+        None,
+    )
+    .await;
     assert_eq!(resp.status(), StatusCode::OK);
     let body: serde_json::Value = resp_json(resp).await;
     assert_eq!(body["issuer"], ISSUER);
-    assert!(body["grant_types_supported"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .any(|g| g == "client_credentials"));
-    assert!(body["grant_types_supported"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .any(|g| g == "urn:ietf:params:oauth:grant-type:token-exchange"));
+    assert!(
+        body["grant_types_supported"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|g| g == "client_credentials")
+    );
+    assert!(
+        body["grant_types_supported"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|g| g == "urn:ietf:params:oauth:grant-type:token-exchange")
+    );
     assert_eq!(body["id_token_signing_alg_values_supported"][0], "RS256");
     assert_eq!(body["code_challenge_methods_supported"][0], "S256");
 }
@@ -91,28 +97,14 @@ async fn authorize_token_round_trip() {
     let account_id = register_account(&state.pool, &email).await;
     let st = mint_ticket(&state.pool, account_id).await;
 
-    // 1. Authorize: consume the ticket, get a code via redirect.
-    let app = router(state.clone());
-    let resp = send(
-        app,
-        Method::GET,
+    // 1. Authorize: consume the ticket, get a code via two-hop redirect.
+    let code = authorize_two_hop(
+        &state,
         &format!(
             "/authorize?client_id={CLIENT_ID}&redirect_uri={REDIRECT_URI}&response_type=code&scope=openid&st={st}"
         ),
-        None,
-        None,
     )
     .await;
-    assert_eq!(resp.status(), StatusCode::SEE_OTHER);
-    let location = resp
-        .headers()
-        .get("location")
-        .unwrap()
-        .to_str()
-        .unwrap()
-        .to_string();
-    let code = extract_query_param(&location, "code");
-    assert!(!code.is_empty(), "must get an authorization code");
 
     // 2. Exchange the code for tokens (form-encoded per RFC 6749).
     let app = router(state.clone());
@@ -146,7 +138,7 @@ async fn authorize_token_round_trip() {
     let resp = send(app, Method::GET, "/userinfo", None, Some(headers)).await;
     assert_eq!(resp.status(), StatusCode::OK);
     let user: serde_json::Value = resp_json(resp).await;
-    assert_eq!(user["sub"], account_id);
+    assert_eq!(user["sub"], account_id.to_string());
 }
 
 #[tokio::test]
@@ -159,26 +151,14 @@ async fn refresh_token_rotates() {
     let account_id = register_account(&state.pool, &email).await;
     let st = mint_ticket(&state.pool, account_id).await;
 
-    // Authorize + token to get a refresh token.
-    let app = router(state.clone());
-    let resp = send(
-        app,
-        Method::GET,
+    // Authorize + token to get a refresh token (two-hop redirect).
+    let code = authorize_two_hop(
+        &state,
         &format!(
             "/authorize?client_id={CLIENT_ID}&redirect_uri={REDIRECT_URI}&response_type=code&scope=openid&st={st}"
         ),
-        None,
-        None,
     )
     .await;
-    let location = resp
-        .headers()
-        .get("location")
-        .unwrap()
-        .to_str()
-        .unwrap()
-        .to_string();
-    let code = extract_query_param(&location, "code");
 
     let app = router(state.clone());
     let resp = send_form(
@@ -266,24 +246,24 @@ async fn token_exchange_grant() {
         azp: None,
         nonce: None,
         at_hash: None,
-                client_roles: None,
-            account_roles: None,
-            authorities: None,
-            programs: None,
-            env: None,
-            active: None,
-            account_authorities: None,
-            client_authorities: None,
-            account_id: None,
-            username: None,
+        client_roles: None,
+        account_roles: None,
+        authorities: None,
+        programs: None,
+        env: None,
+        active: None,
+        account_authorities: None,
+        client_authorities: None,
+        account_id: None,
+        username: None,
     };
-    let bgs_jwt =
-        tavern_core::jwt::sign(&claims, state.signing_keys.active()).expect("sign jwt");
+    let bgs_jwt = tavern_core::jwt::sign(&claims, state.signing_keys.active()).expect("sign jwt");
 
     // Exchange it for a DPLT (access token).
     let app = router(state.clone());
     // Phoenix client requires Basic auth with its known secret.
-    let basic_auth = base64_encode("a7f9b73e4e9c4e01a9c8056cddabff71:2Lu0QbF5FLrQoLmIDjcPjojlEu4zirF2");
+    let basic_auth =
+        base64_encode("a7f9b73e4e9c4e01a9c8056cddabff71:2Lu0QbF5FLrQoLmIDjcPjojlEu4zirF2");
     let mut headers = HeaderMap::new();
     headers.insert(
         "authorization",
@@ -294,7 +274,10 @@ async fn token_exchange_grant() {
         Method::POST,
         "/token",
         &[
-            ("grant_type", "urn:ietf:params:oauth:grant-type:token-exchange"),
+            (
+                "grant_type",
+                "urn:ietf:params:oauth:grant-type:token-exchange",
+            ),
             ("subject_token", &bgs_jwt),
             ("subject_token_type", "urn:ietf:params:oauth:token-type:jwt"),
             ("scope", "account.standard"),
@@ -332,27 +315,14 @@ async fn pkce_flow() {
         base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(hasher.finalize())
     };
 
-    // Authorize with PKCE challenge.
-    let app = router(state.clone());
-    let resp = send(
-        app,
-        Method::GET,
+    // Authorize with PKCE challenge (two-hop redirect).
+    let code = authorize_two_hop(
+        &state,
         &format!(
             "/authorize?client_id={CLIENT_ID}&redirect_uri={REDIRECT_URI}&response_type=code&scope=openid&st={st}&code_challenge={challenge}&code_challenge_method=S256"
         ),
-        None,
-        None,
     )
     .await;
-    assert_eq!(resp.status(), StatusCode::SEE_OTHER);
-    let location = resp
-        .headers()
-        .get("location")
-        .unwrap()
-        .to_str()
-        .unwrap()
-        .to_string();
-    let code = extract_query_param(&location, "code");
 
     // Token exchange with correct verifier.
     let app = router(state.clone());
@@ -368,7 +338,11 @@ async fn pkce_flow() {
         ],
     )
     .await;
-    assert_eq!(resp.status(), StatusCode::OK, "PKCE flow must succeed with correct verifier");
+    assert_eq!(
+        resp.status(),
+        StatusCode::OK,
+        "PKCE flow must succeed with correct verifier"
+    );
     let tokens: serde_json::Value = resp_json(resp).await;
     assert!(!tokens["access_token"].as_str().unwrap().is_empty());
 }
@@ -377,6 +351,70 @@ async fn pkce_flow() {
 
 fn unique(tag: &str) -> String {
     format!("m9-{tag}-{}@example.com", uuid::Uuid::new_v4().simple())
+}
+
+/// Execute the two-hop authorize redirect matching the capture (A.5–A.6):
+/// 1. GET /authorize?...&st=... → 302, sets SESSIONID cookie
+/// 2. GET /authorize?... (no ST, with cookie) → 303 with code
+async fn authorize_two_hop(state: &Arc<tavern_oauth::OAuthState>, url: &str) -> String {
+    let app = router(state.clone());
+    let resp = send(app, Method::GET, url, None, None).await;
+    assert_eq!(
+        resp.status(),
+        StatusCode::FOUND,
+        "authorize first hop must return 302"
+    );
+    let session_cookie = extract_set_cookie(&resp, "SESSIONID");
+    assert!(
+        !session_cookie.is_empty(),
+        "first hop must set SESSIONID cookie"
+    );
+    let redirect_url = resp
+        .headers()
+        .get("location")
+        .expect("first hop must have Location")
+        .to_str()
+        .unwrap()
+        .to_string();
+
+    let app = router(state.clone());
+    let mut hop2_headers = HeaderMap::new();
+    hop2_headers.insert("cookie", session_cookie.parse().unwrap());
+    let resp = send(app, Method::GET, &redirect_url, None, Some(hop2_headers)).await;
+    assert_eq!(
+        resp.status(),
+        StatusCode::SEE_OTHER,
+        "authorize second hop must return 303"
+    );
+    let location = resp
+        .headers()
+        .get("location")
+        .unwrap()
+        .to_str()
+        .unwrap()
+        .to_string();
+    let code = extract_query_param(&location, "code");
+    assert!(!code.is_empty(), "must get an authorization code");
+    code
+}
+
+/// Extract a Set-Cookie value by cookie name from the response headers.
+fn extract_set_cookie(resp: &axum::response::Response, name: &str) -> String {
+    let cookies: Vec<&str> = resp
+        .headers()
+        .get_all("set-cookie")
+        .iter()
+        .filter_map(|v| v.to_str().ok())
+        .collect();
+    for cookie in cookies {
+        let value = cookie.split(';').next().unwrap_or("");
+        if let Some((k, v)) = value.split_once('=') {
+            if k == name {
+                return format!("{name}={v}");
+            }
+        }
+    }
+    String::new()
 }
 
 fn extract_query_param(url: &str, param: &str) -> String {

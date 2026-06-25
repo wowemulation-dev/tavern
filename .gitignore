@@ -8,5 +8,8 @@
 # Added by cargo
 /target
 
+# SQLx offline query cache — regenerated with `cargo sqlx prepare`.
+/.sqlx/
+
 # Agent instructions — deliberately local until finalized.
 /AGENTS.md

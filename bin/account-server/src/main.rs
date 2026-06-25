@@ -11,8 +11,8 @@
 //! - `DATABASE_URL` — Postgres connection string (required).
 //! - `BIND_ADDR` — socket address to bind (default `127.0.0.1:8080`).
 
-use axum::routing::get;
 use axum::Router;
+use axum::routing::get;
 use tavern_core::Config;
 
 #[tokio::main]

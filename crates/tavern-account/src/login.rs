@@ -15,10 +15,10 @@
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
+use axum::Json;
 use axum::extract::{Form, Path, Query, State};
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Redirect, Response};
-use axum::Json;
 use num_bigint::BigInt;
 use serde::{Deserialize, Serialize};
 use tracing;
@@ -26,7 +26,7 @@ use tracing;
 use tavern_core::srp::{self, ServerSession};
 use tavern_db::{accounts, credentials};
 
-use crate::{ticket, AccountError, AppState};
+use crate::{AccountError, AppState, ticket};
 
 // --- Types ---
 
@@ -142,13 +142,7 @@ pub async fn submit_email(
             headers.insert("authentication-state", "LOGIN_CREDENTIAL".parse().unwrap());
             // Set bnet.extra cookie (capture: long-lived opaque value).
             let bnet_extra = generate_client_nonce();
-            set_cookie(
-                headers,
-                "bnet.extra",
-                &bnet_extra,
-                "/login",
-                2_147_483_647,
-            );
+            set_cookie(headers, "bnet.extra", &bnet_extra, "/login", 2_147_483_647);
             resp
         }
         Ok(None) => {
@@ -178,10 +172,9 @@ pub async fn srp_challenge(
         .map(|i| i.value.as_str())
         .ok_or_else(|| AccountError::BadRequest("missing account_name input".into()))?;
 
-    let account =
-        accounts::find_by_email(&state.pool, account_name)
-            .await?
-            .ok_or(AccountError::NotFound)?;
+    let account = accounts::find_by_email(&state.pool, account_name)
+        .await?
+        .ok_or(AccountError::NotFound)?;
 
     let cred = credentials::find_by_account_id(&state.pool, account.id)
         .await?
@@ -261,27 +254,12 @@ pub async fn srp_proof(
             let client_nonce = generate_client_nonce();
             let ba_tassadar = format!("US-{login_key}-{account_id}");
 
-            set_cookie(
-                headers,
-                "BA-tassadar", &ba_tassadar, "/login", 31556900,
-            );
-            set_cookie(
-                headers,
-                "BA-tassadar-login.key", &login_key, "/", 31556900,
-            );
-            set_cookie(
-                headers,
-                "login.key", &login_key, "/", 31556900,
-            );
+            set_cookie(headers, "BA-tassadar", &ba_tassadar, "/login", 31556900);
+            set_cookie(headers, "BA-tassadar-login.key", &login_key, "/", 31556900);
+            set_cookie(headers, "login.key", &login_key, "/", 31556900);
             set_cookie(headers, "opt", "1", "/", 31556900);
-            set_cookie(
-                headers,
-                "BA-tassadar-cl", &client_nonce, "/login", 0,
-            );
-            set_cookie(
-                headers,
-                "cl", &client_nonce, "/login", 0,
-            );
+            set_cookie(headers, "BA-tassadar-cl", &client_nonce, "/login", 0);
+            set_cookie(headers, "cl", &client_nonce, "/login", 0);
             resp
         }
         Err(e) => {
@@ -289,10 +267,7 @@ pub async fn srp_proof(
             let mut resp = Redirect::to(&format!("/login/{locale}/password")).into_response();
             let headers = resp.headers_mut();
             headers.insert("authentication-state", "LOGIN".parse().unwrap());
-            headers.insert(
-                "error-code",
-                "INVALID_CREDENTIALS".parse().unwrap(),
-            );
+            headers.insert("error-code", "INVALID_CREDENTIALS".parse().unwrap());
             let _ = e; // error logged by verify_srp_proof
             resp
         }
@@ -300,10 +275,7 @@ pub async fn srp_proof(
 }
 
 /// Verify the SRP proof, returning the account_id on success.
-async fn verify_srp_proof(
-    state: &Arc<AppState>,
-    form: &SrpProofForm,
-) -> Result<i64, AccountError> {
+async fn verify_srp_proof(state: &Arc<AppState>, form: &SrpProofForm) -> Result<i64, AccountError> {
     let public_a = parse_hex_bigint(&form.public_a)?;
     let client_m1 = parse_hex_bigint(&form.client_evidence_m1)?;
 
@@ -359,14 +331,9 @@ pub(crate) fn set_cookie(
     max_age: u32,
 ) {
     let cookie = if max_age > 0 {
-        format!(
-            "{name}={value}; Path={path}; Max-Age={max_age}; Secure; HttpOnly; SameSite=None"
-        )
+        format!("{name}={value}; Path={path}; Max-Age={max_age}; Secure; HttpOnly; SameSite=None")
     } else {
         format!("{name}={value}; Path={path}; Secure; HttpOnly; SameSite=None")
     };
-    headers.append(
-        axum::http::header::SET_COOKIE,
-        cookie.parse().unwrap(),
-    );
+    headers.append(axum::http::header::SET_COOKIE, cookie.parse().unwrap());
 }

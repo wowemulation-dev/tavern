@@ -10,7 +10,7 @@ use std::sync::Arc;
 use axum::body::Body;
 use axum::http::{Method, Request, StatusCode};
 use http_body_util::BodyExt;
-use tavern_account::{registration, AppState};
+use tavern_account::{AppState, registration};
 use tavern_core::srp;
 
 fn db_url() -> Option<String> {
@@ -71,13 +71,7 @@ async fn bnet_srp_login_succeeds() {
 
     // 2. POST /srp/ to get the challenge.
     let app = tavern_account::router(state.clone());
-    let resp = oneshot_json(
-        app,
-        POST,
-        "/bnetserver/login/srp/",
-        login_form(&email, &[]),
-    )
-    .await;
+    let resp = oneshot_json(app, POST, "/bnetserver/login/srp/", login_form(&email, &[])).await;
     assert_eq!(resp.status(), StatusCode::OK);
     let challenge: serde_json::Value = resp_body(resp).await;
     assert_eq!(challenge["version"], 2);
@@ -156,13 +150,7 @@ async fn bnet_srp_wrong_password_rejected() {
 
     // Get a valid challenge with the real account.
     let app = tavern_account::router(state.clone());
-    let resp = oneshot_json(
-        app,
-        POST,
-        "/bnetserver/login/srp/",
-        login_form(&email, &[]),
-    )
-    .await;
+    let resp = oneshot_json(app, POST, "/bnetserver/login/srp/", login_form(&email, &[])).await;
     let challenge: serde_json::Value = resp_body(resp).await;
     let public_b = parse_hex(&challenge, "public_B");
     let salt = hex::decode(challenge["salt"].as_str().unwrap()).unwrap();

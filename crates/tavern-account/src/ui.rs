@@ -84,14 +84,11 @@ pub async fn dashboard(
         .get("x-account-id")
         .and_then(|v| v.to_str().ok())
         .and_then(|s| s.parse().ok())
-        .ok_or_else(|| {
-            AccountError::BadRequest("missing or invalid X-Account-Id header".into())
-        })?;
+        .ok_or_else(|| AccountError::BadRequest("missing or invalid X-Account-Id header".into()))?;
 
-    let account =
-        accounts::find_by_id(&state.pool, account_id)
-            .await?
-            .ok_or(AccountError::NotFound)?;
+    let account = accounts::find_by_id(&state.pool, account_id)
+        .await?
+        .ok_or(AccountError::NotFound)?;
 
     let game_accounts = sqlx::query!(
         "SELECT name FROM game_accounts WHERE account_id = $1 ORDER BY id",

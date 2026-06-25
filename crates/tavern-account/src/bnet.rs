@@ -13,10 +13,10 @@
 
 use std::sync::Arc;
 
+use axum::Json;
 use axum::extract::State;
 use axum::http::StatusCode;
 use axum::response::IntoResponse;
-use axum::Json;
 use num_bigint::BigInt;
 use tracing;
 
@@ -78,17 +78,15 @@ pub async fn post_srp_challenge(
         .input("account_name")
         .ok_or_else(|| AccountError::BadRequest("missing account_name".into()))?;
 
-    let account =
-        accounts::find_by_email(&state.pool, account_name)
-            .await?
-            .ok_or(AccountError::NotFound)?;
+    let account = accounts::find_by_email(&state.pool, account_name)
+        .await?
+        .ok_or(AccountError::NotFound)?;
 
     let cred = credentials::find_by_account_id(&state.pool, account.id)
         .await?
         .ok_or(AccountError::NotFound)?;
 
-    let verifier =
-        BigInt::from_bytes_be(num_bigint::Sign::Plus, &cred.srp_verifier);
+    let verifier = BigInt::from_bytes_be(num_bigint::Sign::Plus, &cred.srp_verifier);
 
     let mut rng = rand::thread_rng();
     let session = srp::ServerSession::new(&state.group, &verifier, &mut rng);
@@ -142,15 +140,18 @@ pub async fn post_login(
     // the SRP proof.
     let key = account_name.to_lowercase();
     let pending = {
-        let mut sessions = state.bnet_sessions.lock().expect("bnet_sessions mutex poisoned");
+        let mut sessions = state
+            .bnet_sessions
+            .lock()
+            .expect("bnet_sessions mutex poisoned");
         sessions.remove(&key)
     };
 
     if let Some(mut pending) = pending {
         // SRP proof verification.
-        let public_a_hex = form.input("public_A").ok_or_else(|| {
-            AccountError::BadRequest("missing public_A for SRP login".into())
-        })?;
+        let public_a_hex = form
+            .input("public_A")
+            .ok_or_else(|| AccountError::BadRequest("missing public_A for SRP login".into()))?;
         let m1_hex = form.input("client_evidence_M1").ok_or_else(|| {
             AccountError::BadRequest("missing client_evidence_M1 for SRP login".into())
         })?;
@@ -187,18 +188,18 @@ pub async fn post_login(
         .input("password")
         .ok_or_else(|| AccountError::BadRequest("missing password".into()))?;
 
-    let account =
-        accounts::find_by_email(&state.pool, account_name)
-            .await?
-            .ok_or(AccountError::NotFound)?;
+    let account = accounts::find_by_email(&state.pool, account_name)
+        .await?
+        .ok_or(AccountError::NotFound)?;
 
     let cred = credentials::find_by_account_id(&state.pool, account.id)
         .await?
         .ok_or(AccountError::NotFound)?;
 
-    let stored_hash = cred.sha_pass_hash.as_deref().ok_or_else(|| {
-        AccountError::BadRequest("no plaintext credential stored".into())
-    })?;
+    let stored_hash = cred
+        .sha_pass_hash
+        .as_deref()
+        .ok_or_else(|| AccountError::BadRequest("no plaintext credential stored".into()))?;
 
     if !crate::registration::verify_plaintext(&account.email, password, stored_hash) {
         return Err(AccountError::InvalidCredentials);
@@ -224,10 +225,9 @@ pub async fn post_game_accounts(
         .input("account_name")
         .ok_or_else(|| AccountError::BadRequest("missing account_name".into()))?;
 
-    let account =
-        accounts::find_by_email(&state.pool, account_name)
-            .await?
-            .ok_or(AccountError::NotFound)?;
+    let account = accounts::find_by_email(&state.pool, account_name)
+        .await?
+        .ok_or(AccountError::NotFound)?;
 
     let rows = sqlx::query!(
         "SELECT name FROM game_accounts WHERE account_id = $1 ORDER BY id",

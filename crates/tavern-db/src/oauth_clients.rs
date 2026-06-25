@@ -71,13 +71,16 @@ mod tests {
         let pool = crate::connect(&url).await.expect("connect");
         crate::run_migrations(&pool).await.expect("migrate");
 
-        let account_settings =
-            find_by_id(&pool, "057adb2af62a4d59904f74754838c4c8")
-                .await
-                .expect("find")
-                .expect("account-settings client seeded");
+        let account_settings = find_by_id(&pool, "057adb2af62a4d59904f74754838c4c8")
+            .await
+            .expect("find")
+            .expect("account-settings client seeded");
         assert!(!account_settings.redirect_uris.is_empty());
-        assert!(account_settings.scopes.contains(&"account.full".to_string()));
+        assert!(
+            account_settings
+                .scopes
+                .contains(&"account.full".to_string())
+        );
         assert!(!account_settings.require_2fa);
 
         let dev_portal = find_by_id(&pool, "d24c87becefa45e788e556ed1f2386e3")
@@ -87,7 +90,10 @@ mod tests {
         assert!(dev_portal.require_2fa);
 
         assert!(
-            find_by_id(&pool, "nonexistent").await.expect("find").is_none(),
+            find_by_id(&pool, "nonexistent")
+                .await
+                .expect("find")
+                .is_none(),
             "unknown client returns None"
         );
     }

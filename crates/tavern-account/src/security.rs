@@ -7,9 +7,9 @@
 
 use std::sync::Arc;
 
+use axum::Json;
 use axum::extract::State;
 use axum::http::StatusCode;
-use axum::Json;
 use serde::Deserialize;
 use tavern_core::srp;
 use tavern_db::{accounts, credentials};
@@ -30,10 +30,9 @@ pub async fn change_password(
     State(state): State<Arc<crate::AppState>>,
     Json(req): Json<PasswordChangeRequest>,
 ) -> Result<StatusCode, AccountError> {
-    let account =
-        accounts::find_by_id(&state.pool, req.account_id)
-            .await?
-            .ok_or(AccountError::NotFound)?;
+    let account = accounts::find_by_id(&state.pool, req.account_id)
+        .await?
+        .ok_or(AccountError::NotFound)?;
 
     let cred = credentials::find_by_account_id(&state.pool, account.id)
         .await?
@@ -45,11 +44,7 @@ pub async fn change_password(
         .as_deref()
         .ok_or_else(|| AccountError::BadRequest("no plaintext credential stored".into()))?;
 
-    if !crate::registration::verify_plaintext(
-        &account.email,
-        &req.old_password,
-        stored_hash,
-    ) {
+    if !crate::registration::verify_plaintext(&account.email, &req.old_password, stored_hash) {
         return Err(AccountError::InvalidCredentials);
     }
 

@@ -10,7 +10,7 @@ use std::sync::Arc;
 use axum::body::Body;
 use axum::http::{Method, Request, StatusCode};
 use http_body_util::BodyExt;
-use tavern_account::{registration, AppState};
+use tavern_account::{AppState, registration};
 use tavern_core::srp;
 
 fn db_url() -> Option<String> {

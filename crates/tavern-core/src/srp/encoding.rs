@@ -107,9 +107,10 @@ mod tests {
         // login uppercased -> SHA-256 -> uppercase hex
         let u = srp_username("danielsreichenbach@tuta.com");
         assert_eq!(u.len(), 64);
-        assert!(u
-            .chars()
-            .all(|c| c.is_ascii_uppercase() || c.is_ascii_digit()));
+        assert!(
+            u.chars()
+                .all(|c| c.is_ascii_uppercase() || c.is_ascii_digit())
+        );
         // Independent recompute.
         let mut h = Sha256::new();
         h.update(b"DANIELSREICHENBACH@TUTA.COM");

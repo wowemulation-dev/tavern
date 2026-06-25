@@ -35,6 +35,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- `.sqlx/` added to `.gitignore`; query cache removed from tracking. CI
+  builds that need offline mode should set `SQLX_OFFLINE=true` and
+  regenerate the cache before building.
 - Updated README status to MVP complete, added running instructions and
   current grant types
 - Filled in `docs/oauth-oidc-implementation.md` with implementation details
@@ -47,6 +50,28 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Authorize endpoint: capture-accurate two-hop redirect (302 → sets
+  `SESSIONID` cookie → strips ST → 303 with code + state), see
+  `docs/plan.md` §D. Both hops now set `SESSIONID` cookies matching
+  A.5–A.6 from the captured trace.
+- Discovery document: added missing `end_session_endpoint`,
+  `device_authorization_endpoint`, `subject_types_supported`; expanded
+  `response_types_supported` from `["code"]` to `["code", "code id_token",
+  "id_token", "token id_token"]` matching the captured OIDC configuration.
+- Userinfo response: all 13 fields from the capture (`sub` as string, `id`,
+  `battletag`, `first_name`, `last_name`, `email`, `mobile_number`,
+  `account_identifier`, `country_id`, `birth_date`, `country_code`,
+  `employee_flag`, `verified_email_address_flag`).
+- Account domain type and `issue_tokens`: `first_name`, `last_name`,
+  `birth_date`, `mobile_number`, `country_id` fields added to `Account`,
+  migration `0006_account_profile_fields`, repository queries, and JWT
+  claims propagation.
+- Bootstrap response (`POST /api/`): `accountId` in camelCase (was
+  snake_case), added `accountCompletion` and `userIp` fields per capture.
+- Management API XSRF enforcement: all `/api/*` endpoints except
+  `POST /api/` (bootstrap) and `GET /api/user` now require
+  `X-XSRF-TOKEN` header matching the `XSRF-TOKEN` cookie. Returns 400
+  on mismatch.
 - `azp` and `aud` claims removed from access tokens per capture (present
   only in ID tokens)
 - Userinfo returns 403 for M2M tokens per capture (was 401)

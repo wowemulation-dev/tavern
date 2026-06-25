@@ -67,9 +67,7 @@ pub async fn oauth_callback(
         "SESSIONID={}; Path=/; Max-Age=1800; Secure; HttpOnly; SameSite=None",
         crate::session::encode_session_id(session_id)
     );
-    let xsrf_cookie = format!(
-        "XSRF-TOKEN={xsrf_token}; Path=/; Secure"
-    );
+    let xsrf_cookie = format!("XSRF-TOKEN={xsrf_token}; Path=/; Secure");
 
     let mut resp = Redirect::to("/").into_response();
     let headers = resp.headers_mut();

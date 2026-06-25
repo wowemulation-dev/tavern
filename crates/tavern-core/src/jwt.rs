@@ -18,7 +18,7 @@ use jsonwebtoken::jwk::{
     RSAKeyParameters, RSAKeyType,
 };
 use jsonwebtoken::{
-    decode, decode_header, encode, Algorithm, DecodingKey, EncodingKey, Header, Validation,
+    Algorithm, DecodingKey, EncodingKey, Header, Validation, decode, decode_header, encode,
 };
 use rsa::pkcs8::DecodePrivateKey;
 use rsa::traits::PublicKeyParts;

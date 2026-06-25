@@ -57,11 +57,20 @@ pub struct PendingChallenge {
 pub fn router(state: std::sync::Arc<AppState>) -> Router {
     Router::new()
         // Browser web login + UI (M7, M10, M12).
-        .route("/login/{locale}/", get(ui::login_page).post(login::submit_email))
+        .route(
+            "/login/{locale}/",
+            get(ui::login_page).post(login::submit_email),
+        )
         .route("/login/srp", post(login::srp_challenge))
-        .route("/login/{locale}/password", get(ui::password_page).post(login::srp_proof))
+        .route(
+            "/login/{locale}/password",
+            get(ui::password_page).post(login::srp_proof),
+        )
         // Game-client bnet login (M8).
-        .route("/bnetserver/login/", get(bnet::get_form).post(bnet::post_login))
+        .route(
+            "/bnetserver/login/",
+            get(bnet::get_form).post(bnet::post_login),
+        )
         .route("/bnetserver/login/srp/", post(bnet::post_srp_challenge))
         .route("/bnetserver/gameAccounts/", post(bnet::post_game_accounts))
         .route(
@@ -71,24 +80,42 @@ pub fn router(state: std::sync::Arc<AppState>) -> Router {
         // Account management API (M10).
         .route("/api/user", get(api::get_user))
         .route("/api/details", get(api::get_details))
-        .route("/api/details/battletag/rules", get(api::get_details_battletag_rules))
+        .route(
+            "/api/details/battletag/rules",
+            get(api::get_details_battletag_rules),
+        )
         .route("/api/security", get(api::get_security))
         .route("/api/security/password", post(security::change_password))
         .route("/api/privacy", get(api::get_privacy))
         .route("/api/privacy/profile", get(api::get_privacy_profile))
         .route("/api/passkeys", get(api::get_passkeys))
         .route("/api/approvals", get(api::get_approvals))
-        .route("/api/account-connections", get(api::get_account_connections))
+        .route(
+            "/api/account-connections",
+            get(api::get_account_connections),
+        )
         .route("/api/overview", get(api::get_overview))
         .route("/api/games-and-subs", get(api::get_games_and_subs))
         .route("/api/classic-games", get(api::get_classic_games))
-        .route("/api/game-account/creation/rules", get(api::get_game_account_creation_rules))
+        .route(
+            "/api/game-account/creation/rules",
+            get(api::get_game_account_creation_rules),
+        )
         .route("/api/time-gated-games", get(api::get_time_gated_games))
         .route("/api/env", get(api::get_env))
         .route("/api/location/url", get(api::get_location_url))
-        .route("/api/location/country-list", get(api::get_location_country_list))
-        .route("/api/location/country-address-metadata", get(api::get_location_country_address_metadata))
-        .route("/api/communication-preferences", get(api::get_communication_preferences))
+        .route(
+            "/api/location/country-list",
+            get(api::get_location_country_list),
+        )
+        .route(
+            "/api/location/country-address-metadata",
+            get(api::get_location_country_address_metadata),
+        )
+        .route(
+            "/api/communication-preferences",
+            get(api::get_communication_preferences),
+        )
         // Commerce stubs.
         .route("/api/transactions", get(api::get_transactions))
         .route("/api/wallet", get(api::get_wallet))
@@ -101,7 +128,10 @@ pub fn router(state: std::sync::Arc<AppState>) -> Router {
         // SSR UI (M10).
         .route("/overview", get(ui::dashboard))
         // OAuth code callback (M13).
-        .route("/callback/oauth2/code/account-settings", get(callback::oauth_callback))
+        .route(
+            "/callback/oauth2/code/account-settings",
+            get(callback::oauth_callback),
+        )
         .with_state(state)
 }
 

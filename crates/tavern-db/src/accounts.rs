@@ -23,8 +23,13 @@ struct AccountRow {
     email_verified: bool,
     battletag: String,
     country_code: String,
+    country_id: Option<i32>,
     region: i16,
     locale: String,
+    first_name: Option<String>,
+    last_name: Option<String>,
+    birth_date: Option<String>,
+    mobile_number: Option<String>,
     created_at: DateTime<Utc>,
     updated_at: DateTime<Utc>,
 }
@@ -37,8 +42,13 @@ impl From<AccountRow> for Account {
             email_verified: row.email_verified,
             battletag: row.battletag,
             country_code: row.country_code,
+            country_id: row.country_id,
             region: row.region,
             locale: row.locale,
+            first_name: row.first_name,
+            last_name: row.last_name,
+            birth_date: row.birth_date,
+            mobile_number: row.mobile_number,
             created_at: row.created_at,
             updated_at: row.updated_at,
         }
@@ -56,8 +66,9 @@ where
         r#"
         INSERT INTO accounts (email)
         VALUES ($1)
-        RETURNING id, email, email_verified, battletag, country_code, region,
-                  locale, created_at, updated_at
+        RETURNING id, email, email_verified, battletag, country_code, country_id,
+                  region, locale, first_name, last_name, birth_date, mobile_number,
+                  created_at, updated_at
         "#,
         email
     )
@@ -74,8 +85,9 @@ where
     let row = sqlx::query_as!(
         AccountRow,
         r#"
-        SELECT id, email, email_verified, battletag, country_code, region,
-               locale, created_at, updated_at
+        SELECT id, email, email_verified, battletag, country_code, country_id,
+               region, locale, first_name, last_name, birth_date, mobile_number,
+               created_at, updated_at
         FROM accounts
         WHERE id = $1
         "#,
@@ -95,8 +107,9 @@ where
     let row = sqlx::query_as!(
         AccountRow,
         r#"
-        SELECT id, email, email_verified, battletag, country_code, region,
-               locale, created_at, updated_at
+        SELECT id, email, email_verified, battletag, country_code, country_id,
+               region, locale, first_name, last_name, birth_date, mobile_number,
+               created_at, updated_at
         FROM accounts
         WHERE email = $1::citext
         "#,
@@ -121,20 +134,31 @@ where
             email_verified = $3,
             battletag = $4,
             country_code = $5,
-            region = $6,
-            locale = $7,
+            country_id = $6,
+            region = $7,
+            locale = $8,
+            first_name = $9,
+            last_name = $10,
+            birth_date = $11,
+            mobile_number = $12,
             updated_at = NOW()
         WHERE id = $1
-        RETURNING id, email, email_verified, battletag, country_code, region,
-                  locale, created_at, updated_at
+        RETURNING id, email, email_verified, battletag, country_code, country_id,
+                  region, locale, first_name, last_name, birth_date, mobile_number,
+                  created_at, updated_at
         "#,
         account.id,
         account.email.as_str(),
         account.email_verified,
         account.battletag.as_str(),
         account.country_code.as_str(),
+        account.country_id,
         account.region,
         account.locale.as_str(),
+        account.first_name.as_deref(),
+        account.last_name.as_deref(),
+        account.birth_date.as_deref(),
+        account.mobile_number.as_deref(),
     )
     .fetch_optional(executor)
     .await?;
@@ -163,9 +187,7 @@ mod tests {
         crate::run_migrations(&pool).await.expect("migrate");
         let mut tx = pool.begin().await.expect("begin tx");
 
-        let created = create(&mut *tx, "repo@example.com")
-            .await
-            .expect("create");
+        let created = create(&mut *tx, "repo@example.com").await.expect("create");
         assert!(created.id > 0);
         assert_eq!(created.email, "repo@example.com");
         assert_eq!(created.region, 0);

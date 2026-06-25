@@ -55,10 +55,7 @@ where
 }
 
 /// Find a session by its id.
-pub async fn find_by_id<'e, E>(
-    executor: E,
-    session_id: Uuid,
-) -> Result<Option<Session>, DbError>
+pub async fn find_by_id<'e, E>(executor: E, session_id: Uuid) -> Result<Option<Session>, DbError>
 where
     E: Executor<'e, Database = sqlx::Postgres>,
 {
@@ -70,6 +67,27 @@ where
         WHERE session_id = $1
         "#,
         session_id,
+    )
+    .fetch_optional(executor)
+    .await?;
+    Ok(row.map(Session::from))
+}
+
+/// Find the most recent non-expired session, typically for resolving the
+/// SESSIONID cookie after the first hop of the OAuth authorize redirect.
+pub async fn find_recent<'e, E>(executor: E) -> Result<Option<Session>, DbError>
+where
+    E: Executor<'e, Database = sqlx::Postgres>,
+{
+    let row = sqlx::query_as!(
+        SessionRow,
+        r#"
+        SELECT session_id, account_id, expires_at, created_at, user_agent, ip
+        FROM sessions
+        WHERE expires_at > NOW()
+        ORDER BY created_at DESC
+        LIMIT 1
+        "#,
     )
     .fetch_optional(executor)
     .await?;
@@ -130,9 +148,7 @@ mod tests {
         assert_eq!(found.account_id, account.id);
         assert_eq!(found.user_agent.as_deref(), Some("test-agent"));
 
-        let deleted = delete(&mut *tx, session.session_id)
-            .await
-            .expect("delete");
+        let deleted = delete(&mut *tx, session.session_id).await.expect("delete");
         assert!(deleted);
 
         tx.rollback().await.expect("rollback");

@@ -11,7 +11,7 @@ use std::sync::Arc;
 use axum::body::Body;
 use axum::http::{HeaderMap, Method, Request, StatusCode};
 use http_body_util::BodyExt;
-use tavern_account::{registration, AppState};
+use tavern_account::{AppState, registration};
 use tavern_core::srp;
 
 fn db_url() -> Option<String> {
@@ -50,6 +50,9 @@ async fn api_returns_account_data() {
 
     let mut headers = HeaderMap::new();
     headers.insert("x-account-id", account_id.to_string().parse().unwrap());
+    // XSRF double-submit for protected endpoints.
+    headers.insert("cookie", "XSRF-TOKEN=test-token".parse().unwrap());
+    headers.insert("x-xsrf-token", "test-token".parse().unwrap());
 
     // GET /api/user
     let app = tavern_account::router(state.clone());
@@ -60,21 +63,32 @@ async fn api_returns_account_data() {
 
     // GET /api/details
     let app = tavern_account::router(state.clone());
-    let resp = send(app, Method::GET, "/api/details", None, Some(headers.clone())).await;
+    let resp = send(
+        app,
+        Method::GET,
+        "/api/details",
+        None,
+        Some(headers.clone()),
+    )
+    .await;
     assert_eq!(resp.status(), StatusCode::OK);
     let details: serde_json::Value = resp_json(resp).await;
     assert_eq!(details["account_id"], account_id);
 
     // GET /api/overview
     let app = tavern_account::router(state.clone());
-    let resp = send(app, Method::GET, "/api/overview", None, Some(headers.clone())).await;
+    let resp = send(
+        app,
+        Method::GET,
+        "/api/overview",
+        None,
+        Some(headers.clone()),
+    )
+    .await;
     assert_eq!(resp.status(), StatusCode::OK);
     let overview: serde_json::Value = resp_json(resp).await;
     assert!(
-        !overview["game_accounts"]
-            .as_array()
-            .unwrap()
-            .is_empty(),
+        !overview["game_accounts"].as_array().unwrap().is_empty(),
         "registration must create a game account"
     );
 
@@ -119,7 +133,11 @@ async fn password_change_rewrites_both_schemes() {
         None,
     )
     .await;
-    assert_eq!(resp.status(), StatusCode::OK, "password change must succeed");
+    assert_eq!(
+        resp.status(),
+        StatusCode::OK,
+        "password change must succeed"
+    );
 
     // Wrong old password is rejected.
     let app = tavern_account::router(state.clone());

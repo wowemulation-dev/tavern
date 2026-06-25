@@ -10,7 +10,7 @@ use chrono::{Duration, Utc};
 use tavern_core::ServiceTicket;
 use tavern_db::service_tickets;
 
-use crate::{registration, AccountError};
+use crate::{AccountError, registration};
 
 /// Mint a one-time login ticket for the given account. The ticket expires after
 /// 5 minutes and is consumed atomically by the first caller that validates it.

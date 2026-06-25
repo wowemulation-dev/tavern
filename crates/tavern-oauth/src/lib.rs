@@ -14,13 +14,15 @@
 use std::sync::Arc;
 
 use axum::extract::{Form, Query, State};
-use axum::http::{HeaderMap, StatusCode};
+use axum::http::{HeaderMap, StatusCode, header};
 use axum::response::{IntoResponse, Redirect, Response};
 use axum::routing::{get, post};
 use axum::{Json, Router};
+use chrono::{Duration, Utc};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use tavern_core::jwt::{self, Claims, JwtError, SigningKeys};
+use uuid::Uuid;
 
 /// Shared application state for the OAuth provider.
 pub struct OAuthState {
@@ -168,12 +170,15 @@ impl IntoResponse for OAuthError {
 struct Discovery {
     issuer: String,
     authorization_endpoint: String,
+    end_session_endpoint: String,
     token_endpoint: String,
     userinfo_endpoint: String,
     jwks_uri: String,
     revocation_endpoint: String,
     introspection_endpoint: String,
+    device_authorization_endpoint: String,
     response_types_supported: Vec<String>,
+    subject_types_supported: Vec<String>,
     grant_types_supported: Vec<String>,
     id_token_signing_alg_values_supported: Vec<String>,
     scopes_supported: Vec<String>,
@@ -185,12 +190,20 @@ async fn discovery(State(state): State<Arc<OAuthState>>) -> impl IntoResponse {
     Json(Discovery {
         issuer: base.clone(),
         authorization_endpoint: format!("{base}/authorize"),
+        end_session_endpoint: format!("{base}/logout"),
         token_endpoint: format!("{base}/token"),
         userinfo_endpoint: format!("{base}/userinfo"),
         jwks_uri: format!("{base}/jwks/certs"),
         revocation_endpoint: format!("{base}/revoke"),
         introspection_endpoint: format!("{base}/v2/check_token"),
-        response_types_supported: vec!["code".into()],
+        device_authorization_endpoint: format!("{base}/device/code"),
+        response_types_supported: vec![
+            "code".into(),
+            "code id_token".into(),
+            "id_token".into(),
+            "token id_token".into(),
+        ],
+        subject_types_supported: vec!["public".into(), "pairwise".into()],
         grant_types_supported: vec![
             "authorization_code".into(),
             "refresh_token".into(),
@@ -237,21 +250,78 @@ struct AuthorizeParams {
 
 async fn authorize(
     State(state): State<Arc<OAuthState>>,
+    headers: HeaderMap,
     Query(params): Query<AuthorizeParams>,
 ) -> Result<axum::response::Response, OAuthError> {
-    // Consume the login ticket (from the account-server's SRP login).
-    // The real flow is two-hop (ST → 302 → 303), but that requires session
-    // cookie resolution (M13). For the MVP we do single-hop: consume ST,
-    // mint code, 303 to callback. The code format matches the capture.
-    let st = params
-        .st
-        .as_deref()
-        .ok_or_else(|| OAuthError::invalid_request("missing ST (login ticket)"))?;
+    // Two-hop redirect matching the capture (A.5–A.6):
+    // 1. First hop with ST: consume ticket → create oauth session →
+    //    302 to same URL without ST. Sets SESSIONID cookie.
+    // 2. Second hop without ST: resolve SESSIONID → mint code →
+    //    303 to redirect_uri with code.
+    if params.st.is_some() {
+        return handle_authorize_first_hop(&state, &params).await;
+    }
+    handle_authorize_second_hop(&state, &params, &headers).await
+}
+
+/// First hop: consume the login ticket (ST), create an oauth authorize
+/// session, set SESSIONID cookie, and 302 back to /authorize without the ST.
+async fn handle_authorize_first_hop(
+    state: &OAuthState,
+    params: &AuthorizeParams,
+) -> Result<Response, OAuthError> {
+    let st = params.st.as_deref().unwrap();
 
     let account_id = tavern_db::service_tickets::consume(&state.pool, st)
         .await?
         .map(|t| t.account_id)
         .ok_or_else(|| OAuthError::invalid_grant("login ticket expired or already used"))?;
+
+    // Validate the client exists before creating a session.
+    let client = tavern_db::oauth_clients::find_by_id(&state.pool, &params.client_id)
+        .await?
+        .ok_or_else(|| OAuthError::invalid_client("unknown client_id"))?;
+
+    if !client.redirect_uris.contains(&params.redirect_uri) {
+        return Err(OAuthError::invalid_request("invalid redirect_uri"));
+    }
+
+    // Create a short-lived OAuth authorize session (2 min per capture).
+    let session_id = Uuid::new_v4();
+    let session = tavern_core::Session {
+        session_id,
+        account_id,
+        expires_at: Utc::now() + Duration::minutes(2),
+        created_at: Utc::now(),
+        user_agent: None,
+        ip: None,
+    };
+    tavern_db::sessions::insert(&state.pool, &session).await?;
+
+    // Build the redirect URL: strip ST, preserve all other params.
+    let redirect_url = build_authorize_url_without_st(params);
+
+    let mut resp = Redirect::to(&redirect_url).into_response();
+    // Override 303 status to 302 (Found) matching the capture.
+    *resp.status_mut() = StatusCode::FOUND;
+    let headers = resp.headers_mut();
+    let session_cookie = format!(
+        "SESSIONID={}; Path=/; Max-Age=120; Secure; HttpOnly; SameSite=None",
+        base64_encode_uuid(session_id)
+    );
+    headers.append(header::SET_COOKIE, session_cookie.parse().unwrap());
+
+    Ok(resp)
+}
+
+/// Second hop: resolve the oauth authorize session from SESSIONID cookie,
+/// mint an authorization code, and 303 to the client's redirect_uri.
+async fn handle_authorize_second_hop(
+    state: &OAuthState,
+    params: &AuthorizeParams,
+    headers: &HeaderMap,
+) -> Result<Response, OAuthError> {
+    let account_id = resolve_authorize_session(state, headers).await?;
 
     // Validate the client.
     let client = tavern_db::oauth_clients::find_by_id(&state.pool, &params.client_id)
@@ -271,8 +341,6 @@ async fn authorize(
         }
     }
 
-    // Generate authorization code in the captured format:
-    // <REGION>STP<40-uppercase-alnum> (e.g. USSTPABC...).
     let code = format_authorization_code("US");
     let auth_code = tavern_core::AuthorizationCode {
         code: code.clone(),
@@ -280,20 +348,98 @@ async fn authorize(
         account_id,
         scope: params.scope.clone(),
         redirect_uri: params.redirect_uri.clone(),
-        code_challenge: params.code_challenge,
+        code_challenge: params.code_challenge.clone(),
         nonce: None,
-        expires_at: chrono::Utc::now() + chrono::Duration::minutes(10),
+        expires_at: Utc::now() + Duration::minutes(10),
         used: false,
     };
     tavern_db::authorization_codes::insert(&state.pool, &auth_code).await?;
 
-    // Build the redirect URL (303 to callback with code + state).
     let mut url = format!("{}?code={}", params.redirect_uri, code);
     if let Some(s) = &params.state {
         url.push_str(&format!("&state={s}"));
     }
 
-    Ok(Redirect::to(&url).into_response())
+    // Set a SESSIONID cookie on the second hop (capture A.6: both hops set it).
+    // This creates a persistent OAuth session so the user can re-authorize
+    // without re-logging in.
+    let oauth_session_id = Uuid::new_v4();
+    let oauth_session = tavern_core::Session {
+        session_id: oauth_session_id,
+        account_id,
+        expires_at: Utc::now() + Duration::minutes(30),
+        created_at: Utc::now(),
+        user_agent: None,
+        ip: None,
+    };
+    tavern_db::sessions::insert(&state.pool, &oauth_session).await?;
+
+    let mut resp = Redirect::to(&url).into_response();
+    let headers = resp.headers_mut();
+    let session_cookie = format!(
+        "SESSIONID={}; Path=/; Max-Age=1800; Secure; HttpOnly; SameSite=None",
+        base64_encode_uuid(oauth_session_id)
+    );
+    headers.append(header::SET_COOKIE, session_cookie.parse().unwrap());
+
+    Ok(resp)
+}
+
+/// Resolve the account_id from the SESSIONID cookie.
+/// For the first OAuth authorize hop, the session was just created by
+/// handle_authorize_first_hop. The browser sends the SESSIONID cookie on
+/// the second request.
+async fn resolve_authorize_session(
+    state: &OAuthState,
+    headers: &HeaderMap,
+) -> Result<i64, OAuthError> {
+    // Extract the SESSIONID cookie.
+    let session_id = extract_oauth_session_id(headers)?;
+
+    let session = tavern_db::sessions::find_by_id(&state.pool, session_id)
+        .await?
+        .ok_or_else(|| OAuthError::invalid_grant("authorize session expired or not found"))?;
+
+    if session.expires_at < Utc::now() {
+        return Err(OAuthError::invalid_grant("authorize session expired"));
+    }
+
+    // Delete the session after consumption (one-time use for authorize flow).
+    let _ = tavern_db::sessions::delete(&state.pool, session_id).await;
+
+    Ok(session.account_id)
+}
+
+/// Extract a base64-encoded UUID SESSIONID from the Cookie header, then
+/// delete it (one-time use for bridging the authorize two-hop).
+fn extract_oauth_session_id(headers: &HeaderMap) -> Result<Uuid, OAuthError> {
+    let raw = extract_cookie(headers, "SESSIONID")
+        .ok_or_else(|| OAuthError::invalid_grant("missing SESSIONID cookie"))?;
+    decode_session_id(&raw).ok_or_else(|| OAuthError::invalid_grant("invalid SESSIONID format"))
+}
+
+/// Build the authorize URL without the ST parameter, preserving all others.
+fn build_authorize_url_without_st(params: &AuthorizeParams) -> String {
+    let mut url = format!(
+        "/authorize?client_id={}&redirect_uri={}",
+        params.client_id, params.redirect_uri
+    );
+    if !params.response_type.is_empty() {
+        url.push_str(&format!("&response_type={}", params.response_type));
+    }
+    if !params.scope.is_empty() {
+        url.push_str(&format!("&scope={}", params.scope));
+    }
+    if let Some(ref s) = params.state {
+        url.push_str(&format!("&state={s}"));
+    }
+    if let Some(ref c) = params.code_challenge {
+        url.push_str(&format!("&code_challenge={c}"));
+    }
+    if let Some(ref m) = params.code_challenge_method {
+        url.push_str(&format!("&code_challenge_method={m}"));
+    }
+    url
 }
 
 // --- Token (RFC 6749 §4.1.3 + §6 + §4.4 + RFC 8693) ---
@@ -436,8 +582,7 @@ async fn handle_refresh_grant(
     // Rotate: revoke the old token.
     tavern_db::refresh_tokens::revoke(&state.pool, rt).await?;
 
-    let tokens =
-        issue_tokens(state, stored.account_id, &stored.client_id, &stored.scope).await?;
+    let tokens = issue_tokens(state, stored.account_id, &stored.client_id, &stored.scope).await?;
     Ok(Json(tokens))
 }
 
@@ -452,7 +597,10 @@ async fn handle_client_credentials_grant(
         .await?
         .ok_or_else(|| OAuthError::invalid_client("unknown client_id"))?;
 
-    if !client.allowed_grants.contains(&"client_credentials".to_string()) {
+    if !client
+        .allowed_grants
+        .contains(&"client_credentials".to_string())
+    {
         return Err(OAuthError::unsupported_grant_type(
             "client is not authorized for the client_credentials grant",
         ));
@@ -491,10 +639,10 @@ async fn handle_client_credentials_grant(
         programs: Some(vec![]),
         env: Some("prod".to_string()),
         active: Some(true),
-            account_authorities: Some(vec![]),
-            client_authorities: Some(vec![]),
-            account_id: None,
-            username: None,
+        account_authorities: Some(vec![]),
+        client_authorities: Some(vec![]),
+        account_id: None,
+        username: None,
     };
     let access_token = jwt::sign(&claims, state.signing_keys.active())?;
 
@@ -520,8 +668,9 @@ async fn handle_token_exchange(
 
     // RFC 8693: exchange a BGS JWT (subject_token) for a DPLT (access token).
     let jwks = state.signing_keys.jwks();
-    let claims = jwt::verify(subject_token, &state.issuer, &jwks)
-        .map_err(|e| OAuthError::invalid_grant(format!("subject_token verification failed: {e}")))?;
+    let claims = jwt::verify(subject_token, &state.issuer, &jwks).map_err(|e| {
+        OAuthError::invalid_grant(format!("subject_token verification failed: {e}"))
+    })?;
 
     let client_id = resolved_client_id;
     let scope = req.scope.as_deref().unwrap_or("");
@@ -606,11 +755,11 @@ async fn issue_tokens(
         battle_tag: account.battletag.clone(),
         country_code: account.country_code.clone(),
         account_identifier: account.email.to_uppercase(),
-        first_name: None,
-        last_name: None,
-        birth_date: None,
-        mobile_number: None,
-        country_id: None,
+        first_name: account.first_name.clone(),
+        last_name: account.last_name.clone(),
+        birth_date: account.birth_date.clone(),
+        mobile_number: account.mobile_number.clone(),
+        country_id: account.country_id,
         verified_email_address_flag: Some(account.email_verified),
         employee_flag: Some(false),
         aud: None,
@@ -618,15 +767,21 @@ async fn issue_tokens(
         nonce: None,
         at_hash: None,
         client_roles: Some(vec!["ROLE_USER".to_string()]),
-        account_roles: Some(vec!["IS_AUTHENTICATED_FULLY".to_string(), "ROLE_USER".to_string()]),
-        authorities: Some(vec!["IS_AUTHENTICATED_FULLY".to_string(), "ROLE_USER".to_string()]),
+        account_roles: Some(vec![
+            "IS_AUTHENTICATED_FULLY".to_string(),
+            "ROLE_USER".to_string(),
+        ]),
+        authorities: Some(vec![
+            "IS_AUTHENTICATED_FULLY".to_string(),
+            "ROLE_USER".to_string(),
+        ]),
         programs: Some(vec!["ALL".to_string()]),
         env: Some("prod".to_string()),
         active: Some(true),
-            account_authorities: Some(vec![]),
-            client_authorities: Some(vec![]),
-            account_id: None,
-            username: None,
+        account_authorities: Some(vec![]),
+        client_authorities: Some(vec![]),
+        account_id: None,
+        username: None,
     };
 
     let access_token = jwt::sign(&access_claims, state.signing_keys.active())?;
@@ -671,30 +826,32 @@ async fn userinfo(
     let jwks = state.signing_keys.jwks();
     let claims = jwt::verify(&token, &state.issuer, &jwks)?;
 
-    let account_id: i64 = claims
-        .sub
-        .parse()
-        .map_err(|_| {
-            // Capture: userinfo returns 403 for M2M tokens (client_credentials).
-            OAuthError {
-                code: "insufficient_scope",
-                description: "token does not have user identity".into(),
-                status: StatusCode::FORBIDDEN,
-            }
-        })?;
+    let account_id: i64 = claims.sub.parse().map_err(|_| {
+        // Capture: userinfo returns 403 for M2M tokens (client_credentials).
+        OAuthError {
+            code: "insufficient_scope",
+            description: "token does not have user identity".into(),
+            status: StatusCode::FORBIDDEN,
+        }
+    })?;
     let account = tavern_db::accounts::find_by_id(&state.pool, account_id)
         .await?
         .ok_or_else(|| OAuthError::invalid_token("account not found"))?;
 
     Ok(Json(serde_json::json!({
-        "sub": account.id,
+        "sub": account.id.to_string(),
         "id": account.id,
         "battletag": account.battletag,
-        "country_code": account.country_code,
+        "first_name": account.first_name,
+        "last_name": account.last_name,
         "email": account.email.to_uppercase(),
+        "mobile_number": account.mobile_number,
         "account_identifier": account.email.to_uppercase(),
-        "verified_email_address_flag": account.email_verified,
+        "country_id": account.country_id,
+        "birth_date": account.birth_date,
+        "country_code": account.country_code,
         "employee_flag": false,
+        "verified_email_address_flag": account.email_verified,
     })))
 }
 
@@ -839,9 +996,40 @@ fn base64_url_encode(bytes: &[u8]) -> String {
     base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(bytes)
 }
 
+/// Extract a cookie value by name from the Cookie header.
+fn extract_cookie(headers: &HeaderMap, name: &str) -> Option<String> {
+    let cookie_header = headers.get(axum::http::header::COOKIE)?.to_str().ok()?;
+    for pair in cookie_header.split(';') {
+        let pair = pair.trim();
+        if let Some((k, v)) = pair.split_once('=') {
+            if k == name {
+                return Some(v.to_string());
+            }
+        }
+    }
+    None
+}
+
+/// Base64-encode a UUID (standard base64, matching the capture's SESSIONID format).
+fn base64_encode_uuid(uuid: Uuid) -> String {
+    use base64::Engine;
+    base64::engine::general_purpose::STANDARD.encode(uuid.to_string())
+}
+
+/// Decode a SESSIONID value: base64-encoded UUID or plain UUID.
+fn decode_session_id(raw: &str) -> Option<Uuid> {
+    use base64::Engine;
+    if let Ok(uuid) = Uuid::parse_str(raw) {
+        return Some(uuid);
+    }
+    let bytes = base64::engine::general_purpose::STANDARD.decode(raw).ok()?;
+    let s = std::str::from_utf8(&bytes).ok()?;
+    Uuid::parse_str(s).ok()
+}
+
 /// Generate an authorization code in the captured format:
-/// `<REGION>STP<40-uppercase-alphanumeric>`. The region is a 2-letter code;
-/// the random part is 40 uppercase alphanumeric chars (matching the capture's
+/// `<REGION>STP<34-uppercase-alphanumeric>`. The region is a 2-letter code;
+/// the random part produces a 34-character total (matching the capture's
 /// `KRSTPFJSTPJKQ6VFFEGAONXJGN94KKM8FA`).
 fn format_authorization_code(region: &str) -> String {
     use rand::RngCore;

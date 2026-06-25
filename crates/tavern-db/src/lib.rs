@@ -16,8 +16,8 @@ pub mod refresh_tokens;
 pub mod service_tickets;
 pub mod sessions;
 
-use sqlx::postgres::PgPoolOptions;
 use sqlx::PgPool;
+use sqlx::postgres::PgPoolOptions;
 use thiserror::Error;
 
 /// Re-export so callers depend on one crate without a separate `sqlx` import.
@@ -83,12 +83,11 @@ mod tests {
         // Use a transaction and roll back so repeated runs leave no rows.
         let mut tx = pool.begin().await.expect("begin tx");
 
-        let (id,): (i64,) =
-            sqlx::query_as("INSERT INTO accounts (email) VALUES ($1) RETURNING id")
-                .bind("round-trip@example.com")
-                .fetch_one(&mut *tx)
-                .await
-                .expect("insert account");
+        let (id,): (i64,) = sqlx::query_as("INSERT INTO accounts (email) VALUES ($1) RETURNING id")
+            .bind("round-trip@example.com")
+            .fetch_one(&mut *tx)
+            .await
+            .expect("insert account");
 
         assert!(id > 0);
 

@@ -131,13 +131,7 @@ mod tests {
         let salt = [0u8; 16];
         let verifier = [1u8; 32];
         upsert(
-            &mut *tx,
-            account.id,
-            &salt,
-            &verifier,
-            15_000,
-            1,
-            "aabbccdd",
+            &mut *tx, account.id, &salt, &verifier, 15_000, 1, "aabbccdd",
         )
         .await
         .expect("upsert credential");

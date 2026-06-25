@@ -20,9 +20,16 @@ pub struct Account {
     pub battletag: String,
     /// ISO 3166-1 alpha-3 country code.
     pub country_code: String,
+    /// ISO 3166-1 numeric country id.
+    pub country_id: Option<i32>,
     pub region: i16,
     /// Client locale, for example `enUS`.
     pub locale: String,
+    pub first_name: Option<String>,
+    pub last_name: Option<String>,
+    /// ISO date (`YYYY-MM-DD`).
+    pub birth_date: Option<String>,
+    pub mobile_number: Option<String>,
     pub created_at: DateTime<Utc>,
     pub updated_at: DateTime<Utc>,
 }
