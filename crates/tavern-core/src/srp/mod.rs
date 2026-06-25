@@ -31,7 +31,7 @@ use num_traits::Zero;
 use rand::Rng;
 use sha2::{Digest, Sha256};
 
-pub(crate) use encoding::{FIELD_WIDTH, pad_be_fixed, signed_be, unsigned_be};
+pub(crate) use encoding::{pad_be_fixed, signed_be, unsigned_be, FIELD_WIDTH};
 
 /// A fresh random salt (32 bytes).
 pub fn generate_salt() -> [u8; 32] {
@@ -197,7 +197,11 @@ impl ServerSession {
         hasher.update(signed_be(&s));
         let our_m1 = unsigned_be(&hasher.finalize());
 
-        if &our_m1 == client_m1 { Some(s) } else { None }
+        if &our_m1 == client_m1 {
+            Some(s)
+        } else {
+            None
+        }
     }
 
     /// Compute the server evidence `M2 = SHA256( signed_be(A) || signed_be(M1)

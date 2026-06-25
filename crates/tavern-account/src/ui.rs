@@ -12,7 +12,6 @@ use askama::Template;
 use axum::extract::{Path, State};
 use axum::response::{Html, IntoResponse, Response};
 
-use tavern_db::accounts;
 
 use crate::AccountError;
 
@@ -28,22 +27,11 @@ pub struct LoginPage {
 #[template(path = "landing.html")]
 pub struct LandingPage;
 
-/// The account dashboard template.
+/// The account dashboard SPA template (no template variables — all data is
+/// loaded by the SPA JavaScript via /api/ endpoints).
 #[derive(Template)]
 #[template(path = "dashboard.html")]
-pub struct DashboardPage {
-    pub account_id: i64,
-    pub battletag: String,
-    pub email: String,
-    pub country_code: String,
-    pub region: String,
-    pub game_accounts: Vec<GameAccountView>,
-}
-
-pub struct GameAccountView {
-    pub name: String,
-    pub expansion: u32,
-}
+pub struct DashboardPage;
 
 /// `GET /` — landing page with sign-in and registration links.
 pub async fn landing() -> impl IntoResponse {
@@ -101,14 +89,36 @@ fn base64_pam_payload() -> String {
     base64::engine::general_purpose::STANDARD.encode(bytes)
 }
 
-/// `GET /overview` — the account dashboard. Redirects to login if
-/// unauthenticated.
+/// `GET /logout` — clear the session and redirect to the landing page.
+pub async fn logout(
+    State(state): State<Arc<crate::AppState>>,
+    headers: axum::http::HeaderMap,
+) -> impl IntoResponse {
+    if let Some(session_id) = crate::session::extract_session_id(&headers) {
+        let _ = tavern_db::sessions::delete(&state.pool, session_id).await;
+        tracing::info!(%session_id, "web session ended");
+    }
+    (
+        axum::http::StatusCode::FOUND,
+        [
+            (axum::http::header::LOCATION, "/"),
+            (
+                axum::http::header::SET_COOKIE,
+                "SESSIONID=; Path=/; Max-Age=0; Secure; HttpOnly",
+            ),
+        ],
+    )
+}
+
+/// `GET /overview` — the account dashboard SPA. Redirects to login if
+/// unauthenticated. The SPA loads all data via /api/ endpoints.
 pub async fn dashboard(
     State(state): State<Arc<crate::AppState>>,
     headers: axum::http::HeaderMap,
 ) -> Result<Response, AccountError> {
-    // Resolve account from SESSIONID cookie or X-Account-Id header.
-    let account_id = if let Ok(id) = crate::session::resolve_session(&state, &headers).await {
+    // Only check that the user has a valid session — the SPA handles
+    // all data loading and rendering client-side.
+    let _account_id = if let Ok(id) = crate::session::resolve_session(&state, &headers).await {
         id
     } else if let Some(id) = headers
         .get("x-account-id")
@@ -120,36 +130,11 @@ pub async fn dashboard(
         return Ok(axum::response::Redirect::to("/login/en/").into_response());
     };
 
-    let account = accounts::find_by_id(&state.pool, account_id)
-        .await?
-        .ok_or(AccountError::NotFound)?;
-
-    let game_accounts = sqlx::query!(
-        "SELECT name FROM game_accounts WHERE account_id = $1 ORDER BY id",
-        account.id,
-    )
-    .fetch_all(&state.pool)
-    .await?;
-
-    let page = DashboardPage {
-        account_id: account.id,
-        battletag: account.battletag,
-        email: account.email,
-        country_code: account.country_code,
-        region: match account.region {
-            1 => "EU".to_string(),
-            2 => "KR".to_string(),
-            3 => "TW".to_string(),
-            _ => "US".to_string(),
-        },
-        game_accounts: game_accounts
-            .into_iter()
-            .map(|r| GameAccountView {
-                name: r.name,
-                expansion: 4,
-            })
-            .collect(),
-    };
-
-    Ok(Html(page.render().unwrap_or_default()).into_response())
+    let mut resp = Html(DashboardPage.render().unwrap_or_default()).into_response();
+    // Set XSRF-TOKEN cookie so the SPA can call /api/* endpoints.
+    let xsrf_token = uuid::Uuid::new_v4().to_string();
+    let xsrf_cookie = format!("XSRF-TOKEN={xsrf_token}; Path=/; Secure");
+    resp.headers_mut()
+        .append(axum::http::header::SET_COOKIE, xsrf_cookie.parse().unwrap());
+    Ok(resp)
 }

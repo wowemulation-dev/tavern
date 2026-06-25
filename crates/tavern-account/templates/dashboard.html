@@ -5,186 +5,461 @@
         <meta name="viewport" content="width=device-width, initial-scale=1" />
         <title>Account - Tavern</title>
         <style>
+            * {
+                margin: 0;
+                padding: 0;
+                box-sizing: border-box;
+            }
             body {
-                font-family:
-                    -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+                font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
                 background: #0e1a2b;
                 color: #fff;
-                margin: 0;
-                padding: 2rem;
-            }
-            .container {
-                max-width: 800px;
-                margin: 0 auto;
+                min-height: 100vh;
             }
             .top-bar {
+                background: #162236;
+                padding: 0.75rem 2rem;
                 display: flex;
                 justify-content: space-between;
                 align-items: center;
-                margin-bottom: 1rem;
+                border-bottom: 1px solid #2a3a52;
             }
-            .top-bar a,
-            .top-bar button {
+            .top-bar .brand {
+                font-size: 1.125rem;
+                font-weight: 700;
+                color: #00aeff;
+            }
+            .top-bar .user-info {
+                display: flex;
+                align-items: center;
+                gap: 1rem;
+            }
+            .top-bar .battletag {
                 color: #9fb3c8;
-                text-decoration: none;
                 font-size: 0.875rem;
+            }
+            .top-bar button {
                 background: none;
                 border: 1px solid #2a3a52;
-                border-radius: 4px;
+                color: #9fb3c8;
                 padding: 0.375rem 0.75rem;
+                border-radius: 4px;
                 cursor: pointer;
+                font-size: 0.875rem;
             }
-            .top-bar a:hover,
             .top-bar button:hover {
                 background: #1a2a3a;
+                color: #fff;
             }
-            h1 {
-                font-size: 1.75rem;
+            .layout {
+                max-width: 1000px;
+                margin: 0 auto;
+                display: flex;
+                gap: 1.5rem;
+                padding: 1.5rem 2rem;
+            }
+            .sidebar {
+                width: 200px;
+                flex-shrink: 0;
+            }
+            .sidebar a {
+                display: block;
+                padding: 0.5rem 0.75rem;
+                color: #9fb3c8;
+                text-decoration: none;
+                border-radius: 4px;
+                font-size: 0.9rem;
+                margin-bottom: 0.25rem;
+            }
+            .sidebar a:hover,
+            .sidebar a.active {
+                background: #162236;
+                color: #fff;
+            }
+            .content {
+                flex: 1;
+                min-width: 0;
             }
             .section {
                 background: #162236;
                 border-radius: 8px;
                 padding: 1.5rem;
-                margin: 1rem 0;
+                margin-bottom: 1rem;
             }
             .section h2 {
-                margin-top: 0;
-                font-size: 1.25rem;
+                font-size: 1.125rem;
+                margin-bottom: 1rem;
+                padding-bottom: 0.5rem;
+                border-bottom: 1px solid #2a3a52;
             }
-            .field {
+            .kv {
                 display: flex;
                 justify-content: space-between;
                 padding: 0.5rem 0;
-                border-bottom: 1px solid #2a3a52;
+                border-bottom: 1px solid #1a2a40;
             }
-            .field:last-child {
+            .kv:last-child {
                 border-bottom: none;
             }
-            .field .label {
+            .kv .label {
                 color: #9fb3c8;
             }
-            label {
-                display: block;
-                margin: 0.5rem 0 0.25rem;
-                font-size: 0.875rem;
-                color: #9fb3c8;
-            }
-            input {
-                padding: 0.5rem;
-                border-radius: 4px;
-                border: 1px solid #2a3a52;
-                background: #0e1a2b;
-                color: #fff;
-                font-size: 1rem;
-                width: 100%;
-                box-sizing: border-box;
-            }
-            button {
-                padding: 0.5rem 1rem;
-                border: none;
-                border-radius: 4px;
-                background: #00aeff;
-                color: #fff;
-                cursor: pointer;
+            .badge {
+                display: inline-block;
+                padding: 0.125rem 0.5rem;
+                border-radius: 3px;
+                font-size: 0.75rem;
                 font-weight: 600;
-                margin-top: 0.5rem;
             }
-            button:hover {
-                background: #0099dd;
+            .badge-ok {
+                background: #1a3a2a;
+                color: #4ade80;
             }
-            .game {
-                padding: 0.5rem 0;
-                border-bottom: 1px solid #2a3a52;
+            .badge-warn {
+                background: #3a2a1a;
+                color: #f59e0b;
             }
-            .game:last-child {
-                border-bottom: none;
+            .loading {
+                color: #9fb3c8;
+                padding: 2rem;
+                text-align: center;
+            }
+            .error {
+                color: #f87171;
+                padding: 2rem;
+                text-align: center;
+            }
+            .hidden {
+                display: none;
             }
         </style>
     </head>
     <body>
-        <div class="container">
-            <div class="top-bar">
-                <span style="color: #9fb3c8; font-size: 0.875rem">Tavern</span>
-                <form method="post" action="/api/logout" style="margin: 0">
-                    <button type="submit">Log out</button>
-                </form>
-            </div>
-
-            <h1>{{ battletag }}</h1>
-
-            <div class="section">
-                <h2>Account Details</h2>
-                <div class="field">
-                    <span class="label">Email</span><span>{{ email }}</span>
-                </div>
-                <div class="field">
-                    <span class="label">Country</span
-                    ><span>{{ country_code }}</span>
-                </div>
-                <div class="field">
-                    <span class="label">Region</span><span>{{ region }}</span>
-                </div>
-            </div>
-
-            <div class="section">
-                <h2>Game Accounts</h2>
-                {% for game in game_accounts %}
-                <div class="game">
-                    {{ game.name }}
-                    <span class="label">(Expansion {{ game.expansion }})</span>
-                </div>
-                {% endfor %}
-            </div>
-
-            <div class="section">
-                <h2>Security</h2>
-                <form id="pw-form">
-                    <input
-                        type="hidden"
-                        name="account_id"
-                        value="{{ account_id }}"
-                    />
-                    <label for="old-password">Current Password</label>
-                    <input
-                        type="password"
-                        id="old-password"
-                        name="old_password"
-                        required
-                    />
-                    <label for="new-password">New Password</label>
-                    <input
-                        type="password"
-                        id="new-password"
-                        name="new_password"
-                        required
-                    />
-                    <button type="submit">Change Password</button>
-                </form>
+        <div class="top-bar">
+            <span class="brand">Tavern</span>
+            <div class="user-info">
+                <span class="battletag" id="header-battletag"></span>
+                <button id="logout-btn">Log out</button>
             </div>
         </div>
+
+        <div class="layout">
+            <nav class="sidebar">
+                <a href="#" data-page="overview" class="active">Overview</a>
+                <a href="#" data-page="games">Games & Subs</a>
+                <a href="#" data-page="security">Security</a>
+                <a href="#" data-page="details">Account Details</a>
+                <a href="#" data-page="privacy">Privacy</a>
+            </nav>
+
+            <main class="content" id="main-content">
+                <div class="loading">Loading...</div>
+            </main>
+        </div>
+
         <script>
-            document
-                .getElementById("pw-form")
-                .addEventListener("submit", async (e) => {
-                    e.preventDefault();
-                    const form = e.target;
-                    const body = JSON.stringify({
-                        account_id: parseInt(form.account_id.value),
-                        old_password: form.old_password.value,
-                        new_password: form.new_password.value,
-                    });
-                    const resp = await fetch("/api/security/password", {
-                        method: "POST",
-                        headers: { "Content-Type": "application/json" },
-                        body,
-                    });
-                    if (resp.ok) {
-                        alert("Password changed.");
-                    } else {
-                        const err = await resp.json();
-                        alert("Error: " + err.error);
+            // SPA — all data comes from /api/ endpoints.
+            const API = "/api";
+
+            let accountId = 0;
+            let userData = {};
+            let detailsData = {};
+
+            function getXsrfToken() {
+                const m = document.cookie.match(
+                    /(?:^|;\s*)XSRF-TOKEN=([^;]*)/
+                );
+                return m ? m[1] : "";
+            }
+
+            async function api(path, opts) {
+                const o = opts || {};
+                o.headers = o.headers || {};
+                if (!o.headers["X-XSRF-TOKEN"]) {
+                    o.headers["X-XSRF-TOKEN"] = getXsrfToken();
+                }
+                const resp = await fetch(API + path, o);
+                if (!resp.ok) {
+                    // If unauthorized, redirect to login
+                    if (resp.status === 400 || resp.status === 403) {
+                        window.location.href = "/login/en/";
+                        return {};
                     }
+                    throw new Error(path + ": " + resp.status);
+                }
+                return resp.json();
+            }
+
+            async function bootstrap() {
+                try {
+                    const data = await api("/", { method: "POST" });
+                    if (!data.authenticated) {
+                        window.location.href = "/login/en/";
+                        return;
+                    }
+                    accountId = data.accountId;
+                    return true;
+                } catch {
+                    window.location.href = "/login/en/";
+                }
+            }
+
+            async function loadPage(page) {
+                const main = document.getElementById("main-content");
+                main.innerHTML = '<div class="loading">Loading...</div>';
+
+                try {
+                    switch (page) {
+                        case "overview":
+                            await renderOverview(main);
+                            break;
+                        case "games":
+                            await renderGames(main);
+                            break;
+                        case "security":
+                            await renderSecurity(main);
+                            break;
+                        case "details":
+                            await renderDetails(main);
+                            break;
+                        case "privacy":
+                            await renderPrivacy(main);
+                            break;
+                    }
+                } catch (e) {
+                    main.innerHTML =
+                        '<div class="error">Failed to load page.</div>';
+                    console.error(e);
+                }
+            }
+
+            async function renderOverview(main) {
+                const [overview, details, user] = await Promise.all([
+                    api("/overview").catch(() => null),
+                    api("/details").catch(() => null),
+                    api("/user").catch(() => null),
+                ]);
+                userData = user || {};
+                detailsData = details || {};
+
+                let html = "";
+
+                // Account info
+                html += '<div class="section">';
+                html += "<h2>Account</h2>";
+                html +=
+                    '<div class="kv"><span class="label">Email</span><span>' +
+                    (details?.email || "—") +
+                    "</span></div>";
+                html +=
+                    '<div class="kv"><span class="label">BattleTag</span><span>' +
+                    (details?.battleTag || "—") +
+                    "</span></div>";
+                html +=
+                    '<div class="kv"><span class="label">Name</span><span>' +
+                    (details?.firstName || "") +
+                    " " +
+                    (details?.lastName || "") +
+                    "</span></div>";
+                html +=
+                    '<div class="kv"><span class="label">Country</span><span>' +
+                    (details?.countryCodeAlpha3 || "—") +
+                    "</span></div>";
+                html += "</div>";
+
+                // Security status
+                if (overview?.accountSecurityStatus) {
+                    const s = overview.accountSecurityStatus;
+                    html += '<div class="section">';
+                    html += "<h2>Security Status</h2>";
+                    html +=
+                        '<div class="kv"><span class="label">Email verified</span><span class="badge ' +
+                        (s.emailVerified ? "badge-ok" : "badge-warn") +
+                        '">' +
+                        (s.emailVerified ? "Yes" : "No") +
+                        "</span></div>";
+                    html +=
+                        '<div class="kv"><span class="label">Authenticator</span><span class="badge ' +
+                        (s.authenticatorAttached ? "badge-ok" : "badge-warn") +
+                        '">' +
+                        (s.authenticatorAttached ? "Attached" : "Not set up") +
+                        "</span></div>";
+                    html += "</div>";
+                }
+
+                main.innerHTML = html;
+
+                // Update header
+                const bt =
+                    user?.battleTag?.name && user.battleTag.code
+                        ? user.battleTag.name + "#" + user.battleTag.code
+                        : details?.battleTag || "";
+                document.getElementById("header-battletag").textContent = bt;
+            }
+
+            async function renderGames(main) {
+                const [games, classic] = await Promise.all([
+                    api("/games-and-subs").catch(() => null),
+                    api("/classic-games").catch(() => null),
+                ]);
+
+                let html = '<div class="section"><h2>Game Accounts</h2>';
+                const items = games?.gameAccounts || [];
+                if (items.length === 0) {
+                    html +=
+                        '<p style="color:#9fb3c8">No game accounts.</p>';
+                }
+                for (const g of items) {
+                    html +=
+                        '<div class="kv"><span>' +
+                        (g.name || g.handle) +
+                        '</span><span style="color:#9fb3c8">' +
+                        (g.expansion ? "Expansion " + g.expansion : "") +
+                        "</span></div>";
+                }
+                html += "</div>";
+
+                if (classic?.classicGames?.length > 0) {
+                    html +=
+                        '<div class="section"><h2>Classic Games</h2>';
+                    for (const g of classic.classicGames) {
+                        html +=
+                            '<div class="kv"><span>' +
+                            (g.name || g.handle) +
+                            "</span></div>";
+                    }
+                    html += "</div>";
+                }
+                main.innerHTML = html;
+            }
+
+            async function renderSecurity(main) {
+                const sec = await api("/security").catch(() => null);
+                if (!sec) {
+                    main.innerHTML =
+                        '<div class="error">Failed to load security data.</div>';
+                    return;
+                }
+                let html = '<div class="section"><h2>Security</h2>';
+                html +=
+                    '<div class="kv"><span class="label">Email</span><span>' +
+                    (sec.email || "—") +
+                    "</span></div>";
+                html +=
+                    '<div class="kv"><span class="label">Authenticator</span><span class="badge ' +
+                    (sec.blizzardAuthenticatorAttached
+                        ? "badge-ok"
+                        : "badge-warn") +
+                    '">' +
+                    (sec.blizzardAuthenticatorAttached
+                        ? "Attached"
+                        : "Not set up") +
+                    "</span></div>";
+                html +=
+                    '<div class="kv"><span class="label">SMS Protect</span><span class="badge ' +
+                    (sec.smsProtectActive ? "badge-ok" : "badge-warn") +
+                    '">' +
+                    (sec.smsProtectActive ? "Active" : "Not set up") +
+                    "</span></div>";
+                html +=
+                    '<div class="kv"><span class="label">Mobile alerts</span><span>' +
+                    (sec.mobileAlertsEnabled ? "Enabled" : "Disabled") +
+                    "</span></div>";
+                html += "</div>";
+                main.innerHTML = html;
+            }
+
+            async function renderDetails(main) {
+                const det = await api("/details").catch(() => null);
+                if (!det) {
+                    main.innerHTML =
+                        '<div class="error">Failed to load details.</div>';
+                    return;
+                }
+                let html = '<div class="section"><h2>Account Details</h2>';
+                html +=
+                    '<div class="kv"><span class="label">Email</span><span>' +
+                    (det.email || "—") +
+                    "</span></div>";
+                html +=
+                    '<div class="kv"><span class="label">BattleTag</span><span>' +
+                    (det.battleTag || "—") +
+                    "</span></div>";
+                html +=
+                    '<div class="kv"><span class="label">First Name</span><span>' +
+                    (det.firstName || "—") +
+                    "</span></div>";
+                html +=
+                    '<div class="kv"><span class="label">Last Name</span><span>' +
+                    (det.lastName || "—") +
+                    "</span></div>";
+                html +=
+                    '<div class="kv"><span class="label">Birth Date</span><span>' +
+                    (det.birthDate || "—") +
+                    "</span></div>";
+                html +=
+                    '<div class="kv"><span class="label">Country</span><span>' +
+                    (det.countryCodeAlpha3 || "—") +
+                    "</span></div>";
+                html += "</div>";
+                main.innerHTML = html;
+            }
+
+            async function renderPrivacy(main) {
+                const priv = await api("/privacy").catch(() => null);
+                if (!priv) {
+                    main.innerHTML =
+                        '<div class="error">Failed to load privacy data.</div>';
+                    return;
+                }
+                let html = '<div class="section"><h2>Privacy</h2>';
+                const items = [
+                    ["Text Chat", priv.enableTextChat],
+                    ["Voice Chat", priv.enableVoiceChat],
+                    ["Real ID", priv.enableRealId],
+                    ["Friends of Friends", priv.enableFriendsOfFriends],
+                ];
+                for (const [label, val] of items) {
+                    html +=
+                        '<div class="kv"><span class="label">' +
+                        label +
+                        '</span><span class="badge ' +
+                        (val ? "badge-ok" : "badge-warn") +
+                        '">' +
+                        (val ? "Enabled" : "Disabled") +
+                        "</span></div>";
+                }
+                html += "</div>";
+                main.innerHTML = html;
+            }
+
+            // Navigation
+            document.querySelectorAll(".sidebar a").forEach((link) => {
+                link.addEventListener("click", (e) => {
+                    e.preventDefault();
+                    document
+                        .querySelectorAll(".sidebar a")
+                        .forEach((l) => l.classList.remove("active"));
+                    link.classList.add("active");
+                    loadPage(link.dataset.page);
                 });
+            });
+
+            // Logout
+            document
+                .getElementById("logout-btn")
+                .addEventListener("click", async () => {
+                    await api("/logout", { method: "POST" }).catch(
+                        () => {}
+                    );
+                    window.location.href = "/login/en/";
+                });
+
+            // Startup
+            (async () => {
+                const ok = await bootstrap();
+                if (ok) loadPage("overview");
+            })();
         </script>
     </body>
 </html>

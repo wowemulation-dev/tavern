@@ -165,6 +165,8 @@ pub fn router(state: std::sync::Arc<AppState>) -> Router {
         .route("/login/sso", get(sso_redirect))
         // SSR UI (M10).
         .route("/overview", get(ui::dashboard))
+        // Web logout (SSR) — clears session, redirects to landing.
+        .route("/logout", get(ui::logout))
         // OAuth code callback (M13).
         .route(
             "/callback/oauth2/code/account-settings",
