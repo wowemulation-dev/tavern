@@ -15,6 +15,7 @@ pub mod api;
 pub mod bnet;
 pub mod bnet_types;
 pub mod callback;
+pub mod creation;
 pub mod login;
 pub mod registration;
 pub mod security;
@@ -44,6 +45,8 @@ pub struct AppState {
     pub challenges: Mutex<HashMap<String, PendingChallenge>>,
     /// Pending bnet SRP sessions, keyed by lowercased account name.
     pub bnet_sessions: Mutex<HashMap<String, crate::bnet::BnetSrpSession>>,
+    /// Creation flow sessions, keyed by session UUID.
+    pub creation_sessions: Mutex<HashMap<String, crate::creation::CreationState>>,
 }
 
 /// A pending SRP challenge awaiting the client's proof.
@@ -129,6 +132,20 @@ pub fn router(state: std::sync::Arc<AppState>) -> Router {
         // Session management (M13).
         .route("/api/", post(api::bootstrap))
         .route("/api/logout", post(api::logout))
+        // Creation flow (M15).
+        .route("/creation/flow/creation-full", get(creation::creation_page))
+        .route(
+            "/creation/flow/creation-full/back",
+            get(creation::creation_back),
+        )
+        .route(
+            "/creation/flow/creation-full/step/{step}",
+            post(creation::step_router),
+        )
+        .route(
+            "/creation/api/battletag-suggestion",
+            get(creation::battletag_suggestion),
+        )
         // SSR UI (M10).
         .route("/overview", get(ui::dashboard))
         // OAuth code callback (M13).
@@ -149,6 +166,7 @@ pub fn app_state(pool: sqlx::PgPool) -> std::sync::Arc<AppState> {
         modulus_hex,
         challenges: Mutex::new(HashMap::new()),
         bnet_sessions: Mutex::new(HashMap::new()),
+        creation_sessions: Mutex::new(HashMap::new()),
     })
 }
 

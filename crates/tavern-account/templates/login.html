@@ -141,7 +141,11 @@
 
         <script>
             // --- SRP6a client module (inline) ---
-            {{ srp6a_js|safe }}
+            {
+                {
+                    srp6a_js | safe;
+                }
+            }
 
             // --- Form helpers ---
 
@@ -250,8 +254,14 @@
                         challenge.iterations,
                     );
 
-                    const publicAHex = publicA.toString(16).padStart(512, '0').toUpperCase();
-                    const m1Hex = clientEvidenceM1.toString(16).padStart(64, '0').toUpperCase();
+                    const publicAHex = publicA
+                        .toString(16)
+                        .padStart(512, "0")
+                        .toUpperCase();
+                    const m1Hex = clientEvidenceM1
+                        .toString(16)
+                        .padStart(64, "0")
+                        .toUpperCase();
 
                     // Step 3: build form-encoded body (all 11 capture fields).
                     // Replace password with dots (matching the real client).

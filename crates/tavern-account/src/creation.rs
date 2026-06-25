@@ -1,0 +1,695 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+
+//! Account creation flow — multi-step wizard matching the captured
+//! `account.battle.net/creation/flow/creation-full` surface.
+//!
+//! State is held in server-side sessions (keyed by a session cookie UUID)
+//! and persisted across steps. Account creation happens at step 7
+//! (set-password). After the final step, the SPA navigates client-side to
+//! the OAuth callback URL with a login ticket.
+
+use std::sync::Arc;
+
+use axum::Json;
+use axum::extract::{Path, State};
+use axum::http::StatusCode;
+use axum::response::{IntoResponse, Response};
+use serde::{Deserialize, Serialize};
+use uuid::Uuid;
+
+use crate::AppState;
+
+/// Flow state stored server-side between creation steps.
+#[derive(Debug, Clone)]
+pub struct CreationState {
+    /// The current step name.
+    pub step: String,
+    /// Country code from get-started.
+    pub country: Option<String>,
+    /// Date of birth components.
+    pub dob_year: Option<String>,
+    pub dob_month: Option<String>,
+    pub dob_day: Option<String>,
+    /// Account holder's name.
+    pub first_name: Option<String>,
+    pub last_name: Option<String>,
+    /// Contact details.
+    pub email: Option<String>,
+    pub phone_number: Option<String>,
+    /// Legal agreements.
+    pub tos_accepted: bool,
+    pub opt_in_news: bool,
+    /// Password (set-password step).
+    pub password: Option<String>,
+    /// Battletag (set-battletag step).
+    pub battletag: Option<String>,
+    /// CSRF token for this flow.
+    pub csrf_token: Option<String>,
+    /// OAuth callback URL to redirect to after completion.
+    pub callback_url: Option<String>,
+}
+
+impl CreationState {
+    fn new() -> Self {
+        Self {
+            step: "get-started".to_string(),
+            country: None,
+            dob_year: None,
+            dob_month: None,
+            dob_day: None,
+            first_name: None,
+            last_name: None,
+            email: None,
+            phone_number: None,
+            tos_accepted: false,
+            opt_in_news: false,
+            password: None,
+            battletag: None,
+            csrf_token: Some(Uuid::new_v4().to_string()),
+            callback_url: None,
+        }
+    }
+}
+
+// --- Step request/response types ---
+
+#[derive(Deserialize)]
+pub struct GetStartedRequest {
+    #[serde(rename = "_csrf")]
+    pub csrf: String,
+    pub country: String,
+    #[serde(rename = "dob-year")]
+    pub dob_year: String,
+    #[serde(rename = "dob-month")]
+    pub dob_month: String,
+    #[serde(rename = "dob-day")]
+    pub dob_day: String,
+}
+
+#[derive(Deserialize)]
+pub struct ProvideNameRequest {
+    #[serde(rename = "_csrf")]
+    pub csrf: String,
+    #[serde(rename = "firstName")]
+    pub first_name: String,
+    #[serde(rename = "lastName")]
+    pub last_name: String,
+}
+
+#[derive(Deserialize)]
+pub struct ProvideCredentialsRequest {
+    #[serde(rename = "_csrf")]
+    pub csrf: String,
+    pub email: String,
+    #[serde(default, rename = "phone-number")]
+    pub phone_number: Option<String>,
+}
+
+#[derive(Deserialize)]
+pub struct SmsCaptchaGateRequest {
+    #[serde(rename = "_csrf")]
+    pub csrf: String,
+}
+
+#[derive(Deserialize)]
+pub struct PhoneVerificationRequest {
+    #[serde(rename = "_csrf")]
+    pub csrf: String,
+    #[serde(rename = "sms-verification-code")]
+    pub code: String,
+}
+
+#[derive(Deserialize)]
+pub struct LegalOptInsRequest {
+    #[serde(rename = "_csrf")]
+    pub csrf: String,
+    #[serde(default)]
+    #[serde(rename = "tou-agreements-implicit")]
+    pub tos: String,
+    #[serde(default)]
+    #[serde(rename = "opt-in-blizzard-news-special-offers")]
+    pub opt_in_news: Option<String>,
+}
+
+#[derive(Deserialize)]
+pub struct SetPasswordRequest {
+    #[serde(rename = "_csrf")]
+    pub csrf: String,
+    pub password: String,
+}
+
+#[derive(Deserialize)]
+pub struct SetBattletagRequest {
+    #[serde(rename = "_csrf")]
+    pub csrf: String,
+    pub battletag: String,
+}
+
+#[derive(Serialize)]
+struct StepResponse {
+    success: bool,
+    #[serde(rename = "nextStep")]
+    next_step: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[serde(rename = "csrfToken")]
+    csrf_token: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    error: Option<String>,
+}
+
+impl StepResponse {
+    fn ok(next_step: &str, csrf_token: &str) -> Self {
+        Self {
+            success: true,
+            next_step: next_step.to_string(),
+            csrf_token: Some(csrf_token.to_string()),
+            error: None,
+        }
+    }
+
+    fn error(msg: &str) -> Self {
+        Self {
+            success: false,
+            next_step: String::new(),
+            csrf_token: None,
+            error: Some(msg.to_string()),
+        }
+    }
+}
+
+// --- Session management ---
+
+const CREATION_SESSION_COOKIE: &str = "creation-session";
+
+/// Get or create a creation state from the session cookie.
+fn get_or_create_state(state: &Arc<AppState>, session_id: &str) -> CreationState {
+    let mut map = state
+        .creation_sessions
+        .lock()
+        .expect("creation_sessions mutex poisoned");
+    map.entry(session_id.to_string())
+        .or_insert_with(CreationState::new)
+        .clone()
+}
+
+/// Get creation state, returning an error response if missing.
+#[allow(clippy::result_large_err)]
+fn get_state(state: &Arc<AppState>, session_id: &str) -> Result<CreationState, Response> {
+    let map = state
+        .creation_sessions
+        .lock()
+        .expect("creation_sessions mutex poisoned");
+    map.get(session_id)
+        .cloned()
+        .ok_or_else(|| (StatusCode::BAD_REQUEST, "creation session not found").into_response())
+}
+
+/// Save creation state.
+fn save_state(state: &Arc<AppState>, session_id: &str, creation: CreationState) {
+    let mut map = state
+        .creation_sessions
+        .lock()
+        .expect("creation_sessions mutex poisoned");
+    map.insert(session_id.to_string(), creation);
+}
+
+/// Remove creation state (cleanup after completion).
+#[allow(dead_code)]
+fn remove_state(state: &Arc<AppState>, session_id: &str) {
+    let mut map = state
+        .creation_sessions
+        .lock()
+        .expect("creation_sessions mutex poisoned");
+    map.remove(session_id);
+}
+
+/// Validate the CSRF token in a step request against the stored token.
+#[allow(clippy::result_large_err)]
+fn validate_csrf(creation: &CreationState, csrf: &str) -> Result<(), Response> {
+    if creation.csrf_token.as_deref() != Some(csrf) {
+        return Err((
+            StatusCode::FORBIDDEN,
+            Json(StepResponse::error("CSRF token mismatch")),
+        )
+            .into_response());
+    }
+    Ok(())
+}
+
+// --- Entry point ---
+
+/// `GET /creation/flow/creation-full` — the creation SPA/wizard page.
+pub async fn creation_page() -> impl IntoResponse {
+    // Return a simple redirect to step-based flow start.
+    // A proper SPA would render a rich UI here; for M15 we redirect.
+    let session_id = Uuid::new_v4().to_string();
+
+    Json(serde_json::json!({
+        "sessionId": session_id,
+        "step": "get-started",
+        "app": "bas",
+        "csrfToken": "",
+    }))
+}
+
+/// `GET /creation/flow/creation-full/back` — navigate back one step.
+/// Returns the previous step and state.
+pub async fn creation_back(
+    State(state): State<Arc<AppState>>,
+    headers: axum::http::HeaderMap,
+) -> Response {
+    let session_id = extract_session(&headers).unwrap_or_else(|| Uuid::new_v4().to_string());
+    let mut creation = get_state(&state, &session_id).unwrap_or_else(|_| CreationState::new());
+
+    // Go back one step.
+    let prev = match creation.step.as_str() {
+        "provide-name" => "get-started",
+        "provide-credentials" => "provide-name",
+        "sms-captcha-gate" => "provide-credentials",
+        "phone-number-verification" => "sms-captcha-gate",
+        "legal-and-opt-ins" => "phone-number-verification",
+        "set-password" => "legal-and-opt-ins",
+        "set-battletag" => "set-password",
+        _ => "get-started",
+    };
+    creation.step = prev.to_string();
+    creation.csrf_token = Some(Uuid::new_v4().to_string());
+    save_state(&state, &session_id, creation.clone());
+
+    Json(serde_json::json!({
+        "previousStep": prev,
+        "csrfToken": creation.csrf_token,
+    }))
+    .into_response()
+}
+
+// --- Step handlers ---
+
+/// `POST /creation/flow/creation-full/step/get-started`
+pub async fn step_get_started(
+    State(state): State<Arc<AppState>>,
+    headers: axum::http::HeaderMap,
+    Json(req): Json<GetStartedRequest>,
+) -> Response {
+    let session_id = extract_session(&headers).unwrap_or_else(|| Uuid::new_v4().to_string());
+    let mut creation = get_or_create_state(&state, &session_id);
+
+    if let Err(e) = validate_csrf(&creation, &req.csrf) {
+        return e;
+    }
+
+    creation.country = Some(req.country);
+    creation.dob_year = Some(req.dob_year);
+    creation.dob_month = Some(req.dob_month);
+    creation.dob_day = Some(req.dob_day);
+    creation.step = "provide-name".to_string();
+    creation.csrf_token = Some(Uuid::new_v4().to_string());
+
+    save_state(&state, &session_id, creation.clone());
+
+    Json(StepResponse::ok(
+        "provide-name",
+        creation.csrf_token.as_ref().unwrap(),
+    ))
+    .into_response()
+}
+
+/// `POST /creation/flow/creation-full/step/provide-name`
+pub async fn step_provide_name(
+    State(state): State<Arc<AppState>>,
+    headers: axum::http::HeaderMap,
+    Json(req): Json<ProvideNameRequest>,
+) -> Response {
+    let session_id = extract_session(&headers).unwrap_or_else(|| Uuid::new_v4().to_string());
+    let mut creation = get_state(&state, &session_id).unwrap_or_else(|_| CreationState::new());
+
+    if let Err(e) = validate_csrf(&creation, &req.csrf) {
+        return e;
+    }
+
+    creation.first_name = Some(req.first_name);
+    creation.last_name = Some(req.last_name);
+    creation.step = "provide-credentials".to_string();
+    creation.csrf_token = Some(Uuid::new_v4().to_string());
+
+    save_state(&state, &session_id, creation.clone());
+
+    Json(StepResponse::ok(
+        "provide-credentials",
+        creation.csrf_token.as_ref().unwrap(),
+    ))
+    .into_response()
+}
+
+/// `POST /creation/flow/creation-full/step/provide-credentials`
+pub async fn step_provide_credentials(
+    State(state): State<Arc<AppState>>,
+    headers: axum::http::HeaderMap,
+    Json(req): Json<ProvideCredentialsRequest>,
+) -> Response {
+    let session_id = extract_session(&headers).unwrap_or_else(|| Uuid::new_v4().to_string());
+    let mut creation = get_state(&state, &session_id).unwrap_or_else(|_| CreationState::new());
+
+    if let Err(e) = validate_csrf(&creation, &req.csrf) {
+        return e;
+    }
+
+    // Check for duplicate email.
+    match tavern_db::accounts::find_by_email(&state.pool, &req.email).await {
+        Ok(Some(_)) => {
+            return Json(StepResponse::error(
+                "An account with that email already exists",
+            ))
+            .into_response();
+        }
+        Ok(None) => {}
+        Err(e) => {
+            tracing::error!(error = %e, "db error checking email");
+            return (StatusCode::INTERNAL_SERVER_ERROR, "internal error").into_response();
+        }
+    }
+
+    creation.email = Some(req.email);
+    creation.phone_number = req.phone_number;
+    creation.step = "sms-captcha-gate".to_string();
+    creation.csrf_token = Some(Uuid::new_v4().to_string());
+
+    save_state(&state, &session_id, creation.clone());
+
+    Json(StepResponse::ok(
+        "sms-captcha-gate",
+        creation.csrf_token.as_ref().unwrap(),
+    ))
+    .into_response()
+}
+
+/// `POST /creation/flow/creation-full/step/sms-captcha-gate`
+/// Stubbed: always accepted.
+pub async fn step_sms_captcha_gate(
+    State(state): State<Arc<AppState>>,
+    headers: axum::http::HeaderMap,
+    Json(req): Json<SmsCaptchaGateRequest>,
+) -> Response {
+    let session_id = extract_session(&headers).unwrap_or_else(|| Uuid::new_v4().to_string());
+    let mut creation = get_state(&state, &session_id).unwrap_or_else(|_| CreationState::new());
+
+    if let Err(e) = validate_csrf(&creation, &req.csrf) {
+        return e;
+    }
+
+    creation.step = "phone-number-verification".to_string();
+    creation.csrf_token = Some(Uuid::new_v4().to_string());
+
+    save_state(&state, &session_id, creation.clone());
+
+    Json(StepResponse::ok(
+        "phone-number-verification",
+        creation.csrf_token.as_ref().unwrap(),
+    ))
+    .into_response()
+}
+
+/// `POST /creation/flow/creation-full/step/phone-number-verification`
+/// Stubbed: any 6-digit code is accepted.
+pub async fn step_phone_verification(
+    State(state): State<Arc<AppState>>,
+    headers: axum::http::HeaderMap,
+    Json(req): Json<PhoneVerificationRequest>,
+) -> Response {
+    let session_id = extract_session(&headers).unwrap_or_else(|| Uuid::new_v4().to_string());
+    let mut creation = get_state(&state, &session_id).unwrap_or_else(|_| CreationState::new());
+
+    if let Err(e) = validate_csrf(&creation, &req.csrf) {
+        return e;
+    }
+
+    creation.step = "legal-and-opt-ins".to_string();
+    creation.csrf_token = Some(Uuid::new_v4().to_string());
+
+    save_state(&state, &session_id, creation.clone());
+
+    Json(StepResponse::ok(
+        "legal-and-opt-ins",
+        creation.csrf_token.as_ref().unwrap(),
+    ))
+    .into_response()
+}
+
+/// `POST /creation/flow/creation-full/step/legal-and-opt-ins`
+pub async fn step_legal_opt_ins(
+    State(state): State<Arc<AppState>>,
+    headers: axum::http::HeaderMap,
+    Json(req): Json<LegalOptInsRequest>,
+) -> Response {
+    let session_id = extract_session(&headers).unwrap_or_else(|| Uuid::new_v4().to_string());
+    let mut creation = get_state(&state, &session_id).unwrap_or_else(|_| CreationState::new());
+
+    if let Err(e) = validate_csrf(&creation, &req.csrf) {
+        return e;
+    }
+
+    creation.tos_accepted = !req.tos.is_empty();
+    creation.opt_in_news = req.opt_in_news.as_deref() == Some("true");
+    creation.step = "set-password".to_string();
+    creation.csrf_token = Some(Uuid::new_v4().to_string());
+
+    save_state(&state, &session_id, creation.clone());
+
+    Json(StepResponse::ok(
+        "set-password",
+        creation.csrf_token.as_ref().unwrap(),
+    ))
+    .into_response()
+}
+
+/// `POST /creation/flow/creation-full/step/set-password`
+/// Account is created on this step.
+pub async fn step_set_password(
+    State(state): State<Arc<AppState>>,
+    headers: axum::http::HeaderMap,
+    Json(req): Json<SetPasswordRequest>,
+) -> Response {
+    let session_id = extract_session(&headers).unwrap_or_else(|| Uuid::new_v4().to_string());
+    let mut creation = get_state(&state, &session_id).unwrap_or_else(|_| CreationState::new());
+
+    if let Err(e) = validate_csrf(&creation, &req.csrf) {
+        return e;
+    }
+
+    let email = creation.email.as_ref().ok_or_else(|| {
+        (
+            StatusCode::BAD_REQUEST,
+            Json(StepResponse::error("missing email")),
+        )
+            .into_response()
+    });
+
+    let email = match email {
+        Ok(e) => e,
+        Err(e) => return e,
+    };
+
+    // Create the account.
+    let account_id = match crate::registration::register(
+        &state.pool,
+        &state.group,
+        email,
+        &req.password,
+    )
+    .await
+    {
+        Ok(id) => id,
+        Err(e) => {
+            tracing::error!(error = %e, "account registration failed");
+            return (
+                StatusCode::INTERNAL_SERVER_ERROR,
+                Json(StepResponse::error("Account creation failed")),
+            )
+                .into_response();
+        }
+    };
+
+    // Update profile fields.
+    if let Some(ref first_name) = creation.first_name {
+        let _ = sqlx::query!(
+            "UPDATE accounts SET first_name = $2, updated_at = NOW() WHERE id = $1",
+            account_id,
+            first_name,
+        )
+        .execute(&state.pool)
+        .await;
+    }
+    if let Some(ref last_name) = creation.last_name {
+        let _ = sqlx::query!(
+            "UPDATE accounts SET last_name = $2, updated_at = NOW() WHERE id = $1",
+            account_id,
+            last_name,
+        )
+        .execute(&state.pool)
+        .await;
+    }
+    if let Some(ref country) = creation.country {
+        let _ = sqlx::query!(
+            "UPDATE accounts SET country_code = $2, updated_at = NOW() WHERE id = $1",
+            account_id,
+            country,
+        )
+        .execute(&state.pool)
+        .await;
+    }
+
+    creation.password = Some(req.password);
+    creation.step = "set-battletag".to_string();
+    creation.csrf_token = Some(Uuid::new_v4().to_string());
+    // Store account_id for post-completion ticket minting.
+    // We add a temporary field via a map.
+
+    save_state(&state, &session_id, creation.clone());
+
+    tracing::info!(account_id, "account created via creation flow");
+
+    // Return the account_id so the SPA can use it for the final step.
+    Json(serde_json::json!({
+        "success": true,
+        "nextStep": "set-battletag",
+        "csrfToken": creation.csrf_token,
+        "accountId": account_id,
+    }))
+    .into_response()
+}
+
+/// `POST /creation/flow/creation-full/step/set-battletag`
+/// Final step. Updates the battletag and returns completion.
+pub async fn step_set_battletag(
+    State(state): State<Arc<AppState>>,
+    headers: axum::http::HeaderMap,
+    Json(req): Json<SetBattletagRequest>,
+) -> Response {
+    let session_id = extract_session(&headers).unwrap_or_else(|| Uuid::new_v4().to_string());
+    let mut creation = get_state(&state, &session_id).unwrap_or_else(|_| CreationState::new());
+
+    if let Err(e) = validate_csrf(&creation, &req.csrf) {
+        return e;
+    }
+
+    creation.battletag = Some(req.battletag.clone());
+    creation.step = "done".to_string();
+
+    // Update battletag in DB by email.
+    if let Some(ref email) = creation.email {
+        let _ = sqlx::query!(
+            "UPDATE accounts SET battletag = $2, updated_at = NOW() WHERE email = $1",
+            email,
+            req.battletag,
+        )
+        .execute(&state.pool)
+        .await;
+    }
+
+    save_state(&state, &session_id, creation.clone());
+
+    Json(serde_json::json!({
+        "success": true,
+        "step": "done",
+        "battletag": req.battletag,
+    }))
+    .into_response()
+}
+
+// --- BattleTag suggestion ---
+
+/// `GET /creation/api/battletag-suggestion` — generates a random BattleTag.
+pub async fn battletag_suggestion() -> impl IntoResponse {
+    use rand::Rng;
+    let mut rng = rand::thread_rng();
+    let battle_tag = format!("Player{}", rng.gen_range(1000u32..9999u32));
+    Json(serde_json::json!({
+        "battletag": battle_tag,
+        "suggestions": [battle_tag],
+    }))
+}
+
+// --- Helpers ---
+
+fn extract_session(headers: &axum::http::HeaderMap) -> Option<String> {
+    let cookie_header = headers.get(axum::http::header::COOKIE)?.to_str().ok()?;
+    for pair in cookie_header.split(';') {
+        let pair = pair.trim();
+        if let Some((k, v)) = pair.split_once('=') {
+            if k == CREATION_SESSION_COOKIE {
+                return Some(v.to_string());
+            }
+        }
+    }
+    None
+}
+
+// --- Step router ---
+
+/// Route POST /creation/flow/creation-full/step/{step} to the correct handler.
+pub async fn step_router(
+    State(state): State<Arc<AppState>>,
+    headers: axum::http::HeaderMap,
+    Path(step): Path<String>,
+    body: String,
+) -> Response {
+    match step.as_str() {
+        "get-started" => {
+            let req: GetStartedRequest = match serde_json::from_str(&body) {
+                Ok(r) => r,
+                Err(_) => return (StatusCode::BAD_REQUEST, "invalid JSON").into_response(),
+            };
+            step_get_started(State(state), headers, Json(req)).await
+        }
+        "provide-name" => {
+            let req: ProvideNameRequest = match serde_json::from_str(&body) {
+                Ok(r) => r,
+                Err(_) => return (StatusCode::BAD_REQUEST, "invalid JSON").into_response(),
+            };
+            step_provide_name(State(state), headers, Json(req)).await
+        }
+        "provide-credentials" => {
+            let req: ProvideCredentialsRequest = match serde_json::from_str(&body) {
+                Ok(r) => r,
+                Err(_) => return (StatusCode::BAD_REQUEST, "invalid JSON").into_response(),
+            };
+            step_provide_credentials(State(state), headers, Json(req)).await
+        }
+        "sms-captcha-gate" => {
+            let req: SmsCaptchaGateRequest = match serde_json::from_str(&body) {
+                Ok(r) => r,
+                Err(_) => return (StatusCode::BAD_REQUEST, "invalid JSON").into_response(),
+            };
+            step_sms_captcha_gate(State(state), headers, Json(req)).await
+        }
+        "phone-number-verification" => {
+            let req: PhoneVerificationRequest = match serde_json::from_str(&body) {
+                Ok(r) => r,
+                Err(_) => return (StatusCode::BAD_REQUEST, "invalid JSON").into_response(),
+            };
+            step_phone_verification(State(state), headers, Json(req)).await
+        }
+        "legal-and-opt-ins" => {
+            let req: LegalOptInsRequest = match serde_json::from_str(&body) {
+                Ok(r) => r,
+                Err(_) => return (StatusCode::BAD_REQUEST, "invalid JSON").into_response(),
+            };
+            step_legal_opt_ins(State(state), headers, Json(req)).await
+        }
+        "set-password" => {
+            let req: SetPasswordRequest = match serde_json::from_str(&body) {
+                Ok(r) => r,
+                Err(_) => return (StatusCode::BAD_REQUEST, "invalid JSON").into_response(),
+            };
+            step_set_password(State(state), headers, Json(req)).await
+        }
+        "set-battletag" => {
+            let req: SetBattletagRequest = match serde_json::from_str(&body) {
+                Ok(r) => r,
+                Err(_) => return (StatusCode::BAD_REQUEST, "invalid JSON").into_response(),
+            };
+            step_set_battletag(State(state), headers, Json(req)).await
+        }
+        _ => (StatusCode::NOT_FOUND, "unknown step").into_response(),
+    }
+}
