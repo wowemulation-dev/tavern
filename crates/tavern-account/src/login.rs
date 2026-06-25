@@ -270,11 +270,35 @@ pub async fn srp_proof(
             set_cookie(headers, "opt", "1", "/", 31556900);
             set_cookie(headers, "BA-tassadar-cl", &client_nonce, "/login", 0);
             set_cookie(headers, "cl", &client_nonce, "/login", 0);
+
+            // If redirecting directly to /overview (no OAuth flow), create
+            // a management session so the dashboard loads without an error.
+            if !redirect_url.contains("authorize") {
+                let session_id = uuid::Uuid::new_v4();
+                let session = tavern_core::Session {
+                    session_id,
+                    account_id,
+                    expires_at: chrono::Utc::now() + chrono::Duration::minutes(30),
+                    created_at: chrono::Utc::now(),
+                    user_agent: None,
+                    ip: None,
+                };
+                let _ = tavern_db::sessions::insert(&state.pool, &session).await;
+                set_cookie(headers, "SESSIONID", &crate::session::encode_session_id(session_id), "/", 1800);
+            }
             resp
         }
         Err(e) => {
             // Redirect back to password page with error headers.
-            let mut resp = Redirect::to(&format!("/login/{locale}/password")).into_response();
+            // Preserve accountName so the user can retry without re-entering email.
+            let mut fail_url = format!("/login/{locale}/password");
+            if !form.account_name.is_empty() {
+                fail_url.push_str(&format!(
+                    "?accountName={}",
+                    form.account_name.replace('@', "%40")
+                ));
+            }
+            let mut resp = Redirect::to(&fail_url).into_response();
             let headers = resp.headers_mut();
             headers.insert("authentication-state", "LOGIN".parse().unwrap());
             headers.insert("error-code", "INVALID_CREDENTIALS".parse().unwrap());

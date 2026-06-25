@@ -95,11 +95,20 @@ pub async fn dashboard(
     State(state): State<Arc<crate::AppState>>,
     headers: axum::http::HeaderMap,
 ) -> Result<Html<String>, AccountError> {
-    let account_id = headers
-        .get("x-account-id")
-        .and_then(|v| v.to_str().ok())
-        .and_then(|s| s.parse().ok())
-        .ok_or_else(|| AccountError::BadRequest("missing or invalid X-Account-Id header".into()))?;
+    // Try SESSIONID cookie first, then fall back to X-Account-Id header.
+    let account_id = if let Ok(id) = crate::session::resolve_session(&state, &headers).await {
+        id
+    } else {
+        headers
+            .get("x-account-id")
+            .and_then(|v| v.to_str().ok())
+            .and_then(|s| s.parse().ok())
+            .ok_or_else(|| {
+                AccountError::BadRequest(
+                    "missing or invalid X-Account-Id header".into(),
+                )
+            })?
+    };
 
     let account = accounts::find_by_id(&state.pool, account_id)
         .await?
