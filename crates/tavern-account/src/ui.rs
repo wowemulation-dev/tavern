@@ -10,7 +10,7 @@ use std::sync::Arc;
 
 use askama::Template;
 use axum::extract::{Path, State};
-use axum::response::{Html, IntoResponse};
+use axum::response::{Html, IntoResponse, Response};
 
 use tavern_db::accounts;
 
@@ -90,24 +90,23 @@ fn base64_pam_payload() -> String {
     base64::engine::general_purpose::STANDARD.encode(bytes)
 }
 
-/// `GET /overview` — the account dashboard (redirects to the SSR page).
+/// `GET /overview` — the account dashboard. Redirects to login if
+/// unauthenticated.
 pub async fn dashboard(
     State(state): State<Arc<crate::AppState>>,
     headers: axum::http::HeaderMap,
-) -> Result<Html<String>, AccountError> {
-    // Try SESSIONID cookie first, then fall back to X-Account-Id header.
+) -> Result<Response, AccountError> {
+    // Resolve account from SESSIONID cookie or X-Account-Id header.
     let account_id = if let Ok(id) = crate::session::resolve_session(&state, &headers).await {
         id
+    } else if let Some(id) = headers
+        .get("x-account-id")
+        .and_then(|v| v.to_str().ok())
+        .and_then(|s| s.parse::<i64>().ok())
+    {
+        id
     } else {
-        headers
-            .get("x-account-id")
-            .and_then(|v| v.to_str().ok())
-            .and_then(|s| s.parse().ok())
-            .ok_or_else(|| {
-                AccountError::BadRequest(
-                    "missing or invalid X-Account-Id header".into(),
-                )
-            })?
+        return Ok(axum::response::Redirect::to("/login/en/").into_response());
     };
 
     let account = accounts::find_by_id(&state.pool, account_id)
@@ -141,5 +140,5 @@ pub async fn dashboard(
             .collect(),
     };
 
-    Ok(Html(page.render().unwrap_or_default()))
+    Ok(Html(page.render().unwrap_or_default()).into_response())
 }
