@@ -112,7 +112,7 @@ async fn handle_frame(
                         label: 1,
                         epoch: now.as_secs() as u32,
                     },
-                    client_id: req.client_id.clone(),
+                    client_id: req.client_id,
                     server_time: Some(now.as_millis() as u64),
                     use_bindless_rpc: Some(true),
                     ..Default::default()
