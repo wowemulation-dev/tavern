@@ -336,7 +336,7 @@ async fn send_logon_result(
 // --- GameUtilitiesService (for 1.13.2 realm list) ---
 
 async fn handle_game_utilities(
-    state: &Arc<BgsState>,
+    _state: &Arc<BgsState>,
     session_id: &str,
     header: &Header,
     method_id: u32,
@@ -359,7 +359,7 @@ async fn handle_game_utilities(
 // --- AccountService ---
 
 async fn handle_account_service(
-    state: &Arc<BgsState>,
+    _state: &Arc<BgsState>,
     session_id: &str,
     header: &Header,
     method_id: u32,
@@ -416,7 +416,7 @@ async fn handle_create_session(
 
     let sid = SessionId {
         account_id: None,
-        game_account: req.game_account.clone(),
+        game_account: req.game_account,
         instance_id: Some(session_id.to_string()),
         region: Some(1),
     };
