@@ -9,6 +9,7 @@ license.workspace = true
 repository.workspace = true
 
 [dependencies]
+futures = "0.3"
 tavern-core = { workspace = true }
 tavern-db = { workspace = true }
 sqlx = { workspace = true }
@@ -32,3 +33,4 @@ lettre = { workspace = true }
 [dev-dependencies]
 tower = { version = "0.5", features = ["util"] }
 http-body-util = "0.1"
+futures = "0.3"

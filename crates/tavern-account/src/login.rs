@@ -16,6 +16,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use axum::Json;
+use futures::FutureExt;
 use axum::extract::{Form, Path, Query, State};
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Redirect, Response};
@@ -238,6 +239,26 @@ pub async fn srp_proof(
     Path(locale): Path<String>,
     Query(query): Query<LoginQuery>,
     Form(form): Form<SrpProofForm>,
+) -> Response {
+    let handle = tokio::spawn(async move {
+        inner_srp_proof(state, locale, query, form).await
+    });
+    match handle.await {
+        Ok(resp) => resp,
+        Err(join_err) => {
+            if join_err.is_panic() {
+                tracing::error!("srp_proof panicked");
+            }
+            StatusCode::INTERNAL_SERVER_ERROR.into_response()
+        }
+    }
+}
+
+async fn inner_srp_proof(
+    state: Arc<AppState>,
+    locale: String,
+    query: LoginQuery,
+    form: SrpProofForm,
 ) -> Response {
     match verify_srp_proof(&state, &form).await {
         Ok(account_id) => {
