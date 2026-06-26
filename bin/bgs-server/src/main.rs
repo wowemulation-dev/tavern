@@ -104,16 +104,16 @@ async fn handle_frame(
                 let assigned_id = format!("tavern-{}", uuid::Uuid::new_v4().as_u128() as u32);
                 *client_id = Some(assigned_id.clone());
 
+                let now = std::time::SystemTime::now()
+                    .duration_since(std::time::UNIX_EPOCH)
+                    .unwrap_or_default();
                 let response = ConnectResponse {
-                    server_id: Some(ProcessId {
-                        label: Some(1),
-                        epoch: Some(0),
-                    }),
-                    client_id: client_id.clone().map(|cid| ProcessId {
-                        label: Some(0),
-                        epoch: Some(0),
-                    }),
-                    server_time: Some(0),
+                    server_id: ProcessId {
+                        label: 1,
+                        epoch: now.as_secs() as u32,
+                    },
+                    client_id: req.client_id.clone(),
+                    server_time: Some(now.as_millis() as u64),
                     use_bindless_rpc: Some(true),
                     ..Default::default()
                 };
