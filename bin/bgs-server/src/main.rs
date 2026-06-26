@@ -225,7 +225,7 @@ async fn handle_authentication_service(
 }
 
 async fn handle_logon(
-    _state: &Arc<BgsState>,
+    state: &Arc<BgsState>,
     session_id: &str,
     header: &Header,
     body: Option<&[u8]>,
@@ -336,7 +336,7 @@ async fn send_logon_result(
 // --- GameUtilitiesService (for 1.13.2 realm list) ---
 
 async fn handle_game_utilities(
-    _state: &Arc<BgsState>,
+    state: &Arc<BgsState>,
     session_id: &str,
     header: &Header,
     method_id: u32,
@@ -359,7 +359,7 @@ async fn handle_game_utilities(
 // --- AccountService ---
 
 async fn handle_account_service(
-    _state: &Arc<BgsState>,
+    state: &Arc<BgsState>,
     session_id: &str,
     header: &Header,
     method_id: u32,
@@ -401,8 +401,9 @@ async fn handle_session_service(
     Ok(())
 }
 
+#[allow(unused_variables)]
 async fn handle_create_session(
-    _state: &Arc<BgsState>,
+    state: &Arc<BgsState>,
     session_id: &str,
     header: &Header,
     body: Option<&[u8]>,
