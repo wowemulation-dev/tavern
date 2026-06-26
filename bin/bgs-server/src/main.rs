@@ -19,8 +19,7 @@ use prost::Message as _;
 use tavern_bgs::frame::{parse_frame, serialize_frame};
 use tavern_bgs::service_hash;
 use tavern_bgs::{
-    BindRequest, BindResponse, BoundService, ConnectRequest, ConnectResponse,
-    DisconnectNotification, Header, LogonRequest, LogonResult, ProcessId,
+    ConnectRequest, ConnectResponse, Header, LogonRequest, LogonResult, ProcessId,
 };
 use tokio::net::TcpListener;
 use tokio::sync::Mutex;
@@ -301,7 +300,7 @@ async fn send_logon_result(
 
     if error_code == 0 {
         if let Some((key, ticket)) = credentials {
-            result.session_key = Some(key.to_vec().into());
+            result.session_key = Some(key.to_vec());
             result.login_ticket = Some(ticket.to_string().into());
         }
         if let Some(s) = session {
