@@ -18,6 +18,11 @@ pub fn fnv1a_32(data: &str) -> u32 {
 
 /// Known service hashes from the BGS protocol spec (pre-computed).
 pub const CONNECTION_SERVICE: u32 = 0x65446991;
+pub const AUTHENTICATION_SERVICE: u32 = 0x7F55071D;
+pub const AUTHENTICATION_LISTENER: u32 = 0x55776BBA;
+pub const GAME_UTILITIES_SERVICE: u32 = 0xA64D6CAC;
+pub const ACCOUNT_SERVICE: u32 = 0x62DA0891;
+pub const ACCOUNT_LISTENER: u32 = 0x98F9BD46;
 
 #[cfg(test)]
 mod tests {
