@@ -43,6 +43,7 @@ pub fn router(state: Arc<OAuthState>) -> Router {
         .route("/jwks/certs", get(jwks))
         .route("/authorize", get(authorize))
         .route("/token", post(token))
+        .route("/sso", post(sso))
         .route("/userinfo", get(userinfo))
         .route("/revoke", post(revoke))
         .route("/v2/check_token", post(introspect))
@@ -553,6 +554,96 @@ struct TokenResponse {
     id_token: Option<String>,
     scope: String,
 }
+
+/// `client_sso` grant request (Phoenix desktop app).
+#[derive(Deserialize)]
+struct SsoRequest {
+    client_id: String,
+    #[serde(default)]
+    scope: String,
+    token: String,
+    grant_type: String,
+}
+
+/// `POST /sso` — handle `client_sso` grant.
+///
+/// Exchanges a BNET auth token (from BGS AuthenticationService) for an
+/// OAuth access token without browser interaction. Per the reverse-engineered
+/// Phoenix::BattleNetAPIGateway at 0x0018af20, the `token` field carries a
+/// BNET-prefixed auth token from the BGS RPC session.
+async fn sso(
+    State(state): State<Arc<OAuthState>>,
+    Form(req): Form<SsoRequest>,
+) -> Result<Json<TokenResponse>, OAuthError> {
+    if req.grant_type != "client_sso" {
+        return Err(OAuthError::unsupported_grant_type(
+            "only client_sso is supported at /sso",
+        ));
+    }
+
+    // Validate the client exists.
+    let _client = tavern_db::oauth_clients::find_by_id(&state.pool, &req.client_id)
+        .await?
+        .ok_or_else(|| OAuthError::invalid_client("unknown client_id"))?;
+
+    if req.token.is_empty() {
+        return Err(OAuthError::invalid_grant("missing BNET auth token"));
+    }
+
+    if !req.token.starts_with("BNET") {
+        return Err(OAuthError::invalid_grant(
+            "token must be BNET-prefixed",
+        ));
+    }
+
+    // TODO: decode BNET token, resolve account_id, issue proper tokens.
+    // For now, return a stub access token.
+    let now = chrono::Utc::now().timestamp();
+    let claims = tavern_core::jwt::Claims {
+        sub: req.client_id.clone(),
+        iss: state.issuer.clone(),
+        iat: now,
+        exp: now + 3600,
+        jti: uuid::Uuid::new_v4().to_string(),
+        scope: req.scope.clone(),
+        client_id: req.client_id.clone(),
+        battle_tag: String::new(),
+        country_code: String::new(),
+        account_identifier: String::new(),
+        first_name: None,
+        last_name: None,
+        birth_date: None,
+        mobile_number: None,
+        country_id: None,
+        verified_email_address_flag: None,
+        employee_flag: None,
+        aud: None,
+        azp: None,
+        nonce: None,
+        at_hash: None,
+        client_roles: None,
+        account_roles: None,
+        authorities: None,
+        programs: None,
+        env: None,
+        active: None,
+        account_authorities: None,
+        client_authorities: None,
+        account_id: None,
+        username: None,
+    };
+    let access_token = jwt::sign(&claims, state.signing_keys.active())?;
+
+    Ok(Json(TokenResponse {
+        access_token,
+        token_type: "bearer".to_string(),
+        expires_in: 3600,
+        refresh_token: None,
+        id_token: None,
+        scope: req.scope,
+    }))
+}
+
 
 async fn token(
     State(state): State<Arc<OAuthState>>,
