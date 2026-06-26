@@ -20,7 +20,7 @@ use tavern_bgs::frame::{parse_frame, serialize_frame};
 use tavern_bgs::service_hash;
 use tavern_bgs::{
     CreateSessionRequest, CreateSessionResponse, DestroySessionRequest,
-    SessionId, SessionOptions, SessionVariables,
+    SessionId,  SessionVariables,
     
     ConnectRequest, ConnectResponse, Header, LogonRequest, LogonResult, ProcessId,
 };
@@ -225,7 +225,7 @@ async fn handle_authentication_service(
 }
 
 async fn handle_logon(
-    state: &Arc<BgsState>,
+    _state: &Arc<BgsState>,
     session_id: &str,
     header: &Header,
     body: Option<&[u8]>,
@@ -402,7 +402,7 @@ async fn handle_session_service(
 }
 
 async fn handle_create_session(
-    state: &Arc<BgsState>,
+    _state: &Arc<BgsState>,
     session_id: &str,
     header: &Header,
     body: Option<&[u8]>,
