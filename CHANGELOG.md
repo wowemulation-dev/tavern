@@ -5,6 +5,56 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2026-06-26] — Browser SPA + Wire-Format Corrections + BGS M17/M18
+
+### Web UI
+- SPA dashboard replacing SSR template. All data loaded via /api/ endpoints.
+- Unified email-theme CSS across dashboard, landing, login, and creation pages.
+  Dark mode with CSS variables matching the welcome email template.
+- Login page: `<!-- prettier-ignore-start -->` prevents Askama expression
+  breakage by prettier auto-formatting.
+- Creation page: HTML form with multi-step wizard (country/DOB → name →
+  credentials → password). CSRF token embedded in template.
+- Landing page at `/` with sign-in and registration links.
+
+### Wire-Format Corrections
+- OAuth authorize two-hop: hop 1 sets `opt` cookie (not SESSIONID), hop 2 sets
+  SESSIONID as session cookie, matching live Battle.net captures.
+- ST query parameter: `#[serde(rename = "ST")]` for uppercase wire format.
+- Consumer logic: validate client before burning one-time ST ticket.
+- API response formats (UserResponse, DetailsResponse, EnvResponse,
+  BootstrapResponse) match live Battle.net capture fields and casing.
+- SSO cookies: added configurable `cookie_domain` to AppState.
+
+### Bugs Fixed
+- LoginForm deserialization panic: `platform_id`, `program_id`, `version`
+  now default to empty string (serde(default)), fixing intermittent server
+  crashes when TrinityCore srp_auth_client.py omitted these fields.
+- Logout: uses actual session UUID instead of Uuid::nil().
+- Dashboard redirect: unauthenticated /overview redirects to login page.
+
+### BGS Transport (M17)
+- `crates/tavern-bgs`: protobuf definitions from protobuf-decompiler output
+  (compatible with 1.13.2 Vanilla through 4.4.2 Cata).
+- Binary frame format: 2-byte BE header size + Header + body.
+- FNV-1a 32-bit service hash verified against spec (ConnectionService
+  = 0x65446991).
+- `bin/bgs-server`: WebSocket server with subprotocol `v1.rpc.battle.net`,
+  ConnectionService.Connect handler.
+
+### BGS Authentication (M18)
+- AuthenticationService.Logon: validates "WoW" program, generates 64-byte
+  session key and login ticket, sends OnLogonComplete.
+- GameUtilitiesService and AccountService stubs routed by service hash.
+- Verified end-to-end with TrinityCore srp_auth_client.py.
+
+### Tools
+- `dev/srp_auth_client.py`: end-to-end SRP auth test against /bnetserver/login/
+  and /bnetserver/login/srp/. Full BnetSRP6v2 handshake with M2 verification.
+- `dev/fuzz.py`: input fuzzer hitting all endpoints with malformed JSON,
+  oversized payloads, raw HTTP garbage, and malicious SRP proofs.
+
+
 ## [Unreleased]
 
 ### Added

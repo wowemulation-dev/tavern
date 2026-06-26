@@ -50,15 +50,23 @@ OVERSIZED_VALUES = [
 ]
 
 
-def _post(host: str, port: int, path: str, body: str | bytes,
-          content_type: str = "application/json") -> tuple[int, str]:
+def _post(
+    host: str,
+    port: int,
+    path: str,
+    body: str | bytes,
+    content_type: str = "application/json",
+) -> tuple[int, str]:
     conn = http.client.HTTPConnection(host, port, timeout=TIMEOUT)
     try:
         if isinstance(body, str):
             body = body.encode("utf-8")
-        conn.request("POST", path, body=body,
-                     headers={"Content-Type": content_type,
-                              "Connection": "close"})
+        conn.request(
+            "POST",
+            path,
+            body=body,
+            headers={"Content-Type": content_type, "Connection": "close"},
+        )
         resp = conn.getresponse()
         status = resp.status
         body_text = resp.read().decode(errors="replace")
@@ -85,15 +93,26 @@ def fuzz_api(args) -> list[str]:
     failures = []
     host, port = args.server.split(":")[1].lstrip("/"), int(args.server.split(":")[2])
     endpoints = [
-        "/api/", "/api/user", "/api/details", "/api/env",
-        "/api/overview", "/api/security", "/api/wallet",
-        "/api/privacy", "/api/games-and-subs",
-        "/bnetserver/login/", "/bnetserver/login/srp/",
-        "/login/en/", "/login/en/password",
+        "/api/",
+        "/api/user",
+        "/api/details",
+        "/api/env",
+        "/api/overview",
+        "/api/security",
+        "/api/wallet",
+        "/api/privacy",
+        "/api/games-and-subs",
+        "/bnetserver/login/",
+        "/bnetserver/login/srp/",
+        "/login/en/",
+        "/login/en/password",
         "/login/srp",
     ]
 
-    print(f"[fuzz] {FUZZ_COUNT} iterations across {len(endpoints)} endpoints", file=sys.stderr)
+    print(
+        f"[fuzz] {FUZZ_COUNT} iterations across {len(endpoints)} endpoints",
+        file=sys.stderr,
+    )
 
     for i in range(FUZZ_COUNT):
         path = random.choice(endpoints)
@@ -109,13 +128,17 @@ def fuzz_api(args) -> list[str]:
                 failures.append(f"GET {path} → connection refused/crash")
         else:
             # POST: pick random payload
-            payload_type = random.choice(["json", "raw", "empty", "oversized", "malformed"])
+            payload_type = random.choice(
+                ["json", "raw", "empty", "oversized", "malformed"]
+            )
             if payload_type == "json":
-                body = json.dumps({
-                    "inputs": [
-                        {"input_id": "account_name", "value": "test@example.com"},
-                    ]
-                })
+                body = json.dumps(
+                    {
+                        "inputs": [
+                            {"input_id": "account_name", "value": "test@example.com"},
+                        ]
+                    }
+                )
                 content_type = "application/json"
             elif payload_type == "raw":
                 body = secrets.token_bytes(random.randint(0, 5000))
@@ -136,12 +159,19 @@ def fuzz_api(args) -> list[str]:
                 status, body_resp = 0, f"EXCEPTION: {e}"
 
             if status == 0:
-                failures.append(f"POST {path} ({payload_type}) → connection refused/crash")
+                failures.append(
+                    f"POST {path} ({payload_type}) → connection refused/crash"
+                )
             elif status >= 500:
-                failures.append(f"POST {path} ({payload_type}) → {status}: {body_resp[:200]}")
+                failures.append(
+                    f"POST {path} ({payload_type}) → {status}: {body_resp[:200]}"
+                )
 
         if (i + 1) % 50 == 0:
-            print(f"[fuzz] {i+1}/{FUZZ_COUNT} iterations, {len(failures)} failures", file=sys.stderr)
+            print(
+                f"[fuzz] {i + 1}/{FUZZ_COUNT} iterations, {len(failures)} failures",
+                file=sys.stderr,
+            )
 
     return failures
 
@@ -156,9 +186,14 @@ def fuzz_srp(args) -> list[str]:
     # First, get a valid challenge and proof for comparison
     try:
         conn = http.client.HTTPConnection(host, port, timeout=TIMEOUT)
-        conn.request("POST", "/bnetserver/login/srp/",
-                     json.dumps({"inputs": [{"input_id": "account_name", "value": "test@example.com"}]}),
-                     {"Content-Type": "application/json", "Connection": "close"})
+        conn.request(
+            "POST",
+            "/bnetserver/login/srp/",
+            json.dumps(
+                {"inputs": [{"input_id": "account_name", "value": "test@example.com"}]}
+            ),
+            {"Content-Type": "application/json", "Connection": "close"},
+        )
         chal = json.loads(conn.getresponse().read())
         conn.close()
 
@@ -166,17 +201,23 @@ def fuzz_srp(args) -> list[str]:
         N = int(chal["modulus"], 16)
         B = int.from_bytes(bytes.fromhex(chal["public_B"]), "big")
 
-        dk = hashlib.pbkdf2_hmac("sha512",
-                                 (chal["username"] + ":password").encode(),
-                                 salt, 15000, dklen=64)
+        dk = hashlib.pbkdf2_hmac(
+            "sha512", (chal["username"] + ":password").encode(), salt, 15000, dklen=64
+        )
         x_raw = int.from_bytes(dk, "big")
-        if x_raw >= (1 << 511): x_raw -= (1 << 512)
+        if x_raw >= (1 << 511):
+            x_raw -= 1 << 512
         x = x_raw % (N - 1)
         a = int.from_bytes(secrets.token_bytes(32), "big")
         A = pow(2, a, N)
         n_bytes = N.to_bytes(256, "big")
-        k = int.from_bytes(hashlib.sha256(n_bytes + (2).to_bytes(256, "big")).digest(), "big")
-        u = int.from_bytes(hashlib.sha256(A.to_bytes(256, "big") + B.to_bytes(256, "big")).digest(), "big")
+        k = int.from_bytes(
+            hashlib.sha256(n_bytes + (2).to_bytes(256, "big")).digest(), "big"
+        )
+        u = int.from_bytes(
+            hashlib.sha256(A.to_bytes(256, "big") + B.to_bytes(256, "big")).digest(),
+            "big",
+        )
         gx = pow(2, x, N)
         base = (B - k * gx) % N
         S = pow(base, a + u * x, N)
@@ -202,7 +243,9 @@ def fuzz_srp(args) -> list[str]:
         malicious_proofs.append(valid_proof.copy())
         # Truncated
         if len(valid_proof["public_A"]) > 2:
-            malicious_proofs.append({"public_A": valid_proof["public_A"][:-1], "m1": valid_proof["m1"]})
+            malicious_proofs.append(
+                {"public_A": valid_proof["public_A"][:-1], "m1": valid_proof["m1"]}
+            )
         # Invalid chars
         malicious_proofs.append({"public_A": "Z" * 512, "m1": valid_proof["m1"]})
         # Wrong M1
@@ -212,16 +255,20 @@ def fuzz_srp(args) -> list[str]:
         # Massive
         malicious_proofs.append({"public_A": "A" * 2000, "m1": "B" * 2000})
         # Negative values
-        malicious_proofs.append({"public_A": "-" + valid_proof["public_A"][1:], "m1": valid_proof["m1"]})
+        malicious_proofs.append(
+            {"public_A": "-" + valid_proof["public_A"][1:], "m1": valid_proof["m1"]}
+        )
 
     for proof in malicious_proofs:
-        body = json.dumps({
-            "inputs": [
-                {"input_id": "account_name", "value": "test@example.com"},
-                {"input_id": "public_A", "value": proof["public_A"]},
-                {"input_id": "client_evidence_M1", "value": proof["m1"]},
-            ]
-        })
+        body = json.dumps(
+            {
+                "inputs": [
+                    {"input_id": "account_name", "value": "test@example.com"},
+                    {"input_id": "public_A", "value": proof["public_A"]},
+                    {"input_id": "client_evidence_M1", "value": proof["m1"]},
+                ]
+            }
+        )
         status, resp_body = _post(host, port, "/bnetserver/login/", body)
         if status == 0:
             failures.append("SRP proof fuzz → connection refused/crash")
@@ -247,6 +294,7 @@ def fuzz_http_raw(args) -> list[str]:
     ]
 
     import socket
+
     for payload in garbage_payloads:
         try:
             sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
@@ -269,8 +317,11 @@ def fuzz_http_raw(args) -> list[str]:
 
 def main():
     parser = argparse.ArgumentParser(description="Tavern account server fuzzer")
-    parser.add_argument("--server", default="http://127.0.0.1:8081",
-                        help="Server URL (default: http://127.0.0.1:8081)")
+    parser.add_argument(
+        "--server",
+        default="http://127.0.0.1:8081",
+        help="Server URL (default: http://127.0.0.1:8081)",
+    )
     parser.add_argument("--all", action="store_true", help="Run all fuzzers")
     parser.add_argument("--api", action="store_true", help="API endpoint fuzzer")
     parser.add_argument("--srp", action="store_true", help="SRP login fuzzer")

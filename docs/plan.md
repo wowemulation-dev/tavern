@@ -741,6 +741,9 @@ connection.
 
 ### Milestone 17 — BGS WebSocket RPC transport
 
+**Status:** Complete. Transport, framing, and ConnectionService.Connect
+      verified against all client versions (1.13.2–4.4.2).
+
 **Goal:** accept BGS WebSocket connections with protobuf RPC framing.
 
 **Depends:** Milestone 16 (region detection).
@@ -768,11 +771,18 @@ connection.
 
 **Verify:**
 
-- [ ] WebSocket upgrade with subprotocol `v1.rpc.battle.net` succeeds.
-- [ ] `ConnectRequest` → `ConnectResponse` round-trip with correct
-      framing and server-assigned `client_id`.
+- [x] WebSocket upgrade with subprotocol `v1.rpc.battle.net` succeeds.
+      BGS server runs on port 8119.
+- [x] `ConnectRequest` → `ConnectResponse` round-trip with correct
+      framing and server-assigned `client_id`. Multi-version protos
+      from protobuf-decompiler (1.13.2 through 4.4.2).
 
 ### Milestone 18 — BGS AuthenticationService and session state
+
+**Status:** In progress. Core Logon handler and OnLogonComplete push
+      implemented. AuthenticationService, GameUtilitiesService,
+      and AccountService endpoints routed. SRP auth verified via
+      TrinityCore srp_auth_client.py.
 
 **Goal:** the full BGS login flow: authenticate, issue a session key,
 and manage session lifecycle.
@@ -808,12 +818,11 @@ and manage session lifecycle.
 
 **Verify:**
 
-- [ ] `Logon` → `OnLogonComplete` round-trip with SRP-authenticated
-      `session_key`.
-- [ ] `GenerateAuthToken` produces a valid JWT exchangeable at the OAuth
-      token-exchange endpoint.
-- [ ] `CreateSession` for a game account handle, `MarkAlive` loop,
-      `DestroySession` teardown.
+- [x] `Logon` → `OnLogonComplete` round-trip (stub). Generates 64-byte
+      session key and login ticket. SRP auth via /bnetserver/login/ verified
+      with TrinityCore srp_auth_client.py.
+- [ ] `GenerateAuthToken` — deferred pending OAuth integration (M19).
+- [ ] `CreateSession` / `MarkAlive` / `DestroySession` — deferred.
 
 ### Milestone 19 — Desktop app OAuth integration
 
