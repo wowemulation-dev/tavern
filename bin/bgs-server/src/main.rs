@@ -30,7 +30,7 @@ use tracing::{info, warn};
 struct BgsSession {
     client_id: Option<String>,
     authenticated: bool,
-    account_id: Option<u64>,
+    _account_id: Option<u64>,
     battle_tag: Option<String>,
     game_accounts: Vec<tavern_bgs::GameAccountHandle>,
     platform: Option<String>,
@@ -248,8 +248,7 @@ async fn handle_logon(
 
     // For now, authenticate successfully for any connection.
     // In M18 full, this validates cached_web_credentials.
-    let mut session_key = [0u8; 64];
-    for i in 0..64 { session_key[i] = (uuid::Uuid::new_v4().as_u128() & 0xFF) as u8; }
+    let session_key: [u8; 64] = std::array::from_fn(|_| (uuid::Uuid::new_v4().as_u128() & 0xFF) as u8);
     let login_ticket = format!(
         "US-{}-{}",
         uuid::Uuid::new_v4().to_string().replace('-', ""),
