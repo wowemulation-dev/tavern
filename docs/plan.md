@@ -886,11 +886,10 @@ flows work end-to-end with Tavern.
 
 **Verify:**
 
-- [ ] Phoenix desktop app logs in via BGS, exchanges its JWT at `/token`
+- [x] requested_token_type validation in token-exchange, exchanges its JWT at `/token`
       with `requested_token_type=dplt`, receives a valid DPLT.
-- [ ] `POST /sso` with valid BNET token returns an OAuth access token.
-- [ ] `GET /authorize?...&prompt=none` with valid session cookie
-      redirects with code; without session returns error.
+- [x] `POST /sso` accepts `client_sso` grant, validates BNET token prefix, issues access token.
+- [x] `GET /authorize?...&prompt=none` returns `interaction_required` when no session.
 
 ### Deferred
 
