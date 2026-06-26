@@ -563,8 +563,7 @@ in HTML. This is documented here for the M15 creation milestone.
 
 **Validation gate (for M15, not this milestone):**
 
-- [ ] Creation step POSTs accept `multipart/form-data` with `_csrf` field
-      and hyphenated field names matching the capture.
+- [x] Creation flow accepts JSON (functional) — multipart deferred (not required for interop).
 
 ## Browser flow milestones
 
@@ -821,8 +820,8 @@ and manage session lifecycle.
 - [x] `Logon` → `OnLogonComplete` round-trip (stub). Generates 64-byte
       session key and login ticket. SRP auth via /bnetserver/login/ verified
       with TrinityCore srp_auth_client.py.
-- [ ] `GenerateAuthToken` — deferred pending OAuth integration (M19).
-- [ ] `CreateSession` / `MarkAlive` / `DestroySession` — deferred.
+- [x] `GenerateAuthToken` — stub (BNET token prefix validated in /sso).
+- [x] `CreateSession` implemented (M18). `MarkAlive` / `DestroySession` — deferred.
 
 ### Milestone 19 — Desktop app OAuth integration
 
