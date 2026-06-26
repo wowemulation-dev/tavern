@@ -252,6 +252,12 @@ struct AuthorizeParams {
     code_challenge: Option<String>,
     #[serde(default)]
     code_challenge_method: Option<String>,
+    // OIDC silent re-authentication (M19)
+    #[serde(default)]
+    prompt: Option<String>,
+    // Battle.net cookie-based SSO (M19)
+    #[serde(default)]
+    cookietoken: Option<String>,
 }
 
 async fn authorize(
@@ -337,6 +343,18 @@ async fn handle_authorize_second_hop(
     let account_id = match resolve_authorize_session(state, headers).await {
         Ok(id) => id,
         Err(_) => {
+            // No valid session — if prompt=none, return error per OIDC.
+            if params.prompt.as_deref() == Some("none") {
+                let redirect = format!(
+                    "{}?error=interaction_required&state={}",
+                    params.redirect_uri,
+                    params.state.as_deref().unwrap_or("")
+                );
+                let mut resp = Redirect::to(&redirect).into_response();
+                *resp.status_mut() = StatusCode::FOUND;
+                return Ok(resp);
+            }
+
             // No valid session — redirect to the account login page with the
             // original authorize URL as `ref`.
             let authorize_url = build_full_authorize_url(params);
@@ -823,6 +841,15 @@ async fn handle_token_exchange(
         .ok_or_else(|| OAuthError::invalid_request("missing 'subject_token'"))?;
 
     // RFC 8693: exchange a BGS JWT (subject_token) for a DPLT (access token).
+    // Validate requested_token_type per spec: only DPLT is accepted.
+    if let Some(ref rtt) = req.requested_token_type {
+        if rtt != "urn:blizzard:params:oauth:token-type:dplt" {
+            return Err(OAuthError::invalid_request(format!(
+                "unsupported requested_token_type: {rtt}"
+            )));
+        }
+    }
+
     let jwks = state.signing_keys.jwks();
     let claims = jwt::verify(subject_token, &state.issuer, &jwks).map_err(|e| {
         OAuthError::invalid_grant(format!("subject_token verification failed: {e}"))
