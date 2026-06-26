@@ -97,7 +97,7 @@ pub async fn post_srp_challenge(
     state
         .bnet_sessions
         .lock()
-        .expect("bnet_sessions mutex poisoned")
+        .unwrap_or_else(|e| e.into_inner())
         .insert(
             key,
             BnetSrpSession {
@@ -143,7 +143,7 @@ pub async fn post_login(
         let mut sessions = state
             .bnet_sessions
             .lock()
-            .expect("bnet_sessions mutex poisoned");
+            .unwrap_or_else(|e| e.into_inner());
         sessions.remove(&key)
     };
 
