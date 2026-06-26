@@ -826,20 +826,57 @@ and manage session lifecycle.
 
 ### Milestone 19 — Desktop app OAuth integration
 
+**Status:** Pending. Spec updated from management repo RE docs
+      (oauth-oidc-implementation.md, oauth-api-gateway.md).
+
 **Goal:** the Phoenix desktop app's OAuth client_sso and token-exchange
 flows work end-to-end with Tavern.
 
 **Depends:** Milestones 15, 18.
 
+**Reference:** Reverse engineering from battle.net-core 2.50.6.16125
+  (Phoenix desktop app). Sources:
+
+- `oauth-api-gateway.md` — FetchOAuthToken flow at `0x00e14440`
+- `oauth-oidc-implementation.md` — client_sso grant at `0x0018af20`
+
 **Build:**
 
-- `POST /sso` — `client_sso` grant type. Accepts form-encoded
-  `client_id`, `scope`, `token` (BNET auth token from BGS), and
-  `grant_type=client_sso`. Exchanges the BGS auth token for an OAuth
-  token without browser interaction.
-- `requested_token_type` validation in token-exchange: accept
-  `urn:blizzard:params:oauth:token-type:dplt` and issue the matching
-  token type. Reject unknown token types.
+- **`POST /sso` — `client_sso` grant** (Phoenix SSO):
+
+  ```text
+  POST <oauthServer>/sso
+  Content-Type: application/x-www-form-urlencoded
+
+  client_id=<client_id>
+  &scope=<requested_scopes>
+  &token=<BNET_auth_token>
+  &grant_type=client_sso
+  ```
+
+  The `token` parameter is a BNET-prefixed auth token from the BGS RPC
+  session. Exchanges a BGS auth token for an OAuth token without browser
+  interaction. Source: `Phoenix::BattleNetAPIGateway` at `0x0018af20`.
+
+- **`POST /token` — RFC 8693 token-exchange**:
+
+  ```text
+  POST <oauthServer>/token
+  Authorization: Basic YTdmOWI3M2U0ZTljNGUwMWE5YzgwNTZjZGRhYmZmNzE6Mkx1MFFiRjVGTHJRb0xtSURqY1Bqb2psRXU0emlyRjI=
+  Content-Type: application/x-www-form-urlencoded
+
+  grant_type=urn:ietf:params:oauth:grant-type:token-exchange
+  &requested_token_type=urn:blizzard:params:oauth:token-type:dplt
+  &scope=
+  &subject_token=<BGS_auth_JWT>
+  &subject_token_type=urn:ietf:params:oauth:token-type:jwt
+  ```
+
+  Phoenix credentials: client_id=`a7f9b73e4e9c4e01a9c8056cddabff71`,
+  client_secret=`2Lu0QbF5FLrQoLmIDjcPjojlEu4zirF2`. Exchanges a BGS JWT
+  for a DPLT (Denuvo Platform Token). Source: `FetchOAuthToken` at
+  `0x00e14440`.
+
 - `prompt=none` on `/authorize`: OIDC-standard silent re-authentication.
   If the user has an active session (valid SESSIONID cookie), issue the
   authorization code without showing the login page. If not, return
