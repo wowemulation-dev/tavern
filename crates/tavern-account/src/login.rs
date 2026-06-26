@@ -239,26 +239,6 @@ pub async fn srp_proof(
     Query(query): Query<LoginQuery>,
     Form(form): Form<SrpProofForm>,
 ) -> Response {
-    let handle = tokio::spawn(async move {
-        inner_srp_proof(state, locale, query, form).await
-    });
-    match handle.await {
-        Ok(resp) => resp,
-        Err(join_err) => {
-            if join_err.is_panic() {
-                tracing::error!("srp_proof panicked");
-            }
-            StatusCode::INTERNAL_SERVER_ERROR.into_response()
-        }
-    }
-}
-
-async fn inner_srp_proof(
-    state: Arc<AppState>,
-    locale: String,
-    query: LoginQuery,
-    form: SrpProofForm,
-) -> Response {
     match verify_srp_proof(&state, &form).await {
         Ok(account_id) => {
             // Mint login ticket and redirect to OAuth authorize.
@@ -335,7 +315,7 @@ async fn verify_srp_proof(state: &Arc<AppState>, form: &SrpProofForm) -> Result<
 
     // Look up the pending challenge by CSRF token.
     let pending = {
-        let mut challenges = state.challenges.lock().expect("challenges mutex poisoned");
+        let mut challenges = state.challenges.lock().unwrap_or_else(|e| e.into_inner());
         challenges.remove(&form.csrftoken)
     };
 
