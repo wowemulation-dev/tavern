@@ -257,6 +257,7 @@ struct AuthorizeParams {
     prompt: Option<String>,
     // Battle.net cookie-based SSO (M19)
     #[serde(default)]
+    #[allow(dead_code)]
     cookietoken: Option<String>,
 }
 
