@@ -22,8 +22,11 @@ pub struct FormInputValue {
 /// `POST /bnetserver/login/srp/`.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct LoginForm {
+    #[serde(default)]
     pub platform_id: String,
+    #[serde(default)]
     pub program_id: String,
+    #[serde(default)]
     pub version: String,
     pub inputs: Vec<FormInputValue>,
 }
