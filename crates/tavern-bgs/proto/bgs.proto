@@ -166,3 +166,40 @@ message EntityId {
   required fixed64 high = 1;
   required fixed64 low = 2;
 }
+
+// --- SessionService (v2, from bna-core-framework) ---
+// Service descriptor: bnet.protocol.session.v2.SessionService
+// FNV-1a hash computed at runtime.
+
+message SessionOptions {
+  optional string mac_address = 1;
+}
+
+message SessionId {
+  optional uint64 account_id = 1;
+  optional GameAccountHandle game_account = 2;
+  optional string instance_id = 3;
+  optional uint32 region = 4;
+}
+
+message SessionVariables {
+  optional uint32 keep_alive_interval = 1 [default = 50];
+  optional uint32 idle_timeout = 2 [default = 600];
+}
+
+message CreateSessionRequest {
+  optional GameAccountHandle game_account = 1;
+  optional SessionOptions options = 2;
+}
+
+message CreateSessionResponse {
+  optional SessionId session_id = 1;
+  optional SessionVariables variables = 2;
+}
+
+message DestroySessionRequest {}
+
+message UpdateSessionRequest {
+  optional SessionId session_id = 1;
+  optional uint32 alive_interval = 2;
+}

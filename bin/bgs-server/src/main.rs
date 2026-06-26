@@ -19,6 +19,9 @@ use prost::Message as _;
 use tavern_bgs::frame::{parse_frame, serialize_frame};
 use tavern_bgs::service_hash;
 use tavern_bgs::{
+    CreateSessionRequest, CreateSessionResponse, DestroySessionRequest,
+    SessionId, SessionOptions, SessionVariables,
+    
     ConnectRequest, ConnectResponse, Header, LogonRequest, LogonResult, ProcessId,
 };
 use tokio::net::TcpListener;
@@ -134,6 +137,9 @@ async fn dispatch_frame(
         }
         service_hash::ACCOUNT_SERVICE => {
             handle_account_service(state, session_id, header, method_id, body).await
+        }
+        service_hash::SESSION_SERVICE => {
+            handle_session_service(state, session_id, header, method_id, body).await
         }
         _ => {
             warn!(service_hash, method_id, "unknown service");
@@ -369,6 +375,90 @@ async fn handle_account_service(
         status: Some(0),
     };
     let _frame = serialize_frame(&resp_header, None)?;
+    Ok(())
+}
+
+// --- SessionService ---
+
+async fn handle_session_service(
+    state: &Arc<BgsState>,
+    session_id: &str,
+    header: &Header,
+    method_id: u32,
+    body: Option<&[u8]>,
+) -> anyhow::Result<()> {
+    if header.is_response.unwrap_or(false) {
+        return Ok(());
+    }
+
+    match method_id {
+        1 => handle_create_session(state, session_id, header, body).await?,
+        3 => handle_destroy_session(state, session_id, header, body).await?,
+        // 2 = RestoreSession, 4 = GetSessionState, 5 = MarkAlive
+        _ => info!(session_id, method_id, "unknown session method"),
+    }
+
+    Ok(())
+}
+
+async fn handle_create_session(
+    state: &Arc<BgsState>,
+    session_id: &str,
+    header: &Header,
+    body: Option<&[u8]>,
+) -> anyhow::Result<()> {
+    let req = if let Some(b) = body {
+        CreateSessionRequest::decode(b)?
+    } else {
+        CreateSessionRequest::default()
+    };
+
+    let sid = SessionId {
+        account_id: None,
+        game_account: req.game_account.clone(),
+        instance_id: Some(session_id.to_string()),
+        region: Some(1),
+    };
+
+    let variables = SessionVariables {
+        keep_alive_interval: Some(50),
+        idle_timeout: Some(600),
+    };
+
+    let response = CreateSessionResponse {
+        session_id: Some(sid),
+        variables: Some(variables),
+    };
+
+    info!(session_id, ?req.game_account, "CreateSession");
+
+    let resp_header = Header {
+        service_id: header.service_id,
+        method_id: header.method_id,
+        token: header.token,
+        service_hash: header.service_hash,
+        is_response: Some(true),
+        status: Some(0),
+    };
+
+    let _frame = serialize_frame(&resp_header, Some(&response.encode_to_vec()))?;
+    Ok(())
+}
+
+async fn handle_destroy_session(
+    state: &Arc<BgsState>,
+    session_id: &str,
+    _header: &Header,
+    body: Option<&[u8]>,
+) -> anyhow::Result<()> {
+    if let Some(b) = body {
+        let _ = DestroySessionRequest::decode(b);
+    }
+
+    info!(session_id, "DestroySession");
+    // Clean up client session state.
+    let mut sessions = state.sessions.lock().await;
+    sessions.remove(session_id);
     Ok(())
 }
 
