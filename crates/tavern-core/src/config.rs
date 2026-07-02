@@ -14,6 +14,7 @@ pub const KEY_SIGNING_KEY_PATH: &str = "SIGNING_KEY_PATH";
 pub const KEY_SMTP_HOST: &str = "SMTP_HOST";
 pub const KEY_SMTP_PORT: &str = "SMTP_PORT";
 pub const KEY_SMTP_FROM: &str = "SMTP_FROM";
+pub const KEY_REGION: &str = "REGION";
 
 /// Runtime configuration for a Tavern service.
 ///
@@ -40,6 +41,9 @@ pub struct Config {
     pub smtp_port: u16,
     /// From address for outgoing emails.
     pub smtp_from: String,
+    /// 2-letter region code for authorization codes and service tickets
+    /// (e.g. `US`, `KR`). Defaults to `US`.
+    pub region: String,
 }
 
 impl Config {
@@ -49,6 +53,7 @@ impl Config {
     const DEFAULT_SMTP_HOST: &str = "localhost";
     const DEFAULT_SMTP_PORT: u16 = 1025;
     const DEFAULT_SMTP_FROM: &str = "noreply@wowemu.dev";
+    const DEFAULT_REGION: &str = "US";
 
     /// Parse configuration from an iterator of `(key, value)` pairs.
     ///
@@ -68,6 +73,7 @@ impl Config {
         let mut smtp_host = None;
         let mut smtp_port = None;
         let mut smtp_from = None;
+        let mut region = None;
 
         for (key, value) in pairs {
             match key.as_ref() {
@@ -78,6 +84,7 @@ impl Config {
                 KEY_SMTP_HOST => smtp_host = Some(value.as_ref().to_owned()),
                 KEY_SMTP_PORT => smtp_port = Some(value.as_ref().to_owned()),
                 KEY_SMTP_FROM => smtp_from = Some(value.as_ref().to_owned()),
+                KEY_REGION => region = Some(value.as_ref().to_owned()),
                 _ => {}
             }
         }
@@ -96,6 +103,9 @@ impl Config {
             .and_then(|v| v.parse().ok())
             .unwrap_or(Self::DEFAULT_SMTP_PORT);
         let smtp_from = smtp_from.unwrap_or_else(|| Self::DEFAULT_SMTP_FROM.to_owned());
+        let region = region
+            .filter(|r| r.len() == 2)
+            .unwrap_or_else(|| Self::DEFAULT_REGION.to_owned());
 
         Ok(Self {
             database_url,
@@ -105,6 +115,7 @@ impl Config {
             smtp_host,
             smtp_port,
             smtp_from,
+            region,
         })
     }
 
@@ -118,6 +129,10 @@ impl Config {
             KEY_BIND_ADDR,
             KEY_ISSUER_URL,
             KEY_SIGNING_KEY_PATH,
+            KEY_SMTP_HOST,
+            KEY_SMTP_PORT,
+            KEY_SMTP_FROM,
+            KEY_REGION,
         ]
         .into_iter()
         .filter_map(|key| std::env::var(key).ok().map(|value| (key, value)));

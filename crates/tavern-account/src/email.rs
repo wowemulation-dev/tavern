@@ -194,7 +194,7 @@ fn wrap_email(
     locale: &str,
 ) -> String {
     let bg = "#15171e";
-    let logo = "<span style=\"font-size:28px;font-weight:700;color:#00aeff\">TAVERN</span>";
+    let logo = "<span style=\"font-size:28px;font-weight:700;color:#ff5202\">TAVERN</span>";
     format!(
         r#"<!doctype html>
 <html>
@@ -211,8 +211,8 @@ fn wrap_email(
     --footer-bg: #ffffff;
     --footer-text: #4b5563;
     --divider: #d1d5db;
-    --link: #0056b3;
-    --logo: #0074cc;
+    --link: #e04800;
+    --logo: #e04800;
   }}
   @media (prefers-color-scheme: dark) {{
     :root {{
@@ -222,8 +222,8 @@ fn wrap_email(
       --footer-bg: #111318;
       --footer-text: #b0b8c8;
       --divider: #2a3a52;
-      --link: #5cb8ff;
-      --logo: #00aeff;
+      --link: #ff8c42;
+      --logo: #ff5202;
     }}
   }}
 </style></head>
@@ -313,7 +313,7 @@ fn en_body(
          The following <b>Tavern</b> account has been created:<br><br>\
          <b>{to_email}</b><br><br>\
          Please verify your email address by visiting the link below.<br><br>\
-         <a href=\"{verify_url}\" style=\"color:#148eff!important;\
+         <a href=\"{verify_url}\" style=\"color:#ff5202!important;\
             text-decoration:underline!important\">{verify_url}</a><br><br>\
          You can manage your account settings and security information \
          at any time by visiting the Tavern Account Management page."
@@ -336,7 +336,7 @@ fn de_body(
          <b>{to_email}</b><br><br>\
          Bitte bestätigen Sie Ihre E-Mail-Adresse, indem Sie den \
          untenstehenden Link besuchen.<br><br>\
-         <a href=\"{verify_url}\" style=\"color:#148eff!important;\
+         <a href=\"{verify_url}\" style=\"color:#ff5202!important;\
             text-decoration:underline!important\">{verify_url}</a><br><br>\
          Sie können Ihre Kontoeinstellungen und Sicherheitsinformationen \
          jederzeit auf der Tavern Kontoverwaltungsseite verwalten."
@@ -358,9 +358,9 @@ fn ko_body(
          다음과 같은 <b>Tavern</b> 계정을 만드셨습니다:<br><br>\
          <b>{to_email}</b><br><br>\
          아래 링크를 클릭하여 이메일 주소를 인증해 주세요.<br><br>\
-         <a href=\"{verify_url}\" style=\"color:#148eff!important;\
+         <a href=\"{verify_url}\" style=\"color:#ff5202!important;\
             text-decoration:underline!important\">{verify_url}</a><br><br>\
-         <a href=\"{server_url}\" style=\"color:#148eff!important;\
+         <a href=\"{server_url}\" style=\"color:#ff5202!important;\
             text-decoration:underline!important\">\
          Tavern 계정 관리</a> 페이지에서 언제든지 계정을 관리할 수 있습니다."
     );

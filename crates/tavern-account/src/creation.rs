@@ -21,13 +21,35 @@ pub struct CreationPage {
 use std::sync::Arc;
 
 use axum::Json;
-use axum::extract::{Path, State};
+use axum::extract::{Multipart, Path, State};
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
 use serde::{Deserialize, Serialize};
+use serde::de::DeserializeOwned;
 use uuid::Uuid;
 
 use crate::AppState;
+
+/// Parse a multipart/form-data request into a typed struct.
+///
+/// Reads all text fields into a map, converts to JSON, then deserializes.
+/// Returns a 400 response on parse errors (matching the JSON error shape).
+async fn parse_multipart<T: DeserializeOwned>(multipart: &mut Multipart) -> Result<T, Response> {
+    use axum::http::StatusCode;
+    let mut map = serde_json::Map::new();
+    while let Ok(Some(field)) = multipart.next_field().await {
+        let name = field.name().unwrap_or("").to_string();
+        let text = field.text().await.unwrap_or_default();
+        map.insert(name, serde_json::Value::String(text));
+    }
+    serde_json::from_value(serde_json::Value::Object(map)).map_err(|e| {
+        (
+            StatusCode::BAD_REQUEST,
+            Json(serde_json::json!({"error": format!("invalid request: {e}")})),
+        )
+            .into_response()
+    })
+}
 
 /// Flow state stored server-side between creation steps.
 #[derive(Debug, Clone)]
@@ -356,8 +378,12 @@ pub async fn creation_back(
 pub async fn step_get_started(
     State(state): State<Arc<AppState>>,
     headers: axum::http::HeaderMap,
-    Json(req): Json<GetStartedRequest>,
+    mut multipart: Multipart,
 ) -> Response {
+    let req: GetStartedRequest = match parse_multipart(&mut multipart).await {
+        Ok(r) => r,
+        Err(resp) => return resp,
+    };
     let session_id = extract_session(&headers).unwrap_or_else(|| Uuid::new_v4().to_string());
     let mut creation = get_or_create_state(&state, &session_id);
 
@@ -385,8 +411,12 @@ pub async fn step_get_started(
 pub async fn step_provide_name(
     State(state): State<Arc<AppState>>,
     headers: axum::http::HeaderMap,
-    Json(req): Json<ProvideNameRequest>,
+    mut multipart: Multipart,
 ) -> Response {
+    let req: ProvideNameRequest = match parse_multipart(&mut multipart).await {
+        Ok(r) => r,
+        Err(resp) => return resp,
+    };
     let session_id = extract_session(&headers).unwrap_or_else(|| Uuid::new_v4().to_string());
     let mut creation = get_state(&state, &session_id).unwrap_or_else(|_| CreationState::new());
 
@@ -412,8 +442,12 @@ pub async fn step_provide_name(
 pub async fn step_provide_credentials(
     State(state): State<Arc<AppState>>,
     headers: axum::http::HeaderMap,
-    Json(req): Json<ProvideCredentialsRequest>,
+    mut multipart: Multipart,
 ) -> Response {
+    let req: ProvideCredentialsRequest = match parse_multipart(&mut multipart).await {
+        Ok(r) => r,
+        Err(resp) => return resp,
+    };
     let session_id = extract_session(&headers).unwrap_or_else(|| Uuid::new_v4().to_string());
     let mut creation = get_state(&state, &session_id).unwrap_or_else(|_| CreationState::new());
 
@@ -455,8 +489,12 @@ pub async fn step_provide_credentials(
 pub async fn step_sms_captcha_gate(
     State(state): State<Arc<AppState>>,
     headers: axum::http::HeaderMap,
-    Json(req): Json<SmsCaptchaGateRequest>,
+    mut multipart: Multipart,
 ) -> Response {
+    let req: SmsCaptchaGateRequest = match parse_multipart(&mut multipart).await {
+        Ok(r) => r,
+        Err(resp) => return resp,
+    };
     let session_id = extract_session(&headers).unwrap_or_else(|| Uuid::new_v4().to_string());
     let mut creation = get_state(&state, &session_id).unwrap_or_else(|_| CreationState::new());
 
@@ -481,8 +519,12 @@ pub async fn step_sms_captcha_gate(
 pub async fn step_phone_verification(
     State(state): State<Arc<AppState>>,
     headers: axum::http::HeaderMap,
-    Json(req): Json<PhoneVerificationRequest>,
+    mut multipart: Multipart,
 ) -> Response {
+    let req: PhoneVerificationRequest = match parse_multipart(&mut multipart).await {
+        Ok(r) => r,
+        Err(resp) => return resp,
+    };
     let session_id = extract_session(&headers).unwrap_or_else(|| Uuid::new_v4().to_string());
     let mut creation = get_state(&state, &session_id).unwrap_or_else(|_| CreationState::new());
 
@@ -506,8 +548,12 @@ pub async fn step_phone_verification(
 pub async fn step_legal_opt_ins(
     State(state): State<Arc<AppState>>,
     headers: axum::http::HeaderMap,
-    Json(req): Json<LegalOptInsRequest>,
+    mut multipart: Multipart,
 ) -> Response {
+    let req: LegalOptInsRequest = match parse_multipart(&mut multipart).await {
+        Ok(r) => r,
+        Err(resp) => return resp,
+    };
     let session_id = extract_session(&headers).unwrap_or_else(|| Uuid::new_v4().to_string());
     let mut creation = get_state(&state, &session_id).unwrap_or_else(|_| CreationState::new());
 
@@ -534,8 +580,12 @@ pub async fn step_legal_opt_ins(
 pub async fn step_set_password(
     State(state): State<Arc<AppState>>,
     headers: axum::http::HeaderMap,
-    Json(req): Json<SetPasswordRequest>,
+    mut multipart: Multipart,
 ) -> Response {
+    let req: SetPasswordRequest = match parse_multipart(&mut multipart).await {
+        Ok(r) => r,
+        Err(resp) => return resp,
+    };
     let session_id = extract_session(&headers).unwrap_or_else(|| Uuid::new_v4().to_string());
     let mut creation = get_state(&state, &session_id).unwrap_or_else(|_| CreationState::new());
 
@@ -670,8 +720,12 @@ pub async fn step_set_password(
 pub async fn step_set_battletag(
     State(state): State<Arc<AppState>>,
     headers: axum::http::HeaderMap,
-    Json(req): Json<SetBattletagRequest>,
+    mut multipart: Multipart,
 ) -> Response {
+    let req: SetBattletagRequest = match parse_multipart(&mut multipart).await {
+        Ok(r) => r,
+        Err(resp) => return resp,
+    };
     let session_id = extract_session(&headers).unwrap_or_else(|| Uuid::new_v4().to_string());
     let mut creation = get_state(&state, &session_id).unwrap_or_else(|_| CreationState::new());
 
@@ -738,65 +792,17 @@ pub async fn step_router(
     State(state): State<Arc<AppState>>,
     headers: axum::http::HeaderMap,
     Path(step): Path<String>,
-    body: String,
+    multipart: Multipart,
 ) -> Response {
     match step.as_str() {
-        "get-started" => {
-            let req: GetStartedRequest = match serde_json::from_str(&body) {
-                Ok(r) => r,
-                Err(_) => return (StatusCode::BAD_REQUEST, "invalid JSON").into_response(),
-            };
-            step_get_started(State(state), headers, Json(req)).await
-        }
-        "provide-name" => {
-            let req: ProvideNameRequest = match serde_json::from_str(&body) {
-                Ok(r) => r,
-                Err(_) => return (StatusCode::BAD_REQUEST, "invalid JSON").into_response(),
-            };
-            step_provide_name(State(state), headers, Json(req)).await
-        }
-        "provide-credentials" => {
-            let req: ProvideCredentialsRequest = match serde_json::from_str(&body) {
-                Ok(r) => r,
-                Err(_) => return (StatusCode::BAD_REQUEST, "invalid JSON").into_response(),
-            };
-            step_provide_credentials(State(state), headers, Json(req)).await
-        }
-        "sms-captcha-gate" => {
-            let req: SmsCaptchaGateRequest = match serde_json::from_str(&body) {
-                Ok(r) => r,
-                Err(_) => return (StatusCode::BAD_REQUEST, "invalid JSON").into_response(),
-            };
-            step_sms_captcha_gate(State(state), headers, Json(req)).await
-        }
-        "phone-number-verification" => {
-            let req: PhoneVerificationRequest = match serde_json::from_str(&body) {
-                Ok(r) => r,
-                Err(_) => return (StatusCode::BAD_REQUEST, "invalid JSON").into_response(),
-            };
-            step_phone_verification(State(state), headers, Json(req)).await
-        }
-        "legal-and-opt-ins" => {
-            let req: LegalOptInsRequest = match serde_json::from_str(&body) {
-                Ok(r) => r,
-                Err(_) => return (StatusCode::BAD_REQUEST, "invalid JSON").into_response(),
-            };
-            step_legal_opt_ins(State(state), headers, Json(req)).await
-        }
-        "set-password" => {
-            let req: SetPasswordRequest = match serde_json::from_str(&body) {
-                Ok(r) => r,
-                Err(_) => return (StatusCode::BAD_REQUEST, "invalid JSON").into_response(),
-            };
-            step_set_password(State(state), headers, Json(req)).await
-        }
-        "set-battletag" => {
-            let req: SetBattletagRequest = match serde_json::from_str(&body) {
-                Ok(r) => r,
-                Err(_) => return (StatusCode::BAD_REQUEST, "invalid JSON").into_response(),
-            };
-            step_set_battletag(State(state), headers, Json(req)).await
-        }
+        "get-started" => step_get_started(State(state), headers, multipart).await,
+        "provide-name" => step_provide_name(State(state), headers, multipart).await,
+        "provide-credentials" => step_provide_credentials(State(state), headers, multipart).await,
+        "sms-captcha-gate" => step_sms_captcha_gate(State(state), headers, multipart).await,
+        "phone-number-verification" => step_phone_verification(State(state), headers, multipart).await,
+        "legal-and-opt-ins" => step_legal_opt_ins(State(state), headers, multipart).await,
+        "set-password" => step_set_password(State(state), headers, multipart).await,
+        "set-battletag" => step_set_battletag(State(state), headers, multipart).await,
         _ => (StatusCode::NOT_FOUND, "unknown step").into_response(),
     }
 }

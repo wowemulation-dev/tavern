@@ -168,7 +168,7 @@ pub async fn post_login(
         let m2 = srp::ServerSession::server_evidence(&public_a, &client_m1, &s);
         let server_evidence_m2 = hex::encode_upper(m2.to_bytes_be().1);
 
-        let login_ticket = ticket::mint_login_ticket(&state.pool, pending.account_id).await?;
+        let login_ticket = ticket::mint_login_ticket_with_region(&state.pool, pending.account_id, &state.region).await?;
         tracing::info!(account_id = pending.account_id, "bnet SRP login succeeded");
 
         let result = LoginResult {
@@ -205,7 +205,7 @@ pub async fn post_login(
         return Err(AccountError::InvalidCredentials);
     }
 
-    let login_ticket = ticket::mint_login_ticket(&state.pool, account.id).await?;
+    let login_ticket = ticket::mint_login_ticket_with_region(&state.pool, account.id, &state.region).await?;
     tracing::info!(account_id = account.id, "bnet plaintext login succeeded");
 
     let result = LoginResult::done(login_ticket);

@@ -242,7 +242,7 @@ pub async fn srp_proof(
     match verify_srp_proof(&state, &form).await {
         Ok(account_id) => {
             // Mint login ticket and redirect to OAuth authorize.
-            let ticket = match ticket::mint_login_ticket(&state.pool, account_id).await {
+            let ticket = match ticket::mint_login_ticket_with_region(&state.pool, account_id, &state.region).await {
                 Ok(t) => t,
                 Err(_) => return StatusCode::INTERNAL_SERVER_ERROR.into_response(),
             };
@@ -262,7 +262,7 @@ pub async fn srp_proof(
             // Set all 6 SSO cookies matching the capture (section C).
             let login_key = generate_login_key();
             let client_nonce = generate_client_nonce();
-            let ba_tassadar = format!("US-{login_key}-{account_id}");
+            let ba_tassadar = format!("{region}-{login_key}-{account_id}", region = state.region);
 
 set_cookie(headers, "BA-tassadar", &ba_tassadar, "/login", 31556900, &state.cookie_domain);
 set_cookie(headers, "BA-tassadar-login.key", &login_key, "/", 31556900, &state.cookie_domain);

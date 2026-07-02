@@ -126,11 +126,10 @@ async fn create_account(app: &axum::Router, email: &str, country: &str) -> i64 {
     .await;
 
     // Set-password — account is created.
-    let (status, _, resp) = send_json(
+    let (status, _, resp) = send_multipart(
         app,
-        Method::POST,
         "/creation/flow/creation-full/step/set-password",
-        serde_json::json!({
+        &serde_json::json!({
             "_csrf": csrf, "password": "test-password-456"
         }),
         Some(headers),
@@ -151,16 +150,62 @@ async fn post_step(
     step: &str,
     body: &serde_json::Value,
 ) -> String {
-    let (status, _, resp) = send_json(
+    let (status, _, resp) = send_multipart(
         app,
-        Method::POST,
         &format!("/creation/flow/creation-full/step/{step}"),
-        body.clone(),
+        body,
         Some(headers.clone()),
     )
     .await;
     assert_eq!(status, StatusCode::OK, "step {step} failed: {resp}");
     resp["csrfToken"].as_str().unwrap().to_string()
+}
+
+/// Send a multipart/form-data request where each JSON field becomes a form field.
+fn build_multipart(body: &serde_json::Value) -> (String, String) {
+    let boundary = format!("boundary-{}", uuid::Uuid::new_v4().simple());
+    let mut data = String::new();
+    if let serde_json::Value::Object(map) = body {
+        for (key, value) in map {
+            let val = match value {
+                serde_json::Value::String(s) => s.clone(),
+                other => other.to_string(),
+            };
+            data.push_str(&format!(
+                "--{boundary}\r\nContent-Disposition: form-data; name=\"{key}\"\r\n\r\n{val}\r\n"
+            ));
+        }
+    }
+    data.push_str(&format!("--{boundary}--\r\n"));
+    (data, boundary)
+}
+
+async fn send_multipart(
+    app: &axum::Router,
+    path: &str,
+    body: &serde_json::Value,
+    headers: Option<HeaderMap>,
+) -> (StatusCode, HeaderMap, serde_json::Value) {
+    let (mp_body, boundary) = build_multipart(body);
+    let ct = format!("multipart/form-data; boundary={boundary}");
+    let mut builder = Request::builder()
+        .method(Method::POST)
+        .uri(path)
+        .header("content-type", ct);
+    if let Some(ref hdrs) = headers {
+        for (name, val) in hdrs.iter() {
+            builder = builder.header(name, val);
+        }
+    }
+    let request = builder.body(Body::from(mp_body)).unwrap();
+    let resp = tower::ServiceExt::oneshot(app.clone(), request)
+        .await
+        .unwrap();
+    let status = resp.status();
+    let resp_headers = resp.headers().clone();
+    let bytes = resp.into_body().collect().await.unwrap().to_bytes();
+    let json: serde_json::Value = serde_json::from_slice(&bytes).unwrap_or(serde_json::Value::Null);
+    (status, resp_headers, json)
 }
 
 async fn send_json(

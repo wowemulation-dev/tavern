@@ -1,7 +1,8 @@
 # Implementation Plan
 
-> **Status:** M0–M13 complete. M14 (browser-side SRP JS) and M15 (creation
-> flow + full oauth2c integration) remain.
+> **Status:** M0–M15 complete. M14 (browser-side SRP JS) and M15 (creation
+> flow + full oauth2c integration) remain. M20 design doc drafted.
+> See [`docs/spa-design.md`](spa-design.md) for the SPA design specification.
 
 This plan bootstraps Tavern in atomic, verifiable units. Every game-client
 line logs in over the same `/bnetserver/login/` path with a `LoginForm`
@@ -889,6 +890,60 @@ flows work end-to-end with Tavern.
       with `requested_token_type=dplt`, receives a valid DPLT.
 - [x] `POST /sso` accepts `client_sso` grant, validates BNET token prefix, issues access token.
 - [x] `GET /authorize?...&prompt=none` returns `interaction_required` when no session.
+
+### Milestone 20 — SPA visual polish and shared design system
+
+**Status:** Design document complete at `docs/spa-design.md`. Implementation
+      pending.
+
+**Goal:** formalize the SPA visual design system derived from the email
+      theme, extract shared CSS and JS from inline template blocks,
+      and add responsive layout, loading/error/empty states.
+
+**Depends:** Milestone 10 (the dashboard SPA exists and works).
+
+**Reference:** [`docs/spa-design.md`](spa-design.md) — full design spec
+      including color palette, typography, spacing, component library,
+      page inventory, data flow, and responsive breakpoints.
+
+**Build:**
+
+1. **Extract `static/style.css`.** Move CSS custom properties and component
+   styles from `landing.html`, `login.html`, `dashboard.html`, and
+   `creation.html` into a single shared stylesheet. Each template links to
+   `/static/style.css` instead of duplicating the `<style>` block.
+   `email.rs` keeps its own inline styles (email client compat).
+
+2. **Extract `static/spa.js`.** Move the SPA JavaScript from
+   `dashboard.html` into a separate file. The template references it via
+   `<script src="/static/spa.js">`. Add missing render functions
+   (e.g., `renderSecurity` includes password change form) and error
+   handling for every fetch.
+
+3. **Apply consistent components.** Ensure all pages (login, creation
+   wizard, dashboard) use the same card, badge, button, and form styles
+   from the shared CSS. No inline style duplication.
+
+4. **Responsive sidebar.** Hamburger-toggle sidebar collapse at 768px
+   breakpoint. Slide-out overlay on mobile; tap outside to dismiss.
+
+5. **Loading, error, empty states.** Every `render*` function wraps
+   fetches in try/catch with `.loading`, `.error`, or `.empty` state
+   display.
+
+6. **Verify.** Cross-browser (Firefox, Chrome, Safari) and cross-locale
+   (CJK font rendering). Light/dark mode. Mobile viewport.
+
+**Verify:**
+
+- [ ] All four templates (`landing`, `login`, `dashboard`, `creation`)
+      reference `/static/style.css` and have no inline `<style>` blocks.
+- [ ] `cargo build --workspace` succeeds (static files are embedded via
+      `include_str!` or served from disk).
+- [ ] Manual browser test: light/dark mode toggle works; mobile sidebar
+      collapses and reopens; all pages render their data.
+- [ ] Error state: stop the server, navigate the SPA, assert an error
+      message is shown instead of a blank page.
 
 ### Deferred
 

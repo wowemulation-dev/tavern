@@ -67,6 +67,8 @@ pub async fn password_page() -> impl IntoResponse {
     )
     .into_response();
     let headers = resp.headers_mut();
+    // authentication-state: LOGIN_CREDENTIAL (capture shows this on the password page GET).
+    headers.insert("authentication-state", "LOGIN_CREDENTIAL".parse().unwrap());
     // bnet.pam: <random-base64>|PASSWORD (capture shows "PASSWORD" as the page type).
     let pam_payload = base64_pam_payload();
     set_cookie(
@@ -138,4 +140,38 @@ pub async fn dashboard(
     resp.headers_mut()
         .append(axum::http::header::SET_COOKIE, xsrf_cookie.parse().unwrap());
     Ok(resp)
+}
+
+/// `GET /device` — device authorization verification page.
+///
+/// Presents a form to enter the user code shown on the device.
+/// On submit, POSTs to `/device/approve` on the OAuth server.
+pub async fn device_page() -> impl IntoResponse {
+    Html(
+        r#"<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <title>Device Authorization - Tavern</title>
+  <link rel="stylesheet" href="/static/style.css">
+</head>
+<body class="page-center">
+  <div class="card" style="text-align:center">
+    <h1>Device Authorization</h1>
+    <p>Enter the code shown on your device.</p>
+    <form method="post" action="/device/approve" style="margin-top:1rem">
+      <div class="form-group">
+        <label for="code">User Code</label>
+        <input type="text" id="code" name="user_code" placeholder="ABCD-EFGH"
+               maxlength="9" autocomplete="off" required
+               style="text-align:center;font-size:1.25rem;letter-spacing:0.1em;text-transform:uppercase">
+      </div>
+      <button type="submit" class="btn btn-primary">Approve</button>
+    </form>
+  </div>
+</body>
+</html>"#,
+    )
 }

@@ -5,126 +5,25 @@
         <meta name="viewport" content="width=device-width, initial-scale=1" />
         <title>Sign In - Tavern</title>
         <meta name="color-scheme" content="light dark" />
-        <style>
-            :root {
-                --bg: #dfe0e6;
-                --card: #ffffff;
-                --text: #1a1a2e;
-                --text-secondary: #4b5563;
-                --footer-bg: #ffffff;
-                --footer-text: #4b5563;
-                --divider: #d1d5db;
-                --link: #0056b3;
-                --accent: #0074cc;
-            }
-            @media (prefers-color-scheme: dark) {
-                :root {
-                    --bg: #15171e;
-                    --card: #1a1c23;
-                    --text: #d5d7dd;
-                    --text-secondary: #b0b8c8;
-                    --footer-bg: #111318;
-                    --footer-text: #b0b8c8;
-                    --divider: #2a3a52;
-                    --link: #5cb8ff;
-                    --accent: #00aeff;
-                }
-            }
-            body {
-                font-family:
-                    -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
-                background: var(--bg);
-                color: var(--text);
-                display: flex;
-                justify-content: center;
-                align-items: center;
-                min-height: 100vh;
-                margin: 0;
-            }
-            .card {
-                background: var(--card);
-                border-radius: 8px;
-                padding: 2rem;
-                width: 360px;
-                max-width: 90vw;
-            }
-            h1 {
-                font-size: 1.5rem;
-                margin: 0 0 1.5rem;
-            }
-            label {
-                display: block;
-                margin: 0.5rem 0 0.25rem;
-                font-size: 0.875rem;
-                color: var(--text-secondary);
-            }
-            input {
-                width: 100%;
-                box-sizing: border-box;
-                padding: 0.625rem;
-                border-radius: 4px;
-                border: 1px solid var(--divider);
-                background: var(--bg);
-                color: var(--text);
-                font-size: 1rem;
-            }
-            input:read-only {
-                opacity: 0.7;
-            }
-            button {
-                width: 100%;
-                padding: 0.75rem;
-                margin-top: 1rem;
-                border: none;
-                border-radius: 4px;
-                background: var(--accent);
-                color: #fff;
-                font-size: 1rem;
-                cursor: pointer;
-                font-weight: 600;
-            }
-            button:hover {
-                filter: brightness(1.1);
-            }
-            button:disabled {
-                opacity: 0.5;
-                cursor: default;
-            }
-            .error {
-                color: #ff6b6b;
-                font-size: 0.875rem;
-                margin-top: 0.5rem;
-            }
-            .hidden {
-                display: none;
-            }
-            .switch-account {
-                display: block;
-                margin-top: 1rem;
-                font-size: 0.875rem;
-                color: var(--text-secondary);
-                text-align: center;
-                text-decoration: none;
-            }
-            .switch-account:hover {
-                color: var(--link);
-            }
-        </style>
+        <link rel="stylesheet" href="/static/style.css" />
     </head>
-    <body>
+    <body class="page-center">
         <div class="card">
             <h1>Sign In</h1>
 
             <!-- Email step (shown on /login/{locale}/) -->
             <form id="email-step" method="post" action="">
-                <label for="email">Email or Phone</label>
-                <input
-                    type="text"
-                    id="email"
-                    name="accountName"
-                    placeholder="Email or Phone"
-                    required
-                />
+                <div class="form-group">
+                    <label for="email">Email or Phone</label>
+                    <input
+                        type="text"
+                        id="email"
+                        name="accountName"
+                        placeholder="Email or Phone"
+                        required
+                        autocomplete="username"
+                    />
+                </div>
                 <input type="hidden" name="srpEnabled" value="false" />
                 <input
                     type="hidden"
@@ -138,41 +37,50 @@
                     id="session-timeout"
                     value=""
                 />
-                <button type="submit">Continue</button>
+                <button type="submit" class="btn btn-primary">Continue</button>
             </form>
 
             <!-- Password step (shown on /login/{locale}/password) -->
             <div id="password-step" class="hidden">
-                <p
-                    id="welcome-back"
-                    style="color: var(--text-secondary); margin-bottom: 1rem"
-                ></p>
-                <label for="password">Password</label>
-                <input
-                    type="password"
-                    id="password"
-                    name="password"
-                    placeholder="Password"
-                    autocomplete="current-password"
-                />
-                <button type="button" id="login-button" onclick="doSrpLogin()">
+                <p id="welcome-back" style="margin-bottom: var(--space-md)"></p>
+                <div class="form-group">
+                    <label for="password">Password</label>
+                    <input
+                        type="password"
+                        id="password"
+                        name="password"
+                        placeholder="Password"
+                        autocomplete="current-password"
+                    />
+                </div>
+                <button
+                    type="button"
+                    id="login-button"
+                    class="btn btn-primary"
+                    onclick="doSrpLogin()"
+                >
                     Log In
                 </button>
                 <a href="/login/en/" class="switch-account">Switch account</a>
                 <a
                     href="/creation/flow/creation-full"
                     class="switch-account"
-                    style="margin-top: 0.5rem"
-                    >Create a free account</a
+                    style="margin-top: var(--space-sm)"
                 >
+                    Create a free account
+                </a>
             </div>
 
-            <div id="error" class="error hidden"></div>
+            <div id="error" class="form-error hidden"></div>
         </div>
 
         <script>
             // --- SRP6a client module (inline) ---
-                        {{ srp6a_js|safe }}
+            {
+                {
+                    srp6a_js | safe;
+                }
+            }
 
             // --- Form helpers ---
 
@@ -204,7 +112,6 @@
                 ) || "";
 
             if (isPasswordPage) {
-                // Password page: hide email form, show password form.
                 document.getElementById("email-step").classList.add("hidden");
                 document
                     .getElementById("password-step")
@@ -212,11 +119,8 @@
                 document.querySelector("h1").textContent = "Welcome Back";
                 document.getElementById("welcome-back").textContent =
                     email || "Enter your password to continue.";
-
-                // Focus password field.
                 document.getElementById("password").focus();
             } else {
-                // Email page: set CSRF token and session timeout.
                 document.getElementById("email-csrftoken").value =
                     getCsrfToken();
                 document.getElementById("session-timeout").value =
@@ -236,11 +140,10 @@
                 }
 
                 btn.disabled = true;
-                btn.textContent = "Signing in…";
+                btn.textContent = "Signing in\u2026";
 
                 try {
-                    // Step 1: fetch SRP challenge from server.
-                    const srpResp = await fetch("/login/srp", {
+                    const srpResp = await fetch("/login/srp?csrfToken=true", {
                         method: "POST",
                         headers: {
                             "Content-Type": "application/json",
@@ -261,11 +164,6 @@
                     }
 
                     const challenge = await srpResp.json();
-                    console.log("SRP challenge received", {
-                        B: challenge.public_B.substring(0, 16) + "...",
-                        salt: challenge.salt.substring(0, 8) + "...",
-                        csrf: challenge.csrf_token,
-                    });
                     const csrfToken = challenge.csrf_token;
 
                     if (!csrfToken) {
@@ -275,7 +173,6 @@
                         return;
                     }
 
-                    // Step 2: compute SRP proof client-side.
                     const { publicA, clientEvidenceM1 } = await clientProof(
                         challenge.username,
                         password,
@@ -295,8 +192,6 @@
                         .padStart(64, "0")
                         .toUpperCase();
 
-                    // Step 3: build form-encoded body (all 11 capture fields).
-                    // Replace password with dots (matching the real client).
                     const dotPassword = ".".repeat(password.length);
 
                     const body = new URLSearchParams();
@@ -310,20 +205,8 @@
                     body.append("csrftoken", csrfToken);
                     body.append("accountName", email);
                     body.append("usePasskey", "false");
-                    // upgradeVerifier is an empty string in the capture.
                     body.append("upgradeVerifier", "");
 
-                    // Step 4: POST the form and follow the redirect.
-                    console.log("SRP proof computed", {
-                        publicA: publicAHex.substring(0, 16) + "...",
-                        m1: m1Hex.substring(0, 16) + "...",
-                        csrf: csrfToken,
-                        email: email,
-                    });
-
-                    // Step 4: submit form-encoded POST. The server responds
-                    // with a 302 redirect. Use form.submit() for native
-                    // navigation which preserves cookies from redirects.
                     const form = document.createElement("form");
                     form.method = "POST";
                     form.action = window.location.pathname;
@@ -350,7 +233,6 @@
                 }
             }
 
-            // Allow Enter key on password field to trigger login.
             document
                 .getElementById("password")
                 .addEventListener("keydown", (e) => {

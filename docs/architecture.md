@@ -247,10 +247,16 @@ in the `account-management-flow` capture:
 
 ### UI rendering
 
-Management pages are server-rendered HTML with `askama` templates, matching how
-the original `account.battle.net` works. This keeps the account service a single
-Rust codebase with no JavaScript build pipeline. The `/api/*` endpoints still
-exist as the data layer the templates render from.
+The account dashboard is a **vanilla JavaScript SPA** (`spa.js`) loaded from an
+`askama` shell template. The HTML shell (sidebar, top bar, footer) is
+server-rendered; all page content is fetched from `/api/*` JSON endpoints and
+rendered client-side. This keeps the account service a single Rust codebase
+with no JavaScript build pipeline.
+
+The visual design system is shared with the email templates. CSS custom
+properties, typography, spacing, and component tokens are defined in
+`static/style.css` and used by every page (login, creation wizard, dashboard).
+See [`docs/spa-design.md`](spa-design.md) for the full design specification.
 
 ## Game-Client Authentication (Boundary)
 

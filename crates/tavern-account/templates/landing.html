@@ -1,100 +1,20 @@
 <!doctype html>
 <html lang="en">
-    <head>
-        <meta charset="utf-8" />
-        <meta name="viewport" content="width=device-width, initial-scale=1" />
-        <meta name="color-scheme" content="light dark" />
-        <title>Tavern</title>
-        <style>
-            :root {
-                --bg: #dfe0e6;
-                --card: #ffffff;
-                --text: #1a1a2e;
-                --text-secondary: #4b5563;
-                --footer-bg: #ffffff;
-                --footer-text: #4b5563;
-                --divider: #d1d5db;
-                --link: #0056b3;
-                --accent: #0074cc;
-            }
-            @media (prefers-color-scheme: dark) {
-                :root {
-                    --bg: #15171e;
-                    --card: #1a1c23;
-                    --text: #d5d7dd;
-                    --text-secondary: #b0b8c8;
-                    --footer-bg: #111318;
-                    --footer-text: #b0b8c8;
-                    --divider: #2a3a52;
-                    --link: #5cb8ff;
-                    --accent: #00aeff;
-                }
-            }
-            * {
-                margin: 0;
-                padding: 0;
-                box-sizing: border-box;
-            }
-            body {
-                font-family:
-                    -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
-                background: var(--bg);
-                color: var(--text);
-                display: flex;
-                justify-content: center;
-                align-items: center;
-                min-height: 100vh;
-                margin: 0;
-            }
-            .card {
-                background: var(--card);
-                border-radius: 8px;
-                padding: 3rem;
-                text-align: center;
-                max-width: 400px;
-            }
-            h1 {
-                font-size: 2rem;
-                color: var(--accent);
-                margin: 0 0 0.5rem;
-            }
-            p {
-                color: var(--text-secondary);
-                margin: 0 0 2rem;
-            }
-            a.button {
-                display: inline-block;
-                padding: 0.75rem 2rem;
-                background: var(--accent);
-                color: #fff;
-                text-decoration: none;
-                border-radius: 4px;
-                font-weight: 600;
-                font-size: 1rem;
-            }
-            a.button:hover {
-                filter: brightness(1.1);
-            }
-            a.secondary {
-                display: block;
-                margin-top: 1rem;
-                color: var(--text-secondary);
-                font-size: 0.875rem;
-                text-decoration: none;
-            }
-            a.secondary:hover {
-                color: var(--link);
-            }
-        </style>
-    </head>
-    <body>
-        <div class="card">
-            <h1>Tavern</h1>
-            <p>Battle.net account and authentication service.</p>
-            <a class="button" href="/login/en/">Sign In</a>
-            <a class="secondary" href="/creation/flow/creation-full">
-                Create a free account
-            </a>
-        </div>
-    </body>
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="color-scheme" content="light dark" />
+    <title>Tavern</title>
+    <link rel="stylesheet" href="/static/style.css" />
+  </head>
+  <body class="page-center">
+    <main class="card" style="text-align:center">
+      <h1>Tavern</h1>
+      <p>Battle.net account and authentication service.</p>
+      <a class="btn btn-primary" href="/login/en/">Sign In</a>
+      <a class="card-footer-link" href="/creation/flow/creation-full">
+        Create a free account
+      </a>
+    </main>
+  </body>
 </html>

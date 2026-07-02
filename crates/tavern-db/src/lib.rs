@@ -11,6 +11,7 @@
 pub mod accounts;
 pub mod authorization_codes;
 pub mod credentials;
+pub mod device_authorizations;
 pub mod oauth_clients;
 pub mod refresh_tokens;
 pub mod service_tickets;

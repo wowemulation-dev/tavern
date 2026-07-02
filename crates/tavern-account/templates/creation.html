@@ -5,125 +5,9 @@
         <meta name="viewport" content="width=device-width, initial-scale=1" />
         <meta name="color-scheme" content="light dark" />
         <title>Create Account - Tavern</title>
-        <style>
-            :root {
-                --bg: #dfe0e6;
-                --card: #ffffff;
-                --text: #1a1a2e;
-                --text-secondary: #4b5563;
-                --footer-bg: #ffffff;
-                --footer-text: #4b5563;
-                --divider: #d1d5db;
-                --link: #0056b3;
-                --accent: #0074cc;
-            }
-            @media (prefers-color-scheme: dark) {
-                :root {
-                    --bg: #15171e;
-                    --card: #1a1c23;
-                    --text: #d5d7dd;
-                    --text-secondary: #b0b8c8;
-                    --footer-bg: #111318;
-                    --footer-text: #b0b8c8;
-                    --divider: #2a3a52;
-                    --link: #5cb8ff;
-                    --accent: #00aeff;
-                }
-            }
-            * {
-                margin: 0;
-                padding: 0;
-                box-sizing: border-box;
-            }
-            body {
-                font-family:
-                    -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
-                background: var(--bg);
-                color: var(--text);
-                display: flex;
-                justify-content: center;
-                align-items: center;
-                min-height: 100vh;
-                margin: 0;
-            }
-            .card {
-                background: var(--card);
-                border-radius: 8px;
-                padding: 2rem;
-                width: 400px;
-                max-width: 90vw;
-            }
-            h1 {
-                font-size: 1.5rem;
-                margin: 0 0 0.5rem;
-                color: var(--accent);
-            }
-            p {
-                color: var(--text-secondary);
-                margin: 0.5rem 0 1.5rem;
-                font-size: 0.9rem;
-            }
-            form {
-                margin-top: 1rem;
-            }
-            label {
-                display: block;
-                margin: 0.75rem 0 0.25rem;
-                font-size: 0.875rem;
-                color: var(--text-secondary);
-            }
-            input,
-            select {
-                width: 100%;
-                box-sizing: border-box;
-                padding: 0.625rem;
-                border-radius: 4px;
-                border: 1px solid var(--divider);
-                background: var(--bg);
-                color: var(--text);
-                font-size: 1rem;
-            }
-            select option {
-                background: var(--bg);
-                color: var(--text);
-            }
-            button {
-                width: 100%;
-                padding: 0.75rem;
-                margin-top: 1rem;
-                border: none;
-                border-radius: 4px;
-                background: var(--accent);
-                color: #fff;
-                font-size: 1rem;
-                cursor: pointer;
-                font-weight: 600;
-            }
-            button:hover {
-                filter: brightness(1.1);
-            }
-            button:disabled {
-                opacity: 0.5;
-                cursor: default;
-            }
-            .error {
-                color: #f87171;
-                font-size: 0.875rem;
-                margin-top: 0.5rem;
-            }
-            .hidden {
-                display: none;
-            }
-            a {
-                color: var(--link);
-                text-decoration: none;
-            }
-            a:hover {
-                text-decoration: underline;
-            }
-        </style>
+        <link rel="stylesheet" href="/static/style.css" />
     </head>
-    <body>
+    <body class="page-center">
         <div class="card">
             <h1>Create Account</h1>
             <p>Create a free Battle.net account.</p>
@@ -133,27 +17,55 @@
                 id="step-get-started"
                 onsubmit="handleStep(event, 'get-started')"
             >
-                <label for="country">Country / Region</label>
-                <select id="country" name="country" required>
-                    <option value="US">United States</option>
-                    <option value="DE">Germany</option>
-                    <option value="KR">South Korea</option>
-                    <option value="TH">Thailand</option>
-                    <option value="JP">Japan</option>
-                    <option value="TW">Taiwan</option>
-                </select>
-                <label for="dob-year">Year of Birth</label>
-                <input
-                    type="number"
-                    id="dob-year"
-                    name="dob_year"
-                    placeholder="1990"
-                    min="1900"
-                    max="2024"
-                    required
-                />
-                <button type="submit">Continue</button>
-                <div class="error hidden" id="error-get-started"></div>
+                <div class="form-group">
+                    <label for="country">Country / Region</label>
+                    <select id="country" name="country" required>
+                        <option value="US">United States</option>
+                        <option value="DE">Germany</option>
+                        <option value="KR">South Korea</option>
+                        <option value="TH">Thailand</option>
+                        <option value="JP">Japan</option>
+                        <option value="TW">Taiwan</option>
+                    </select>
+                </div>
+                <div class="form-group">
+                    <label for="dob-year">Year of Birth</label>
+                    <input
+                        type="number"
+                        id="dob-year"
+                        name="dob-year"
+                        placeholder="1990"
+                        min="1900"
+                        max="2024"
+                        required
+                    />
+                </div>
+                <div class="form-group">
+                    <label for="dob-month">Month of Birth</label>
+                    <input
+                        type="number"
+                        id="dob-month"
+                        name="dob-month"
+                        placeholder="01"
+                        min="1"
+                        max="12"
+                        required
+                    />
+                </div>
+                <div class="form-group">
+                    <label for="dob-day">Day of Birth</label>
+                    <input
+                        type="number"
+                        id="dob-day"
+                        name="dob-day"
+                        placeholder="15"
+                        min="1"
+                        max="31"
+                        required
+                    />
+                </div>
+                <button type="submit" class="btn btn-primary">Continue</button>
+                <div class="form-error hidden" id="error-get-started"></div>
             </form>
 
             <!-- Step 2: Name -->
@@ -162,12 +74,26 @@
                 class="hidden"
                 onsubmit="handleStep(event, 'provide-name')"
             >
-                <label for="first-name">First Name</label>
-                <input type="text" id="first-name" name="firstName" required />
-                <label for="last-name">Last Name</label>
-                <input type="text" id="last-name" name="lastName" required />
-                <button type="submit">Continue</button>
-                <div class="error hidden" id="error-provide-name"></div>
+                <div class="form-group">
+                    <label for="first-name">First Name</label>
+                    <input
+                        type="text"
+                        id="first-name"
+                        name="firstName"
+                        required
+                    />
+                </div>
+                <div class="form-group">
+                    <label for="last-name">Last Name</label>
+                    <input
+                        type="text"
+                        id="last-name"
+                        name="lastName"
+                        required
+                    />
+                </div>
+                <button type="submit" class="btn btn-primary">Continue</button>
+                <div class="form-error hidden" id="error-provide-name"></div>
             </form>
 
             <!-- Step 3: Credentials -->
@@ -176,12 +102,30 @@
                 class="hidden"
                 onsubmit="handleStep(event, 'provide-credentials')"
             >
-                <label for="email">Email</label>
-                <input type="email" id="email" name="email" required />
-                <label for="phone">Phone (optional)</label>
-                <input type="tel" id="phone" name="phone_number" />
-                <button type="submit">Continue</button>
-                <div class="error hidden" id="error-provide-credentials"></div>
+                <div class="form-group">
+                    <label for="creation-email">Email</label>
+                    <input
+                        type="email"
+                        id="creation-email"
+                        name="email"
+                        required
+                        autocomplete="email"
+                    />
+                </div>
+                <div class="form-group">
+                    <label for="phone">Phone (optional)</label>
+                    <input
+                        type="tel"
+                        id="phone"
+                        name="phone-number"
+                        autocomplete="tel"
+                    />
+                </div>
+                <button type="submit" class="btn btn-primary">Continue</button>
+                <div
+                    class="form-error hidden"
+                    id="error-provide-credentials"
+                ></div>
             </form>
 
             <!-- Step 4: Password -->
@@ -190,34 +134,36 @@
                 class="hidden"
                 onsubmit="handleStep(event, 'set-password')"
             >
-                <label for="password">Password</label>
-                <input
-                    type="password"
-                    id="password"
-                    name="password"
-                    minlength="8"
-                    required
-                />
-                <button type="submit">Create Account</button>
-                <div class="error hidden" id="error-set-password"></div>
+                <div class="form-group">
+                    <label for="creation-password">Password</label>
+                    <input
+                        type="password"
+                        id="creation-password"
+                        name="password"
+                        minlength="8"
+                        required
+                        autocomplete="new-password"
+                    />
+                </div>
+                <button type="submit" class="btn btn-primary">
+                    Create Account
+                </button>
+                <div class="form-error hidden" id="error-set-password"></div>
             </form>
 
-            <p style="margin-top: 1.5rem; font-size: 0.85rem">
+            <p class="card-footer-link">
                 Already have an account?
-                <a href="/login/en/">Sign in</a>
+                <a href="/login/en/" class="link">Sign in</a>
             </p>
         </div>
 
         <script>
-            // Initialize: fetch CSRF token and session ID
             let csrfToken = "";
             let sessionId = "";
 
             async function init() {
-                // CSRF token and session ID are embedded in the page.
                 csrfToken = "{{ csrf_token }}";
                 sessionId = "{{ session_id }}";
-                // Show first step
                 document
                     .getElementById("step-get-started")
                     .classList.remove("hidden");
@@ -229,30 +175,28 @@
                 const errorDiv = document.getElementById("error-" + step);
                 errorDiv.classList.add("hidden");
 
-                // Collect form data
-                const body = new FormData(form);
-                body.append("_csrf", csrfToken);
+                // Send as multipart/form-data (matching the capture).
+                const fd = new FormData(form);
+                fd.append("_csrf", csrfToken);
 
                 try {
                     const resp = await fetch(
                         "/creation/flow/creation-full/step/" + step,
                         {
                             method: "POST",
-                            body: body,
+                            body: fd,
                         },
                     );
-                    const data = await resp.json();
+                    const json = await resp.json();
 
-                    if (data.error) {
-                        errorDiv.textContent = data.error;
+                    if (json.error) {
+                        errorDiv.textContent = json.error;
                         errorDiv.classList.remove("hidden");
                         return;
                     }
 
-                    // Update CSRF for next step
-                    if (data.csrfToken) csrfToken = data.csrfToken;
+                    if (json.csrfToken) csrfToken = json.csrfToken;
 
-                    // Advance to next step
                     if (step === "get-started") {
                         toggleForm("step-get-started", "step-provide-name");
                     } else if (step === "provide-name") {
@@ -261,13 +205,11 @@
                             "step-provide-credentials",
                         );
                     } else if (step === "provide-credentials") {
-                        // Skip SMS and phone verification, go to password
                         toggleForm(
                             "step-provide-credentials",
                             "step-set-password",
                         );
                     } else if (step === "set-password") {
-                        // Account created! Redirect to login.
                         window.location.href = "/login/en/";
                     }
                 } catch (e) {

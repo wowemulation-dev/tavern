@@ -65,7 +65,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         }
     }
 
-    let state = tavern_oauth::oauth_state(pool, config.issuer_url.clone(), &key_pem)?;
+    let state = tavern_oauth::oauth_state_with_region(pool, config.issuer_url.clone(), &key_pem, &config.region)?;
 
     // Health routes are stateless; mount them via .route_layer on the OAuth
     // router so the state type is Arc<OAuthState> throughout.

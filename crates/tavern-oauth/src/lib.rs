@@ -34,6 +34,9 @@ pub struct OAuthState {
     pub signing_keys: SigningKeys,
     /// The account server base URL (e.g. `http://localhost:8081`).
     pub account_server_url: String,
+    /// The 2-letter region code (e.g. `US`, `KR`). Used in authorization
+    /// code format: `<REGION>STP<34-uppercase-alphanumeric>`.
+    pub region: String,
 }
 
 /// Build the OAuth provider router.
@@ -47,6 +50,8 @@ pub fn router(state: Arc<OAuthState>) -> Router {
         .route("/userinfo", get(userinfo))
         .route("/revoke", post(revoke))
         .route("/v2/check_token", post(introspect))
+        .route("/device/code", post(device_code))
+        .route("/device/approve", post(device_approve))
         .route("/logout", get(logout))
         .with_state(state)
 }
@@ -57,12 +62,23 @@ pub fn oauth_state(
     issuer: String,
     signing_key_pem: &str,
 ) -> Result<Arc<OAuthState>, JwtError> {
+    oauth_state_with_region(pool, issuer, signing_key_pem, "US")
+}
+
+/// Construct OAuth state with an explicit region code.
+pub fn oauth_state_with_region(
+    pool: sqlx::PgPool,
+    issuer: String,
+    signing_key_pem: &str,
+    region: &str,
+) -> Result<Arc<OAuthState>, JwtError> {
     let keypair = jwt::Keypair::from_pkcs8_pem("tavern-1", signing_key_pem)?;
     Ok(Arc::new(OAuthState {
         pool,
         issuer,
         signing_keys: SigningKeys::single(keypair),
         account_server_url: "http://localhost:8081".to_string(),
+        region: region.to_string(),
     }))
 }
 
@@ -118,6 +134,22 @@ impl OAuthError {
             code: "invalid_token",
             description: msg.into(),
             status: StatusCode::UNAUTHORIZED,
+        }
+    }
+
+    fn unauthorized(msg: impl Into<String>) -> Self {
+        Self {
+            code: "unauthorized",
+            description: msg.into(),
+            status: StatusCode::UNAUTHORIZED,
+        }
+    }
+
+    fn authorization_pending() -> Self {
+        Self {
+            code: "authorization_pending",
+            description: "The authorization request is still pending".into(),
+            status: StatusCode::BAD_REQUEST,
         }
     }
 
@@ -211,9 +243,17 @@ async fn discovery(State(state): State<Arc<OAuthState>>) -> impl IntoResponse {
         subject_types_supported: vec!["public".into(), "pairwise".into()],
         grant_types_supported: vec![
             "authorization_code".into(),
-            "refresh_token".into(),
             "client_credentials".into(),
+            "implicit".into(),
+            "token_extension".into(),
+            "server_sso".into(),
+            "client_sso".into(),
+            "device_code".into(),
+            "refresh_token".into(),
+            "urn:ietf:params:oauth:grant-type:device_code".into(),
             "urn:ietf:params:oauth:grant-type:token-exchange".into(),
+            "urn:blizzard:params:oauth:grant-type:implicit-exchange".into(),
+            "urn:blizzard:params:oauth:grant-type:implicit-extension".into(),
         ],
         id_token_signing_alg_values_supported: vec!["RS256".into()],
         scopes_supported: vec![
@@ -388,7 +428,7 @@ async fn handle_authorize_second_hop(
         }
     }
 
-    let code = format_authorization_code("US");
+    let code = format_authorization_code(&state.region);
     let auth_code = tavern_core::AuthorizationCode {
         code: code.clone(),
         client_id: params.client_id.clone(),
@@ -549,6 +589,9 @@ struct TokenRequest {
     #[serde(default)]
     #[allow(dead_code)]
     requested_token_type: Option<String>,
+    // device_code (RFC 8628)
+    #[serde(default)]
+    device_code: Option<String>,
     // client identification
     #[serde(default)]
     client_id: Option<String>,
@@ -575,6 +618,9 @@ struct TokenResponse {
 }
 
 /// `client_sso` grant request (Phoenix desktop app).
+///
+/// The real Phoenix client sends these as query parameters on
+/// `POST /sso?client_id=...&scope=...&token=...&grant_type=client_sso&token_type=jwt`.
 #[derive(Deserialize)]
 struct SsoRequest {
     client_id: String,
@@ -582,17 +628,21 @@ struct SsoRequest {
     scope: String,
     token: String,
     grant_type: String,
+    /// Phoenix sends `token_type=jwt` but we always issue JWT access tokens.
+    #[serde(default)]
+    #[allow(dead_code)]
+    token_type: String,
 }
 
 /// `POST /sso` — handle `client_sso` grant.
 ///
-/// Exchanges a BNET auth token (from BGS AuthenticationService) for an
-/// OAuth access token without browser interaction. Per the reverse-engineered
-/// Phoenix::BattleNetAPIGateway at 0x0018af20, the `token` field carries a
-/// BNET-prefixed auth token from the BGS RPC session.
+/// Exchanges a region-prefixed BNET auth token (e.g. `US-<hex>-<id>`,
+/// `KR-<hex>-<id>`) from BGS AuthenticationService for an OAuth access
+/// token without browser interaction. Phoenix sends parameters as query
+/// string (confirmed via mitmproxy captures, Phoenix 2.52.3.17554).
 async fn sso(
     State(state): State<Arc<OAuthState>>,
-    Form(req): Form<SsoRequest>,
+    Query(req): Query<SsoRequest>,
 ) -> Result<Json<TokenResponse>, OAuthError> {
     if req.grant_type != "client_sso" {
         return Err(OAuthError::unsupported_grant_type(
@@ -609,47 +659,76 @@ async fn sso(
         return Err(OAuthError::invalid_grant("missing BNET auth token"));
     }
 
-    if !req.token.starts_with("BNET") {
+    // BNET tokens are region-prefixed (e.g. US-, KR-, EU-).
+    // Phoenix Gateway (0x0018af20) checks the token against "BNET" as a
+    // type discriminator, but the actual token on the wire uses the region
+    // as prefix. Accept both for compatibility.
+    let region_prefixes = ["US-", "EU-", "KR-", "CN-", "BNET"];
+    let is_bnet_token = region_prefixes.iter().any(|p| req.token.starts_with(p));
+    if !is_bnet_token {
         return Err(OAuthError::invalid_grant(
-            "token must be BNET-prefixed",
+            "token must be region-prefixed BNET token",
         ));
     }
 
-    // TODO: decode BNET token, resolve account_id, issue proper tokens.
-    // For now, return a stub access token.
+    // Extract account_id from the token suffix (last segment after final dash).
+    let account_id_str = req.token.rsplit('-').next().unwrap_or("0");
+    let account_id: i64 = account_id_str.parse().unwrap_or(0);
+
+    // Look up the account to populate claims.
+    let account = tavern_db::accounts::find_by_id(&state.pool, account_id).await.ok().flatten();
+
     let now = chrono::Utc::now().timestamp();
     let claims = tavern_core::jwt::Claims {
-        sub: req.client_id.clone(),
+        sub: account_id_str.to_string(),
         iss: state.issuer.clone(),
         iat: now,
-        exp: now + 3600,
-        jti: uuid::Uuid::new_v4().to_string(),
+        exp: now + 7776000, // ~90 days, matches real server
+        jti: format!("KR{}", uuid::Uuid::new_v4().to_string().replace('-', "")),
         scope: req.scope.clone(),
         client_id: req.client_id.clone(),
-        battle_tag: String::new(),
-        country_code: String::new(),
-        account_identifier: String::new(),
-        first_name: None,
-        last_name: None,
-        birth_date: None,
+        battle_tag: account.as_ref().map(|a| a.battletag.clone()).unwrap_or_default(),
+        country_code: account.as_ref().map(|a| a.country_code.clone()).unwrap_or_default(),
+        account_identifier: account.as_ref().map(|a| a.email.clone()).unwrap_or_default(),
+        first_name: account.as_ref().and_then(|a| a.first_name.clone()),
+        last_name: account.as_ref().and_then(|a| a.last_name.clone()),
+        birth_date: account.as_ref().and_then(|a| a.birth_date.clone()),
         mobile_number: None,
-        country_id: None,
+        country_id: account.as_ref().and_then(|a| a.country_id),
         verified_email_address_flag: None,
         employee_flag: None,
         aud: None,
         azp: None,
         nonce: None,
         at_hash: None,
-        client_roles: None,
-        account_roles: None,
-        authorities: None,
-        programs: None,
-        env: None,
-        active: None,
-        account_authorities: None,
-        client_authorities: None,
-        account_id: None,
-        username: None,
+        client_roles: Some(vec![
+            "ROLE_FIRST_PARTY_CLIENT".into(),
+            "ROLE_CLIENT".into(),
+            "ROLE_SERVICE_SSO_CLIENT".into(),
+            "ROLE_GAME_CLIENT".into(),
+        ]),
+        account_roles: Some(vec![
+            "IS_AUTHENTICATED_FULLY".into(),
+            "ROLE_USER".into(),
+        ]),
+        authorities: Some(vec![
+            "ROLE_FIRST_PARTY_CLIENT".into(),
+            "ROLE_CLIENT".into(),
+            "ROLE_SERVICE_SSO_CLIENT".into(),
+            "ROLE_GAME_CLIENT".into(),
+        ]),
+        programs: Some(vec!["ALL".into()]),
+        env: Some("prod".into()),
+        active: Some(true),
+        account_authorities: Some(vec![]),
+            client_authorities: Some(vec![
+                format!(
+                    r#"{{"scope":"{}","authorities":["distributionchannel.*"]}}"#,
+                    req.scope
+                )
+            ]),
+        account_id: Some(account_id),
+        username: Some(account_id_str.to_string()),
     };
     let access_token = jwt::sign(&claims, state.signing_keys.active())?;
 
@@ -695,6 +774,9 @@ async fn token(
             }
             handle_token_exchange(&state, &authenticated_client.client_id, req).await
         }
+        "device_code" | "urn:ietf:params:oauth:grant-type:device_code" => {
+            handle_device_code_grant(&state, req).await
+        }
         other => Err(OAuthError::unsupported_grant_type(format!(
             "grant type '{other}' is not supported"
         ))),
@@ -738,6 +820,41 @@ async fn handle_auth_code_grant(
 
     let scope = req.scope.as_deref().unwrap_or(auth_code.scope.as_str());
     let tokens = issue_tokens(state, auth_code.account_id, client_id, scope).await?;
+    Ok(Json(tokens))
+}
+
+async fn handle_device_code_grant(
+    state: &OAuthState,
+    req: TokenRequest,
+) -> Result<Json<TokenResponse>, OAuthError> {
+    let device_code = req
+        .device_code
+        .as_deref()
+        .ok_or_else(|| OAuthError::invalid_grant("missing device_code"))?;
+
+    let auth = tavern_db::device_authorizations::find_by_device_code(&state.pool, device_code)
+        .await?
+        .ok_or_else(|| OAuthError::invalid_grant("unknown or expired device_code"))?;
+
+    if !auth.approved {
+        return Err(OAuthError::authorization_pending());
+    }
+
+    let account_id = auth
+        .account_id
+        .ok_or_else(|| OAuthError::invalid_grant("not yet authorized"))?;
+
+    let _account = tavern_db::accounts::find_by_id(&state.pool, account_id)
+        .await?
+        .ok_or_else(|| OAuthError::invalid_grant("account not found"))?;
+
+    let client_id = auth.client_id.clone();
+    let scope = auth.scope.clone();
+
+    // Remove the used authorization.
+    tavern_db::device_authorizations::delete(&state.pool, device_code).await?;
+
+    let tokens = issue_tokens(state, account_id, &client_id, &scope).await?;
     Ok(Json(tokens))
 }
 
@@ -1243,4 +1360,154 @@ fn format_authorization_code(region: &str) -> String {
         })
         .collect();
     format!("{region}STP{random}")
+}
+
+// ---------------------------------------------------------------------------
+// Device authorization (RFC 8628)
+// ---------------------------------------------------------------------------
+
+
+#[derive(Deserialize)]
+struct DeviceCodeRequest {
+    client_id: String,
+    #[serde(default)]
+    scope: String,
+}
+
+#[derive(Serialize)]
+struct DeviceCodeResponse {
+    device_code: String,
+    user_code: String,
+    verification_uri: String,
+    verification_uri_complete: String,
+    expires_in: i64,
+    interval: i64,
+}
+
+/// `POST /device/code` — RFC 8628 device authorization endpoint.
+///
+/// Creates a pending device authorization. The user visits the
+/// verification_uri on a browser, enters the user_code, logs in,
+/// and approves. The device polls `/token` with
+/// `grant_type=device_code` until authorization completes.
+async fn device_code(
+    State(state): State<Arc<OAuthState>>,
+    Form(req): Form<DeviceCodeRequest>,
+) -> Result<Json<DeviceCodeResponse>, OAuthError> {
+    
+
+    // Validate the client exists.
+    let _client = tavern_db::oauth_clients::find_by_id(&state.pool, &req.client_id)
+        .await?
+        .ok_or_else(|| OAuthError::invalid_client(String::from("Invalid client ID.")))?;
+
+    let device_code = random_code(40);
+    let user_code = random_user_code();
+    let verification_uri = format!("{}/device", state.account_server_url);
+
+    let auth = tavern_db::device_authorizations::DeviceAuthorization {
+        device_code: device_code.clone(),
+        user_code: user_code.clone(),
+        client_id: req.client_id,
+        account_id: None,
+        scope: req.scope,
+        expires_at: Utc::now() + Duration::minutes(10),
+        approved: false,
+    };
+
+    tavern_db::device_authorizations::insert(&state.pool, &auth).await?;
+
+    let user_code_clone = user_code.clone();
+    Ok(Json(DeviceCodeResponse {
+        device_code,
+        user_code,
+        verification_uri: verification_uri.clone(),
+        verification_uri_complete: format!(
+            "{verification_uri}?user_code={user_code_clone}"
+        ),
+        expires_in: 600,
+        interval: 5,
+    }))
+}
+
+/// Generate a random alphanumeric device code.
+fn random_code(len: usize) -> String {
+    use rand::RngCore;
+    const CHARS: &[u8] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789";
+    let mut rng = rand::thread_rng();
+    (0..len)
+        .map(|_| {
+            let mut b = [0u8; 1];
+            rng.fill_bytes(&mut b);
+            CHARS[(b[0] as usize) % CHARS.len()] as char
+        })
+        .collect()
+}
+
+/// Generate a user-friendly 8-character code (e.g. `ABCD-EFGH`).
+fn random_user_code() -> String {
+    let code = random_code(8).to_uppercase();
+    format!("{}-{}", &code[..4], &code[4..])
+}
+
+/// `POST /device/approve` — approve a pending device authorization.
+///
+/// Called by the verification page after the user authenticates.
+/// Requires a valid session (SESSIONID cookie).
+pub async fn device_approve(
+    State(state): State<Arc<OAuthState>>,
+    headers: HeaderMap,
+    Form(req): Form<DeviceApproveRequest>,
+) -> Result<Json<serde_json::Value>, OAuthError> {
+    // Resolve the account from the session cookie.
+    let account_id = resolve_session_for_device(&state, &headers).await?;
+
+    let approved = tavern_db::device_authorizations::approve_by_user_code(
+        &state.pool,
+        &req.user_code,
+        account_id,
+    )
+    .await?;
+
+    if approved {
+        Ok(Json(serde_json::json!({"status": "approved"})))
+    } else {
+        Err(OAuthError::invalid_grant("invalid or expired user code"))
+    }
+}
+
+#[derive(Deserialize)]
+pub struct DeviceApproveRequest {
+    user_code: String,
+}
+
+/// Resolve an account from the SESSIONID cookie for device approval.
+async fn resolve_session_for_device(
+    state: &OAuthState,
+    headers: &HeaderMap,
+) -> Result<i64, OAuthError> {
+    let raw = headers
+        .get_all(header::COOKIE)
+        .iter()
+        .filter_map(|v| v.to_str().ok())
+        .find_map(|c| {
+            c.split(';')
+                .find(|p| p.trim().starts_with("SESSIONID="))
+                .map(|p| p.trim().strip_prefix("SESSIONID=").unwrap_or(""))
+        })
+        .unwrap_or("");
+
+    if raw.is_empty() {
+        return Err(OAuthError::unauthorized("no session"));
+    }
+
+    let session_id = decode_session_id(raw).ok_or_else(|| {
+        OAuthError::unauthorized("invalid session ID")
+    })?;
+
+    let session = tavern_db::sessions::find_by_id(&state.pool, session_id)
+        .await?
+        .ok_or_else(|| OAuthError::unauthorized("session not found"))?;
+
+    Ok(session.account_id)
 }

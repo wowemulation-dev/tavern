@@ -26,7 +26,7 @@ pub mod ticket;
 pub mod ui;
 
 use std::collections::HashMap;
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 use std::time::Instant;
 
 use axum::extract::{Query, State};
@@ -56,6 +56,8 @@ pub struct AppState {
     pub smtp_from: String,
     /// PKCS#8 PEM signing key for encrypted ticket generation.
     pub signing_key_pem: String,
+    /// 2-letter region code (e.g. `US`, `KR`). Used in service tickets.
+    pub region: String,
     /// Cookie domain for SSO cookies (empty for localhost, "wowemu.dev" for deployment).
     pub cookie_domain: String,
 }
@@ -165,6 +167,10 @@ pub fn router(state: std::sync::Arc<AppState>) -> Router {
         // GeoIP and SSO (M16).
         .route("/geoip", get(geoip))
         .route("/login/sso", get(sso_redirect))
+        .route("/device", get(ui::device_page))
+        // Static assets (M20).
+        .route("/static/style.css", get(static_style_css))
+        .route("/static/spa.js", get(static_spa_js))
         // SSR UI (M10).
         .route("/overview", get(ui::dashboard))
         // Web logout (SSR) — clears session, redirects to landing.
@@ -192,6 +198,31 @@ pub fn app_state(pool: sqlx::PgPool, signing_key_pem: String) -> std::sync::Arc<
         smtp_port: 1025,
         smtp_from: "noreply@wowemu.dev".to_string(),
         signing_key_pem,
+        region: "US".to_string(),
+        cookie_domain: String::new(),
+    })
+}
+
+/// Construct shared application state with an explicit region code.
+pub fn app_state_with_region(
+    pool: sqlx::PgPool,
+    signing_key_pem: String,
+    region: &str,
+) -> std::sync::Arc<AppState> {
+    let group = Group::battle_net_v2();
+    let modulus_hex = hex::encode_upper(group.n.to_bytes_be().1);
+    std::sync::Arc::new(AppState {
+        pool,
+        group,
+        modulus_hex,
+        challenges: Mutex::new(HashMap::new()),
+        bnet_sessions: Mutex::new(HashMap::new()),
+        creation_sessions: Mutex::new(HashMap::new()),
+        smtp_host: "localhost".to_string(),
+        smtp_port: 1025,
+        smtp_from: "noreply@wowemu.dev".to_string(),
+        signing_key_pem,
+        region: region.to_string(),
         cookie_domain: String::new(),
     })
 }
@@ -240,12 +271,22 @@ impl IntoResponse for AccountError {
     }
 }
 
-/// `GET /geoip` — region detection called by Phoenix desktop app.
+/// `GET /geoip` — region detection called by Phoenix desktop app and
+/// the bootstrapper. Returns the configured datacenter region and a
+/// default country code.
 #[allow(dead_code)]
-async fn geoip() -> impl IntoResponse {
+async fn geoip(State(state): State<Arc<AppState>>) -> impl IntoResponse {
+    let region = state.region.clone();
+    let country = match region.as_str() {
+        "US" => "US",
+        "EU" => "GB",
+        "KR" => "KR",
+        "CN" => "CN",
+        _ => "US",
+    };
     Json(serde_json::json!({
-        "datacenter_region": "US",
-        "country_alpha2": "US",
+        "datacenter_region": region,
+        "country_alpha2": country,
     }))
 }
 
@@ -317,4 +358,29 @@ async fn sso_redirect(
 
     tracing::info!(account_id, "SSO redirect");
     Ok(resp)
+}
+
+// ---------------------------------------------------------------------------
+// Static file handlers (embedded at compile time)
+// ---------------------------------------------------------------------------
+
+/// `GET /static/style.css` — embedded design system stylesheet.
+async fn static_style_css() -> impl IntoResponse {
+    (
+        axum::http::StatusCode::OK,
+        [(axum::http::header::CONTENT_TYPE, "text/css; charset=utf-8")],
+        include_str!("../static/style.css"),
+    )
+}
+
+/// `GET /static/spa.js` — embedded SPA client JavaScript.
+async fn static_spa_js() -> impl IntoResponse {
+    (
+        axum::http::StatusCode::OK,
+        [(
+            axum::http::header::CONTENT_TYPE,
+            "application/javascript; charset=utf-8",
+        )],
+        include_str!("../static/spa.js"),
+    )
 }

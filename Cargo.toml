@@ -22,7 +22,7 @@ tavern-bgs = { path = "crates/tavern-bgs" }
 tokio = { version = "1", features = ["full"] }
 
 # Web framework
-axum = "0.8"
+axum = { version = "0.8", features = ["multipart"] }
 
 # Database
 sqlx = { version = "0.8", default-features = false, features = [

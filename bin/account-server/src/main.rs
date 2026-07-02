@@ -38,7 +38,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         String::new()
     });
 
-    let state = tavern_account::app_state(pool, signing_key_pem);
+    let state = tavern_account::app_state_with_region(pool, signing_key_pem, &config.region);
 
     let app = Router::new()
         .route("/health", get(health))
