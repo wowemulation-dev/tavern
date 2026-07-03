@@ -88,7 +88,7 @@ message DisconnectNotification {
 
 // --- AuthenticationService (from authentication_service.proto) ---
 // Service descriptor name: bnet.protocol.authentication.AuthenticationService
-// FNV-1a hash: 0xDECFC01 (placeholder — compute actual)
+// FNV-1a hash: 0x7F55071D (bnet.protocol.authentication.AuthenticationService)
 
 message LogonRequest {
   optional string program = 1;

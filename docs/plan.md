@@ -624,8 +624,9 @@ never leaves the browser.
 - Reference implementation: the real Battle.net SRP JavaScript recovered
   from the Phoenix reverse engineering.
   It uses `srp6aRoutines.ClientSession.step1(username, password, salt, public_B)`.
-- The login page (`login.html` template) is updated to use this module
-  instead of the current placeholder message.
+- The login page (`login.html` template) inlines this module
+  (`static/srp6a.js`, embedded via `include_str!`) to compute the
+  proof client-side.
 - Error handling matches the capture: `error_code`, `support_code`,
   `error_message`, `error_status` from the JSON response.
 - v1→v2 verifier upgrade is stubbed (requires a Web Worker).
@@ -781,10 +782,13 @@ connection.
 
 ### Milestone 18 — BGS AuthenticationService and session state
 
-**Status:** In progress. Core Logon handler and OnLogonComplete push
-      implemented. AuthenticationService, GameUtilitiesService,
-      and AccountService endpoints routed. SRP auth verified via
-      TrinityCore srp_auth_client.py.
+**Status:** Complete. `AuthenticationService.Logon` issues a session key
+      and login ticket and pushes `OnLogonComplete`; SRP auth is
+      verified via the TrinityCore `srp_auth_client.py`.
+      `GameUtilitiesService`, `AccountService`, and `SessionService`
+      (`CreateSession`, `DestroySession`) are routed.
+      `GenerateAuthToken` is a stub (BNET token prefix validated in `/sso`).
+      `OnExternalChallenge` (2FA) and `MarkSessionAlive` are stubbed/deferred.
 
 **Goal:** the full BGS login flow: authenticate, issue a session key,
 and manage session lifecycle.
@@ -824,7 +828,8 @@ and manage session lifecycle.
       session key and login ticket. SRP auth via /bnetserver/login/ verified
       with TrinityCore srp_auth_client.py.
 - [x] `GenerateAuthToken` — stub (BNET token prefix validated in /sso).
-- [x] `CreateSession` implemented (M18). `MarkAlive` / `DestroySession` — deferred.
+- [x] `CreateSession` and `DestroySession` implemented. `MarkSessionAlive` —
+      deferred.
 
 ### Milestone 19 — Desktop app OAuth integration
 

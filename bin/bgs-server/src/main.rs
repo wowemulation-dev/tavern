@@ -339,7 +339,8 @@ async fn handle_game_utilities(
     _body: Option<&[u8]>,
 ) -> anyhow::Result<()> {
     info!(session_id, method_id, "GameUtilities");
-    // Stub for now — returns empty response.
+    // No-op: GameUtilitiesService is a presence/availability probe; reply
+    // with an empty success response.
     let resp_header = Header {
         service_id: header.service_id,
         method_id: header.method_id,
