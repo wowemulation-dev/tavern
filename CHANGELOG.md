@@ -8,6 +8,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [2026-06-26] — Browser SPA + Wire-Format Corrections + BGS M17/M18
 
 ### Web UI
+
 - SPA dashboard replacing SSR template. All data loaded via /api/ endpoints.
 - Unified email-theme CSS across dashboard, landing, login, and creation pages.
   Dark mode with CSS variables matching the welcome email template.
@@ -18,6 +19,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Landing page at `/` with sign-in and registration links.
 
 ### Wire-Format Corrections
+
 - OAuth authorize two-hop: hop 1 sets `opt` cookie (not SESSIONID), hop 2 sets
   SESSIONID as session cookie, matching live Battle.net captures.
 - ST query parameter: `#[serde(rename = "ST")]` for uppercase wire format.
@@ -27,6 +29,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - SSO cookies: added configurable `cookie_domain` to AppState.
 
 ### Bugs Fixed
+
 - LoginForm deserialization panic: `platform_id`, `program_id`, `version`
   now default to empty string (serde(default)), fixing intermittent server
   crashes when TrinityCore srp_auth_client.py omitted these fields.
@@ -34,6 +37,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Dashboard redirect: unauthenticated /overview redirects to login page.
 
 ### BGS Transport (M17)
+
 - `crates/tavern-bgs`: protobuf definitions from protobuf-decompiler output
   (compatible with 1.13.2 Vanilla through 4.4.2 Cata).
 - Binary frame format: 2-byte BE header size + Header + body.
@@ -43,17 +47,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   ConnectionService.Connect handler.
 
 ### BGS Authentication (M18)
+
 - AuthenticationService.Logon: validates "WoW" program, generates 64-byte
   session key and login ticket, sends OnLogonComplete.
 - GameUtilitiesService and AccountService stubs routed by service hash.
 - Verified end-to-end with TrinityCore srp_auth_client.py.
 
 ### Tools
+
 - `dev/srp_auth_client.py`: end-to-end SRP auth test against /bnetserver/login/
   and /bnetserver/login/srp/. Full BnetSRP6v2 handshake with M2 verification.
 - `dev/fuzz.py`: input fuzzer hitting all endpoints with malformed JSON,
   oversized payloads, raw HTTP garbage, and malicious SRP proofs.
-
 
 ## [Unreleased]
 
@@ -64,7 +69,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   SRP challenge format, csrf_token correlation, 302 redirects,
   `authentication-state`/`error-code` response headers, service ticket
   format `<REGION>-<32hex>-<accountId>`, authorization code format
-  `<REGION>STP<40-uppercase-alnum>`, SSO cookies (`login.key`, `opt`),
+  `<REGION>STP<34-uppercase-alnum>`, SSO cookies (`login.key`, `opt`),
   OAuth callback (`GET /callback/oauth2/code/account-settings`),
   `POST /api/` bootstrap, `POST /api/logout`
 - Session infrastructure (M13): `SESSIONID` cookie (base64 UUID, 30-min
@@ -73,15 +78,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Phoenix client secret seeded via migration `0005` (SHA-256 hash)
 - Battle.net-specific JWT claims: `client_roles`, `account_roles`,
   `authorities`, `programs`, `env`, `active`, `account_authorities`,
-  `client_authorities`, `account_id`, `username` (27 claims total)
+  `client_authorities`, `account_id`, `username` (31 claims total: 7
+  always present, 24 optional)
 - Token format: `token_type: "bearer"` (lowercase), `expires_in: 86399`
 - Signing key metadata sidecar (`keys/signing.pem.meta`): project,
   environment, kid, purpose, created, note. Server logs a warning at
   startup for demo/test keys
 - Demo signing key at `keys/signing.pem` with default path `keys/signing.pem`
 - `KeyMeta` type in `tavern-core` for loading and checking key metadata
-- `oauth2c` validation for `client_credentials` and `token-exchange` grants
-- Key metadata tests (51 total tests)
+  - `oauth2c` validation for `client_credentials` and `token-exchange` grants
+  - Desktop app OAuth (M19): `POST /sso` `client_sso` grant, RFC 8693
+      token-exchange `requested_token_type` validation, `prompt=none` and
+      `cookietoken` handling on `/authorize`
+  - Device authorization (RFC 8628): `POST /device/code`, `POST /device/approve`,
+      `device_code` grant at `/token`, `device_authorizations` table and
+      repository, advertised in OIDC discovery
+  - Key metadata tests (51 total tests)
 
 ### Changed
 
@@ -93,7 +105,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Filled in `docs/oauth-oidc-implementation.md` with implementation details
   (endpoints, grant types, tokens, claims, signing keys, error format)
 - Updated `docs/plan.md`: M0-M13 marked complete, M12/M13 verification gates
-  checked, Claims struct listing updated to 27 fields, M14-M15 marked pending
+  checked, Claims struct listing updated to 31 fields, M14/M15/M17/M18/M19
+  status reconciled with the running code
 - Updated `docs/architecture.md` status to implemented
 - Updated `docs/plan.md` to note M12 and M13 as done
 - Updated CHANGELOG.md with M12-M13 entries and recent fixes
@@ -128,3 +141,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Client credentials grant reads `client_id` from resolved Basic auth,
   not form body
 - Token-exchange M2M path uses resolved `client_id` from Basic auth
+- Migration version collision: `0006_device_authorizations.sql` renumbered
+  to `0008_device_authorizations.sql`. Two migrations shared version `6`, which
+  made `sqlx::migrate!` fail with `VersionMismatch(6)`.
+- Creation-flow integration test now sends `multipart/form-data` (the wire
+  format the step handlers expect). The prior test posted JSON to
+  multipart-only handlers and failed with 400. `SQLX_OFFLINE=true` test
+  compiles: the one test-side `sqlx::query!` was demoted to a runtime
+  `sqlx::query`. Lint: `css` added to `markdownlint` `MD040` allowed
+  languages; `dev/fuzz.py` bare `except` and `dev/` ruff findings fixed.

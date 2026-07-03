@@ -14,6 +14,9 @@ by any library.
 | `/jwks/certs` | GET | JWKS (RS256 public keys) |
 | `/authorize` | GET | Authorization (login ticket → code) |
 | `/token` | POST | Token issuance (all grant types) |
+| `/sso` | POST | `client_sso` grant (Phoenix desktop app SSO) |
+| `/device/code` | POST | Device authorization (RFC 8628) |
+| `/device/approve` | POST | Device approval (user enters user_code) |
 | `/userinfo` | GET | OIDC userinfo claims |
 | `/v2/check_token` | POST | Token introspection (RFC 7662) |
 | `/revoke` | POST | Token revocation (RFC 7009) |
@@ -28,9 +31,9 @@ The `/authorize` endpoint consumes a one-time service ticket (`ST=<region>-<hex>
 issued by the account server after successful SRP login. Two-hop redirect:
 
 1. `GET /authorize?...&ST=...` → **302** to `/authorize?...` (ST stripped, SESSIONID set)
-2. `GET /authorize?...` → **303** to `<redirect_uri>?code=<REGION>STP<40chars>&state=<state>`
+2. `GET /authorize?...` → **303** to `<redirect_uri>?code=<REGION>STP<34chars>&state=<state>`
 
-Code format: `<REGION>STP<40-uppercase-alphanumeric>` (e.g., `KRSTPFJSTPJKQ6VFFEGAONXJGN94KKM8FA`).
+Code format: `<REGION>STP<34-uppercase-alphanumeric>` (e.g., `KRSTPFJSTPJKQ6VFFEGAONXJGN94KKM8FA`).
 
 The `/token` endpoint validates the code, code challenge (S256), and redirect URI.
 
@@ -52,7 +55,23 @@ Tokens are rotated on use (the old one is revoked).
 Desktop app M2M token exchange. Accepts `subject_token_type=
 urn:ietf:params:oauth:token-type:jwt`. Exchanges a BGS session JWT for a
 platform token. The subject token is validated (signature, expiry) and the
-resulting token shares the same client identity.
+resulting token shares the same client identity. The `requested_token_type`
+is validated against the spec; only
+`urn:blizzard:params:oauth:token-type:dplt` is accepted.
+
+### `client_sso` (Phoenix desktop app)
+
+Exchanges a BGS auth token for an OAuth token without browser interaction.
+`POST /sso?client_id=...&scope=...&token=...&grant_type=client_sso&token_type=jwt`.
+The `token` parameter is a BNET-prefixed auth token from the BGS RPC session.
+
+### `device_code` (RFC 8628)
+
+Device authorization grant. `POST /device/code` creates a pending device
+authorization; the user visits the verification URI, enters the `user_code`,
+logs in, and approves at `POST /device/approve`; the device polls `/token`
+with `grant_type=device_code` until authorization completes. Pending
+authorizations are stored in the `device_authorizations` table.
 
 ## Tokens
 
@@ -74,8 +93,9 @@ to the client ID. These claims are absent from access tokens per the capture.
 
 ## JWT Claims
 
-The `Claims` struct (`tavern-core/src/jwt.rs`) has 27 fields covering every
-claim observed in real Battle.net JWT captures.
+The `Claims` struct (`tavern-core/src/jwt.rs`) has 31 fields covering every
+claim observed in real Battle.net JWT captures (7 always present, 24
+optional and skipped when empty).
 
 ### Always present
 
@@ -134,7 +154,8 @@ The OAuth provider is validated against oauth2c for real-client interop:
 - [x] `client_credentials` with Basic auth — passes
 - [x] `urn:ietf:params:oauth:grant-type:token-exchange` with Basic auth — passes
 - [x] `client_credentials` without auth — correctly rejected (401)
-- [ ] `authorization_code` + PKCE — blocked pending M14 (browser-side SRP JS)
+- [ ] `authorization_code` + PKCE — implemented (M14/M15); not yet validated
+      against `oauth2c` (no offline test harness)
 
 All JWT claims have been verified against real Battle.net captures:
 13 claims match for client_credentials tokens, all optional claims

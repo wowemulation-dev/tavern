@@ -21,11 +21,12 @@ The Tavern is part of the [wowemulation-dev][org] collection of free and
 open-source World of Warcraft server components. It is independent of, and not
 affiliated with, Blizzard Entertainment.
 
-> **Status:** MVP complete (Milestones 0–13). Two runnable services:
-> `oauth-server` and `account-server`. Browser login, OAuth/OIDC, game-client
-> bnet login, account registration, management API, and SSR UI are functional.
-> Browser-side SRP JS (M14) and the full creation flow (M15) are next.
-> See [`docs/plan.md`](docs/plan.md).
+> **Status:** MVP complete (Milestones 0–13). Two runnable account/auth
+> services plus a BGS transport service: `oauth-server`, `account-server`,
+> and `bgs-server`. Browser login, OAuth/OIDC, game-client bnet login,
+> account registration, management API, SSR UI, browser-side SRP JS (M14),
+> the creation flow (M15), and the BGS WebSocket transport (M17/M18) are
+> functional. See [`docs/plan.md`](docs/plan.md).
 
 ## Supported Client Builds
 
@@ -85,6 +86,8 @@ Currently implemented grant types:
 - `refresh_token`
 - `client_credentials` (with Basic auth)
 - `urn:ietf:params:oauth:grant-type:token-exchange` (desktop app M2M)
+- `client_sso` (Phoenix desktop app SSO, at `POST /sso`)
+- `device_code` (RFC 8628)
 
 Out of scope:
 
@@ -110,7 +113,10 @@ Every login mints an opaque service ticket stored in the database.
 The Battle.net desktop app (Phoenix) authenticates via BGS and exchanges its
 session JWT at the token-exchange endpoint for a DPLT platform token.
 
-BGS v1 WSS transport (`bgs-auth`) is deferred to post-MVP.
+The BGS v1 WSS transport is implemented by `bgs-server` (M17/M18):
+WebSocket upgrade with the `v1.rpc.battle.net` subprotocol, binary RPC
+framing, `ConnectionService.Connect`, and `AuthenticationService.Logon`
+(issuing a session key and login ticket). See [`docs/plan.md`](docs/plan.md).
 
 ## For Developers
 
@@ -128,11 +134,41 @@ Prerequisites are installed with mise:
 mise install
 ```
 
-Start the dev database (requires `podman`):
+#### Dev database (Postgres 16 in podman)
+
+Tavern needs a PostgreSQL 16 database for development and tests. The
+`dev/db.sh` wrapper runs Postgres 16 in a `podman` container with a fixed
+user, password, and database, persisted in a named volume.
 
 ```bash
-bash dev/db.sh restart
+bash dev/db.sh up     # create + start the tavern-db container (first run)
+podman start tavern-db  # start it again after a reboot
 ```
+
+The container is `tavern-db`, bound to `127.0.0.1:5432`. The default
+connection is `postgres://tavern:tavern@localhost:5432/tavern`.
+
+All `dev/db.sh` subcommands:
+
+| Command | Effect |
+| --- | --- |
+| `up` | Create and start the container (creates the volume on first run). |
+| `down` | Stop and remove the container; the data volume is retained. |
+| `reset` | `down`, delete the volume, then `up` — a fresh database. |
+| `logs` | Tail the last 50 container log lines. |
+| `psql` | Open a `psql` shell as the `tavern` user. |
+
+`docker` is API-compatible with `podman`; the project standardizes on
+`podman`. Migrations run automatically on server startup. To apply them
+before compiling against a fresh database (the `sqlx::query!` macros check
+the schema at compile time), run:
+
+```bash
+DATABASE_URL=postgres://tavern:tavern@localhost:5432/tavern \
+  cargo sqlx migrate run --source crates/tavern-db/migrations
+```
+
+#### Run the servers
 
 Run the servers:
 
@@ -154,8 +190,20 @@ to generate a production key.
 Run tests and lint:
 
 ```bash
-cargo test --workspace
-cargo clippy --workspace -- -D warnings
+DATABASE_URL=postgres://tavern:tavern@localhost:5432/tavern cargo test --workspace
+cargo clippy --workspace --all-targets -- -D warnings
+```
+
+Integration tests require a live database (they connect via `DATABASE_URL`
+and run migrations on startup). Unit tests in `tavern-core` do not.
+
+`sqlx::query!` calls are checked against `.sqlx/` (the offline query cache,
+gitignored and regenerated locally). After changing a query or the schema,
+regenerate it against the running database, then commit the result:
+
+```bash
+DATABASE_URL=postgres://tavern:tavern@localhost:5432/tavern \
+  cargo sqlx prepare --workspace
 ```
 
 ### Protocol Details

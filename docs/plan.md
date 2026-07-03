@@ -1,7 +1,9 @@
 # Implementation Plan
 
-> **Status:** M0–M15 complete. M14 (browser-side SRP JS) and M15 (creation
-> flow + full oauth2c integration) remain. M20 design doc drafted.
+> **Status:** M0–M19 complete (MVP plus post-MVP BGS transport and
+> desktop-app OAuth). M20 (SPA visual polish) design doc drafted,
+> implementation partial — shared `static/style.css` and `static/spa.js`
+> are extracted; responsive and loading/error/empty states remain.
 > See [`docs/spa-design.md`](spa-design.md) for the SPA design specification.
 
 This plan bootstraps Tavern in atomic, verifiable units. Every game-client
@@ -67,8 +69,6 @@ locales fall back to `enUS`.
 
 **Out of scope** (post-MVP, listed at the end):
 
-- BGS v1 WSS transport (`bgs-auth`, the `Logon` RPC).
-- `device_code` grant (RFC 8628), `client_sso` grant.
 - Passkeys, 2FA / authenticator, phone verification, captcha.
 - Store, payments, transactions, wallet.
 
@@ -529,7 +529,8 @@ Current: `SESSIONID` cookie + `X-XSRF-TOKEN` double-submit. Correct:
 
 Source: Section 7 (captured ID token), Section 8 (userinfo).
 
-Current `Claims` struct: 27 fields covering all captured JWT claims.
+Current `Claims` struct: 31 fields covering all captured JWT claims
+(7 always present, 24 optional and skipped when empty).
 
 All captured claims are present:
 `sub`, `iss`, `iat`, `exp`, `jti`, `scope`, `client_id`, `battle_tag`,
@@ -564,11 +565,13 @@ in HTML. This is documented here for the M15 creation milestone.
 
 **Validation gate (for M15, not this milestone):**
 
-- [x] Creation flow accepts JSON (functional) — multipart deferred (not required for interop).
+- [x] Creation flow accepts `multipart/form-data` (the captured wire format).
+      The step handlers are multipart-only; the integration test exercises them
+      as multipart.
 
 ## Browser flow milestones
 
-M13 is complete. M14 and M15 remain pending.
+M13, M14, and M15 are complete.
 
 ### Milestone 13 — Browser login flow: session cookie + redirect chain
 
@@ -826,7 +829,9 @@ and manage session lifecycle.
 
 ### Milestone 19 — Desktop app OAuth integration
 
-**Status:** Pending. Spec updated from management repo RE docs
+**Status:** Complete. `client_sso` grant, token-exchange
+      `requested_token_type` validation, `prompt=none`, and `cookietoken`
+      are implemented. Spec updated from management repo RE docs
       (oauth-oidc-implementation.md, oauth-api-gateway.md).
 
 **Goal:** the Phoenix desktop app's OAuth client_sso and token-exchange
@@ -893,8 +898,10 @@ flows work end-to-end with Tavern.
 
 ### Milestone 20 — SPA visual polish and shared design system
 
-**Status:** Design document complete at `docs/spa-design.md`. Implementation
-      pending.
+**Status:** Partial. Design document complete at `docs/spa-design.md`.
+      `static/style.css` and `static/spa.js` are extracted and served
+      (Build steps 1–3). Responsive sidebar and per-page
+      loading/error/empty states (steps 4–5) remain.
 
 **Goal:** formalize the SPA visual design system derived from the email
       theme, extract shared CSS and JS from inline template blocks,
@@ -951,6 +958,5 @@ Deferred, in rough priority order:
 
 - Additional session cookies: `deviceTrackingId`, `sessionTrackingId`,
   `web.id`, `JSESSIONID` — cosmetic, not required for functional interop.
-- `device_code` grant (RFC 8628).
 - Passkeys, 2FA / authenticator, phone verification, captcha.
 - Store, payment, transaction, and wallet surfaces (stubbed in the MVP).

@@ -1,9 +1,11 @@
 # Account Management SPA Design
 
-> **Status:** Design proposal. Reflects the M10 dashboard SPA and the email
-> theme from `email.rs`. The visual language is derived from the dark-themed
-> Battle.net-style email template and applied to the account management
-> web application.
+> **Status:** Partial implementation. Reflects the M10 dashboard SPA and the
+> email theme from `email.rs`. The visual language is derived from the
+> dark-themed Battle.net-style email template and applied to the account
+> management web application. `static/style.css` and `static/spa.js` are
+> extracted and served (Steps 1–3); responsive sidebar collapse and
+> per-page loading/error/empty states (Steps 4–5) remain.
 
 ## Design Goals
 

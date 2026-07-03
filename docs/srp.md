@@ -1,8 +1,12 @@
 # SRP6a Implementation
 
-> **Status:** Design note. Not implemented yet. Grounded in the captured
-> Battle.net web-login SRP code (`srp6a-routines.worker.js`, `srp.js`) and the
-> documented parameters in the `oauth-oidc-implementation.md` RE spec.
+> **Status:** Implemented (`tavern-core/src/srp/`, M4). Verified against the
+> C++ `srp_reference` tool and a pure-Python reference reproduction for
+> byte-accurate v2 verifiers. Grounded in the captured Battle.net web-login
+> SRP code (`srp6a-routines.worker.js`, `srp.js`) and the documented
+> parameters in `oauth-oidc-implementation.md` RE spec. The sections below
+> describe the algorithm and parameters as implemented; historical
+> “implementation plan” wording is retained for reference.
 
 ## Scope
 

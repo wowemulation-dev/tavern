@@ -1,6 +1,6 @@
 # Architecture
 
-> **Status:** Implemented (M0–M13). The design matches the running code.
+> **Status:** Implemented (M0–M19). The design matches the running code.
 > Grounded in captured network traffic and reference implementations of the
 > Battle.net account and authentication protocols.
 
@@ -80,10 +80,12 @@ tavern/
 │   ├── tavern-core/           # domain types, errors, config, SRP6a, JWT/JWKS
 │   ├── tavern-db/             # sqlx pool, embedded migrations, repositories
 │   ├── tavern-oauth/          # OIDC provider: authorize, token (+exchange), JWKS
-│   └── tavern-account/        # bnet login (all lines), web login, account API, UI
+│   ├── tavern-account/        # bnet login (all lines), web login, account API, UI
+│   └── tavern-bgs/            # BGS protobuf codecs, frame format, service hashes
 └── bin/
     ├── oauth-server/          # composes tavern-oauth + tavern-db
-    └── account-server/        # composes tavern-account + tavern-db
+    ├── account-server/        # composes tavern-account + tavern-db
+    └── bgs-server/            # BGS v1 WSS transport (M17/M18)
 ```
 
 Each crate has one responsibility:
@@ -173,7 +175,8 @@ Endpoints observed in the real service:
 - `POST /v2/check_token` — token introspection.
 - `POST /revoke` — token revocation.
 - `GET /logout` — end-session endpoint.
-- `POST /device/code` plus the `device_code` grant (RFC 8628) — deferred.
+- `POST /device/code` plus the `device_code` grant (RFC 8628) — implemented
+  (pending authorizations stored in `device_authorizations`).
 
 **Tokens:** access tokens are RS256 JWTs (stateless, no per-token row); refresh
 tokens are opaque and stored so they can be rotated and revoked. Blizzard serves
@@ -261,7 +264,7 @@ See [`docs/spa-design.md`](spa-design.md) for the full design specification.
 ## Game-Client Authentication (Boundary)
 
 Not fully designed here, but the boundary is fixed so it can be added without
-restructuring. The future `bgs-auth` binary shares `tavern-db` and
+restructuring. The `bgs-server` binary shares `tavern-db` and
 `tavern-core`.
 
 Two transports, one SRP algorithm (`BnetSRP6v2`):
@@ -365,8 +368,6 @@ Commit the regenerated `.sqlx/` files. CI builds with `SQLX_OFFLINE=true`.
 
 ## Deferred
 
-- The `device_code` grant (RFC 8628) and the `bgs-auth` binary are out of scope
-  for this design.
 - Phone verification and Arkose captcha are stubbed; they are anti-abuse
   controls a private preservation server does not need.
 

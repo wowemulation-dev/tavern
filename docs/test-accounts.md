@@ -52,7 +52,7 @@ openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:2048 -out keys/signing.p
 
    ```bash
    DATABASE_URL=postgres://tavern:tavern@localhost:5432/tavern \
-     cargo run --bin account-server
+     cargo run -p account-server
    ```
 
 3. Start the OAuth server:
@@ -60,7 +60,7 @@ openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:2048 -out keys/signing.p
    ```bash
    DATABASE_URL=postgres://tavern:tavern@localhost:5432/tavern \
      ISSUER_URL=http://localhost:8080 \
-     cargo run --bin oauth-server
+     cargo run -p oauth-server
    ```
 
 4. Run oauth2c against the OAuth server:
