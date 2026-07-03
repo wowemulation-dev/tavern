@@ -11,6 +11,7 @@ surface panics and 500 errors. Run against a local dev server:
 from __future__ import annotations
 
 import argparse
+import contextlib
 import hashlib
 import http.client
 import json
@@ -18,7 +19,6 @@ import random
 import secrets
 import sys
 import time
-
 
 FUZZ_COUNT = 200
 TIMEOUT = 5
@@ -45,7 +45,7 @@ OVERSIZED_VALUES = [
     "a" * 100_000,
     "\x00" * 65_000,
     "\xff" * 10_000,
-    "{{}".encode("utf-8"),
+    b"{{}",
     b"\x00\x01\x02\x03" * 1000,
 ]
 
@@ -303,10 +303,8 @@ def fuzz_http_raw(args) -> list[str]:
             if isinstance(payload, str):
                 payload = payload.encode("utf-8")
             sock.sendall(payload)
-            try:
+            with contextlib.suppress(OSError):
                 sock.recv(4096)
-            except:
-                pass
             sock.close()
             time.sleep(0.05)  # small delay to let server recover
         except Exception as e:

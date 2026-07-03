@@ -42,7 +42,6 @@ import ssl
 import sys
 import urllib.parse
 
-
 # ---------------------------------------------------------------------------
 # SRP group parameters (src/common/Cryptography/Authentication/SRP6.cpp)
 # ---------------------------------------------------------------------------

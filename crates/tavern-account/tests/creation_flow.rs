@@ -67,7 +67,9 @@ fn extract_cookie(headers: &HeaderMap, name: &str) -> Option<String> {
         })
 }
 
-/// Post a creation step and return the new CSRF token.
+/// Post a creation step as `multipart/form-data` (the wire format the
+/// handlers expect) and return the new CSRF token. The JSON value's
+/// top-level fields become form fields; values are coerced to strings.
 async fn post_step(
     app: &axum::Router,
     step: &str,
@@ -77,16 +79,67 @@ async fn post_step(
 ) -> String {
     let mut body = extra;
     body["_csrf"] = serde_json::json!(csrf);
-    let (status, _, resp) = send_json(
+    let (status, _, resp) = send_multipart(
         app,
         Method::POST,
         &format!("/creation/flow/creation-full/step/{step}"),
-        body,
+        &body,
         Some(headers.clone()),
     )
     .await;
-    assert_eq!(status, StatusCode::OK, "step {step} failed");
+    assert_eq!(status, StatusCode::OK, "step {step} failed: {resp}");
     resp["csrfToken"].as_str().unwrap().to_string()
+}
+
+/// Build a `multipart/form-data` body from a JSON object (string values) and
+/// POST it. Returns status, headers, and the parsed JSON response body.
+async fn send_multipart(
+    app: &axum::Router,
+    method: Method,
+    path: &str,
+    body: &serde_json::Value,
+    headers: Option<HeaderMap>,
+) -> (StatusCode, HeaderMap, serde_json::Value) {
+    let boundary = "tavern-test-boundary";
+    let mut payload = String::new();
+    if let serde_json::Value::Object(map) = body {
+        for (name, value) in map {
+            let text = match value {
+                serde_json::Value::String(s) => s.clone(),
+                other => other.to_string(),
+            };
+            payload.push_str(&format!(
+                "--{boundary}\r
+Content-Disposition: form-data; name=\"{name}\"\r
+\r
+{text}\r
+"
+            ));
+        }
+    }
+    payload.push_str(&format!(
+        "--{boundary}--\r
+"
+    ));
+
+    let mut builder = Request::builder().method(method).uri(path).header(
+        "content-type",
+        format!("multipart/form-data; boundary={boundary}"),
+    );
+    if let Some(ref hdrs) = headers {
+        for (name, val) in hdrs.iter() {
+            builder = builder.header(name, val);
+        }
+    }
+    let request = builder.body(Body::from(payload)).unwrap();
+    let resp = tower::ServiceExt::oneshot(app.clone(), request)
+        .await
+        .unwrap();
+    let status = resp.status();
+    let resp_headers = resp.headers().clone();
+    let bytes = resp.into_body().collect().await.unwrap().to_bytes();
+    let json: serde_json::Value = serde_json::from_slice(&bytes).unwrap_or(serde_json::Value::Null);
+    (status, resp_headers, json)
 }
 
 #[tokio::test]
@@ -184,11 +237,11 @@ async fn creation_flow_full_sequence() {
     .await;
 
     // Step 7: set-password — account is created here.
-    let (status, _, resp) = send_json(
+    let (status, _, resp) = send_multipart(
         &app,
         Method::POST,
         "/creation/flow/creation-full/step/set-password",
-        serde_json::json!({"_csrf": csrf, "password": "test-password-456"}),
+        &serde_json::json!({"_csrf": csrf, "password": "test-password-456"}),
         Some(headers.clone()),
     )
     .await;
@@ -207,14 +260,14 @@ async fn creation_flow_full_sequence() {
     assert!(!cred.srp_verifier.is_empty());
     assert!(cred.sha_pass_hash.is_some());
 
-    // Verify game account created.
-    let rows = sqlx::query!(
-        "SELECT name FROM game_accounts WHERE account_id = $1",
-        account_id
-    )
-    .fetch_all(&pool)
-    .await
-    .expect("query game accounts");
+    // Verify game account created. Uses runtime `sqlx::query` (not the
+    // `query!` macro) so this verification query does not require an entry
+    // in the `.sqlx/` offline cache to compile.
+    let rows = sqlx::query("SELECT name FROM game_accounts WHERE account_id = $1")
+        .bind(account_id)
+        .fetch_all(&pool)
+        .await
+        .expect("query game accounts");
     assert!(!rows.is_empty());
 
     // Verify profile fields.
@@ -227,11 +280,11 @@ async fn creation_flow_full_sequence() {
     assert_eq!(account.country_code, "THA");
 
     // Step 8: set-battletag
-    let (status, _, resp) = send_json(
+    let (status, _, resp) = send_multipart(
         &app,
         Method::POST,
         "/creation/flow/creation-full/step/set-battletag",
-        serde_json::json!({"_csrf": csrf, "battletag": "TestUser#1234"}),
+        &serde_json::json!({"_csrf": csrf, "battletag": "TestUser#1234"}),
         Some(headers),
     )
     .await;
@@ -278,5 +331,5 @@ async fn battletag_suggestion_returns_valid() {
     assert_eq!(status, StatusCode::OK);
     let tag = resp["battletag"].as_str().unwrap();
     assert!(tag.starts_with("Player"));
-    assert!(resp["suggestions"].as_array().unwrap().len() >= 1);
+    assert!(!resp["suggestions"].as_array().unwrap().is_empty());
 }
