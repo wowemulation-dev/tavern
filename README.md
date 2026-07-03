@@ -7,7 +7,7 @@ digital preservation of retired World of Warcraft Classic client builds.
 
 [![Discord](https://img.shields.io/discord/1394228766414471219?logo=discord&style=flat-square)](https://discord.gg/Jj4uWy3DGP)
 [![License](https://img.shields.io/badge/license-AGPL--3.0-blue.svg)](LICENSE)
-![Status](https://img.shields.io/badge/status-MVP_complete-brightgreen.svg)
+![Status](https://img.shields.io/badge/status-actively_developed-brightgreen.svg)
 
 </div>
 
@@ -21,12 +21,12 @@ The Tavern is part of the [wowemulation-dev][org] collection of free and
 open-source World of Warcraft server components. It is independent of, and not
 affiliated with, Blizzard Entertainment.
 
-> **Status:** MVP complete (Milestones 0–13). Two runnable account/auth
-> services plus a BGS transport service: `oauth-server`, `account-server`,
-> and `bgs-server`. Browser login, OAuth/OIDC, game-client bnet login,
-> account registration, management API, SSR UI, browser-side SRP JS (M14),
-> the creation flow (M15), and the BGS WebSocket transport (M17/M18) are
-> functional. See [`docs/plan.md`](docs/plan.md).
+> **Status:** Actively developed (Milestones 0–19). Three runnable
+> services: `oauth-server`, `account-server`, and `bgs-server`. Browser
+> login, OAuth/OIDC, game-client bnet login, account registration,
+> management API, browser-side SRP JS (M14), the creation flow (M15),
+> and the BGS WebSocket transport (M17/M18) are functional. The SPA
+> visual polish (M20) is partial. See [`docs/plan.md`](docs/plan.md).
 
 ## Supported Client Builds
 
@@ -67,18 +67,25 @@ active commercial offering.
 
 ## What It Provides
 
-The Tavern provides two services that replace `account.battle.net` and
-`oauth.battle.net`:
+The Tavern provides three services that replace the Battle.net account,
+authentication, and BGS-transport surfaces. All three share one Postgres
+account database:
 
 - **OAuth/OIDC provider** (`oauth-server`) — Discovery, RS256 token signing
   (JWT), JWKS, authorization code flow with PKCE, client credentials,
-  refresh tokens, RFC 8693 token-exchange (desktop app), introspection,
-  userinfo. Validated against real Battle.net captures.
+  refresh tokens, RFC 8693 token-exchange (desktop app), `client_sso`,
+  device authorization (RFC 8628), introspection, userinfo. Wire format
+  validated against real Battle.net captures.
 - **Account service** (`account-server`) — Browser SRP6a login (two-step
   form-encoded, SSO cookies), game-client bnet login (`LoginForm` envelope
   with dual proof schemes: BnetSRP6v2 + plaintext `sha_pass_hash`),
-  registration, session management (SESSIONID + XSRF cookies),
-  management API (/api/*), and SSR UI (login page, dashboard).
+  registration, session management (SESSIONID + XSRF cookies), and the
+  management API (`/api/*`). The dashboard is a server-rendered shell with
+  a client-side SPA; login and account creation are server-rendered forms.
+- **BGS transport** (`bgs-server`) — BGS v1 WebSocket RPC server
+  (`v1.rpc.battle.net` subprotocol) with binary frame framing,
+  `ConnectionService.Connect`, and `AuthenticationService.Logon` (session
+  key + login ticket).
 
 Currently implemented grant types:
 
@@ -98,12 +105,14 @@ Out of scope:
 
 ## How It Works
 
-Tavern runs two services sharing one Postgres database:
+Tavern runs three services sharing one Postgres account database:
 
 - `oauth-server` at `oauth.wowemu.dev` — OAuth/OIDC endpoints. Access tokens
-are RS256 JWTs. Refresh tokens are opaque and stored.
+  are RS256 JWTs. Refresh tokens are opaque and stored.
 - `account-server` at `account.wowemu.dev` — Browser login, game-client bnet
-login, account registration, management API, SSR UI.
+  login, account registration, management API, and the dashboard SPA.
+- `bgs-server` (BGS v1 WSS transport) — WebSocket RPC for the desktop app
+  and Agent-driven logins.
 
 Game clients log in over `/bnetserver/login/` with a `LoginForm` envelope,
 choosing a password-proof scheme based on their generation: Vanilla 1.13/1.14
@@ -181,7 +190,13 @@ DATABASE_URL=postgres://tavern:tavern@localhost:5432/tavern \
 DATABASE_URL=postgres://tavern:tavern@localhost:5432/tavern \
   BIND_ADDR=127.0.0.1:8081 \
   cargo run -p account-server
+
+# BGS transport (default 127.0.0.1:8119; no database needed)
+cargo run -p bgs-server
 ```
+
+`oauth-server` and `account-server` need `DATABASE_URL` and run migrations on
+startup. `bgs-server` is stateless (sessions held in memory) and does not.
 
 The oauth-server ships with a demo signing key at `keys/signing.pem`.
 It logs a warning if used in production — see `keys/README.md` for how
@@ -210,8 +225,10 @@ DATABASE_URL=postgres://tavern:tavern@localhost:5432/tavern \
 
 For implementation details, see the documentation:
 
-- [OAuth / OIDC Implementation](docs/oauth-oidc-implementation.md)
+- [Architecture](docs/architecture.md)
 - [Protocol Overview](docs/protocol-overview.md)
+- [OAuth / OIDC Implementation](docs/oauth-oidc-implementation.md)
+- [SRP6a Implementation](docs/srp.md)
 
 ## License
 
