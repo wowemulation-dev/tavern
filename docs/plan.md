@@ -271,8 +271,7 @@ generation's transport delegates to.
     challenge; the client returns `public_A` + `client_evidence_M1`; verify via
     M4.
 - On success, mint a login ticket via the shared backend. Companion paths
-  `/bnetserver/refreshLoginTicket/`, `/bnetserver/gameAccounts/`,
-  `/bnetserver/authenticator/?token=`.
+  `/bnetserver/refreshLoginTicket/`, `/bnetserver/gameAccounts/`.
 - The `LoginForm` protobuf codec (vendored from the reference proto set).
 
 **Verify:**

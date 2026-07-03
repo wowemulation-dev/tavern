@@ -212,7 +212,13 @@ still reach them.
 - `POST /login/{locale}/password` — accepts `publicA` and `clientEvidenceM1`
   (hex), verifies the SRP proof server-side, establishes the session, and issues
   a one-time service ticket that redirects back to the authorize endpoint.
-- `GET /login/ticket-login` — SSO ticket-login entry.
+- `GET /login/ticket-login` — SSO ticket-login entry. Observed in real
+  captures (Playwright traces from post-creation flow); not yet implemented
+  in Tavern.
+- `GET /login/sso/generate` — SSO ticket generation (the server-side endpoint
+  that creates the encrypted ticket consumed by `/login/ticket-login`).
+  Not yet implemented; Tavern has `/login/sso` (the cross-site redirector)
+  but not the generator.
 - `GET /geoip`, `GET /login/sso` — region routing and desktop SSO.
 
 SRP parameters are server-negotiated, as in the real protocol. The algorithm is
@@ -263,21 +269,20 @@ See [`docs/spa-design.md`](spa-design.md) for the full design specification.
 
 ## Game-Client Authentication (Boundary)
 
-Not fully designed here, but the boundary is fixed so it can be added without
-restructuring. The `bgs-server` binary shares `tavern-db` and
-`tavern-core`.
+The `bgs-server` binary handles BGS v1 WSS transport for desktop/Agent-driven
+logins. The HTTP JSON login paths (below) are served by `account-server`. Both
+share `tavern-db` and `tavern-core`, and both use the same BnetSRP6v2
+credential.
 
-Two transports, one SRP algorithm (`BnetSRP6v2`):
+Two transports:
 
-1. **HTTP JSON login (Cata Classic 4.4.x client).** The in-game client posts
-   to `/bnetserver/login/` and `/bnetserver/login/srp/` with a
-   `Battlenet::JSON::Login::LoginForm` envelope. `/bnetserver/login/srp/`
-   issues the SRP challenge (`modulus`, `generator`, `salt`, `iterations`,
-   `hash_function`, `public_B`); the client returns `public_A` and
-   `client_evidence_M1`; the server verifies and returns `evidence_M2`, the
-   game accounts, and a `login_ticket`. Companion paths:
-   `/bnetserver/refreshLoginTicket/`, `/bnetserver/gameAccounts/`,
-   `/bnetserver/authenticator/?token=`.
+1. **HTTP JSON login.** The in-game client posts to `/bnetserver/login/` and
+   `/bnetserver/login/srp/` with a `Battlenet::JSON::Login::LoginForm` envelope.
+   `/bnetserver/login/srp/` issues the SRP challenge (`modulus`, `generator`,
+   `salt`, `iterations`, `hash_function`, `public_B`); the client returns
+   `public_A` and `client_evidence_M1`; the server verifies and returns
+   `evidence_M2`, the game accounts, and a `login_ticket`. Companion paths:
+   `/bnetserver/refreshLoginTicket/`, `/bnetserver/gameAccounts/`.
 2. **BGS v1 WSS (`bgs.protocol.authentication.v1.AuthenticationService.Logon`)
    for desktop/Agent-driven logins.** Input: `web_credentials` (the WEB_TOKEN
    JWT issued by the OAuth provider). Output: `session_key`, `sso_secret`, and
