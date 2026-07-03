@@ -27,9 +27,10 @@
 #       --email admin@bnet.local \
 #       --password 123456
 #
-# Reference: contrib/srp_reference/srp_reference.py (verifier generation)
-#            src/common/Cryptography/Authentication/SRP6.{h,cpp}
-#            src/server/bnetserver/REST/LoginRESTService.cpp
+# Reference: the TrinityCore BnetSRP6v2 reference implementation
+#           (SRP6 crypto module and bnetserver LoginRESTService).
+#           Verifier generation cross-checked against the C++ reference
+#           tool and a pure-Python reproduction.
 
 from __future__ import annotations
 
@@ -43,7 +44,7 @@ import sys
 import urllib.parse
 
 # ---------------------------------------------------------------------------
-# SRP group parameters (src/common/Cryptography/Authentication/SRP6.cpp)
+# SRP group parameters (TrinityCore BnetSRP6v2 reference)
 # ---------------------------------------------------------------------------
 
 # BnetSRP6v1Base::N, BnetSRP6v1Base::g  (1024-bit, legacy srp_version = 1)

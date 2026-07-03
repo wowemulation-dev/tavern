@@ -2,11 +2,11 @@
 
 //! Bnetserver JSON types — matching `Battlenet::JSON::Login` protobuf-to-JSON.
 //!
-//! the reference implementation serializes protobuf messages to JSON using the raw proto field
-//! names as keys (snake_case, e.g. `public_B`, `authentication_state`) and enum
-//! values as their string names (e.g. `"LOGIN"`, `"DONE"`). These serde structs
-//! match that format byte-for-byte. See the `Login.proto` definition in the
-//! management proto set.
+//! The reference implementation serializes protobuf messages to JSON using the
+//! raw proto field names as keys (snake_case, e.g. `public_B`,
+//! `authentication_state`) and enum values as their string names (e.g.
+//! `"LOGIN"`, `"DONE"`). These serde structs match that format byte-for-byte,
+//! mirroring the `Battlenet::JSON::Login::LoginForm` proto definition.
 
 use serde::{Deserialize, Serialize};
 

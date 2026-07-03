@@ -622,8 +622,7 @@ never leaves the browser.
   the proof to `/login/{locale}/password`. After computation, the
   password field is overwritten with dots (`"."` × password length).
 - Reference implementation: the real Battle.net SRP JavaScript recovered
-  from the Phoenix reverse engineering is available in the project's
-  reverse-engineering archive.
+  from the Phoenix reverse engineering.
   It uses `srp6aRoutines.ClientSession.step1(username, password, salt, public_B)`.
 - The login page (`login.html` template) is updated to use this module
   instead of the current placeholder message.
@@ -831,7 +830,7 @@ and manage session lifecycle.
 
 **Status:** Complete. `client_sso` grant, token-exchange
       `requested_token_type` validation, `prompt=none`, and `cookietoken`
-      are implemented. Spec updated from management repo RE docs
+      are implemented. Spec derived from Phoenix reverse engineering
       (oauth-oidc-implementation.md, oauth-api-gateway.md).
 
 **Goal:** the Phoenix desktop app's OAuth client_sso and token-exchange
