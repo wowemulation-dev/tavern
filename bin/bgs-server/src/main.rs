@@ -14,15 +14,14 @@ use axum::Router;
 use axum::extract::ws::{Message, WebSocket, WebSocketUpgrade};
 use axum::routing::get;
 use futures_util::StreamExt;
-use prost::bytes::BytesMut;
 use prost::Message as _;
+use prost::bytes::BytesMut;
 use tavern_bgs::frame::{parse_frame, serialize_frame};
 use tavern_bgs::service_hash;
 use tavern_bgs::{
-    CreateSessionRequest, CreateSessionResponse, DestroySessionRequest,
-    SessionId,  SessionVariables,
-    
-    ConnectRequest, ConnectResponse, Header, LogonRequest, LogonResult, ProcessId,
+    ConnectRequest, ConnectResponse, CreateSessionRequest, CreateSessionResponse,
+    DestroySessionRequest, Header, LogonRequest, LogonResult, ProcessId, SessionId,
+    SessionVariables,
 };
 use tokio::net::TcpListener;
 use tokio::sync::Mutex;
@@ -78,13 +77,9 @@ async fn handle_connection(ws: WebSocket, state: Arc<BgsState>) {
                         Ok(Some(frame)) => {
                             let sid = session_id.clone();
                             let st = state.clone();
-                            if let Err(e) = dispatch_frame(
-                                &st,
-                                &sid,
-                                &frame.header,
-                                frame.body.as_deref(),
-                            )
-                            .await
+                            if let Err(e) =
+                                dispatch_frame(&st, &sid, &frame.header, frame.body.as_deref())
+                                    .await
                             {
                                 warn!(%sid, "frame dispatch error: {e}");
                             }
@@ -254,7 +249,8 @@ async fn handle_logon(
 
     // For now, authenticate successfully for any connection.
     // In M18 full, this validates cached_web_credentials.
-    let session_key: [u8; 64] = std::array::from_fn(|_| (uuid::Uuid::new_v4().as_u128() & 0xFF) as u8);
+    let session_key: [u8; 64] =
+        std::array::from_fn(|_| (uuid::Uuid::new_v4().as_u128() & 0xFF) as u8);
     let login_ticket = format!(
         "US-{}-{}",
         uuid::Uuid::new_v4().to_string().replace('-', ""),
@@ -481,9 +477,7 @@ async fn main() -> anyhow::Result<()> {
         sessions: Mutex::new(std::collections::HashMap::new()),
     });
 
-    let app = Router::new()
-        .route("/", get(ws_handler))
-        .with_state(state);
+    let app = Router::new().route("/", get(ws_handler)).with_state(state);
 
     info!(%bind_addr, "BGS server starting");
     let listener = TcpListener::bind(bind_addr).await?;

@@ -24,8 +24,8 @@ use axum::Json;
 use axum::extract::{Multipart, Path, State};
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
-use serde::{Deserialize, Serialize};
 use serde::de::DeserializeOwned;
+use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 use crate::AppState;
@@ -295,10 +295,7 @@ pub async fn creation_page(
         csrf_token: _csrf,
         session_id: session_id.clone(),
     };
-    let mut resp = axum::response::Html(
-        page.render().unwrap_or_default(),
-    )
-    .into_response();
+    let mut resp = axum::response::Html(page.render().unwrap_or_default()).into_response();
     let headers = resp.headers_mut();
     headers.insert(
         axum::http::header::SET_COOKIE,
@@ -799,7 +796,9 @@ pub async fn step_router(
         "provide-name" => step_provide_name(State(state), headers, multipart).await,
         "provide-credentials" => step_provide_credentials(State(state), headers, multipart).await,
         "sms-captcha-gate" => step_sms_captcha_gate(State(state), headers, multipart).await,
-        "phone-number-verification" => step_phone_verification(State(state), headers, multipart).await,
+        "phone-number-verification" => {
+            step_phone_verification(State(state), headers, multipart).await
+        }
         "legal-and-opt-ins" => step_legal_opt_ins(State(state), headers, multipart).await,
         "set-password" => step_set_password(State(state), headers, multipart).await,
         "set-battletag" => step_set_battletag(State(state), headers, multipart).await,

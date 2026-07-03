@@ -152,7 +152,14 @@ pub async fn submit_email(
             headers.insert("authentication-state", "LOGIN_CREDENTIAL".parse().unwrap());
             // Set bnet.extra cookie (capture: long-lived opaque value).
             let bnet_extra = generate_client_nonce();
-set_cookie(headers, "bnet.extra", &bnet_extra, "/login", 2_147_483_647, &state.cookie_domain);
+            set_cookie(
+                headers,
+                "bnet.extra",
+                &bnet_extra,
+                "/login",
+                2_147_483_647,
+                &state.cookie_domain,
+            );
             resp
         }
         Ok(None) => {
@@ -242,10 +249,13 @@ pub async fn srp_proof(
     match verify_srp_proof(&state, &form).await {
         Ok(account_id) => {
             // Mint login ticket and redirect to OAuth authorize.
-            let ticket = match ticket::mint_login_ticket_with_region(&state.pool, account_id, &state.region).await {
-                Ok(t) => t,
-                Err(_) => return StatusCode::INTERNAL_SERVER_ERROR.into_response(),
-            };
+            let ticket =
+                match ticket::mint_login_ticket_with_region(&state.pool, account_id, &state.region)
+                    .await
+                {
+                    Ok(t) => t,
+                    Err(_) => return StatusCode::INTERNAL_SERVER_ERROR.into_response(),
+                };
 
             // Build the redirect URL. If `ref` is present (the original OAuth
             // authorize URL), append the ST. Otherwise redirect to overview.
@@ -264,12 +274,47 @@ pub async fn srp_proof(
             let client_nonce = generate_client_nonce();
             let ba_tassadar = format!("{region}-{login_key}-{account_id}", region = state.region);
 
-set_cookie(headers, "BA-tassadar", &ba_tassadar, "/login", 31556900, &state.cookie_domain);
-set_cookie(headers, "BA-tassadar-login.key", &login_key, "/", 31556900, &state.cookie_domain);
-set_cookie(headers, "login.key", &login_key, "/", 31556900, &state.cookie_domain);
-set_cookie(headers, "opt", "1", "/", 31556900, &state.cookie_domain);
-set_cookie(headers, "BA-tassadar-cl", &client_nonce, "/login", 0, &state.cookie_domain);
-set_cookie(headers, "cl", &client_nonce, "/login", 0, &state.cookie_domain);
+            set_cookie(
+                headers,
+                "BA-tassadar",
+                &ba_tassadar,
+                "/login",
+                31556900,
+                &state.cookie_domain,
+            );
+            set_cookie(
+                headers,
+                "BA-tassadar-login.key",
+                &login_key,
+                "/",
+                31556900,
+                &state.cookie_domain,
+            );
+            set_cookie(
+                headers,
+                "login.key",
+                &login_key,
+                "/",
+                31556900,
+                &state.cookie_domain,
+            );
+            set_cookie(headers, "opt", "1", "/", 31556900, &state.cookie_domain);
+            set_cookie(
+                headers,
+                "BA-tassadar-cl",
+                &client_nonce,
+                "/login",
+                0,
+                &state.cookie_domain,
+            );
+            set_cookie(
+                headers,
+                "cl",
+                &client_nonce,
+                "/login",
+                0,
+                &state.cookie_domain,
+            );
 
             // If redirecting directly to /overview (no OAuth flow), create
             // a management session so the dashboard loads without an error.
@@ -284,7 +329,14 @@ set_cookie(headers, "cl", &client_nonce, "/login", 0, &state.cookie_domain);
                     ip: None,
                 };
                 let _ = tavern_db::sessions::insert(&state.pool, &session).await;
-                set_cookie(headers, "SESSIONID", &crate::session::encode_session_id(session_id), "/", 1800, &state.cookie_domain);
+                set_cookie(
+                    headers,
+                    "SESSIONID",
+                    &crate::session::encode_session_id(session_id),
+                    "/",
+                    1800,
+                    &state.cookie_domain,
+                );
             }
             resp
         }
@@ -375,9 +427,7 @@ pub(crate) fn set_cookie(
             "{name}={value}; Path={path}{domain_part}; Max-Age={max_age}; Secure; HttpOnly; SameSite=None"
         )
     } else {
-        format!(
-            "{name}={value}; Path={path}{domain_part}; Secure; HttpOnly; SameSite=None"
-        )
+        format!("{name}={value}; Path={path}{domain_part}; Secure; HttpOnly; SameSite=None")
     };
     // SAFETY: cookie format is under our control, so parse should always work.
     headers.append(axum::http::header::SET_COOKIE, cookie.parse().unwrap());

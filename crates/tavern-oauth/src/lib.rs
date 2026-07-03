@@ -676,7 +676,10 @@ async fn sso(
     let account_id: i64 = account_id_str.parse().unwrap_or(0);
 
     // Look up the account to populate claims.
-    let account = tavern_db::accounts::find_by_id(&state.pool, account_id).await.ok().flatten();
+    let account = tavern_db::accounts::find_by_id(&state.pool, account_id)
+        .await
+        .ok()
+        .flatten();
 
     let now = chrono::Utc::now().timestamp();
     let claims = tavern_core::jwt::Claims {
@@ -687,9 +690,18 @@ async fn sso(
         jti: format!("KR{}", uuid::Uuid::new_v4().to_string().replace('-', "")),
         scope: req.scope.clone(),
         client_id: req.client_id.clone(),
-        battle_tag: account.as_ref().map(|a| a.battletag.clone()).unwrap_or_default(),
-        country_code: account.as_ref().map(|a| a.country_code.clone()).unwrap_or_default(),
-        account_identifier: account.as_ref().map(|a| a.email.clone()).unwrap_or_default(),
+        battle_tag: account
+            .as_ref()
+            .map(|a| a.battletag.clone())
+            .unwrap_or_default(),
+        country_code: account
+            .as_ref()
+            .map(|a| a.country_code.clone())
+            .unwrap_or_default(),
+        account_identifier: account
+            .as_ref()
+            .map(|a| a.email.clone())
+            .unwrap_or_default(),
         first_name: account.as_ref().and_then(|a| a.first_name.clone()),
         last_name: account.as_ref().and_then(|a| a.last_name.clone()),
         birth_date: account.as_ref().and_then(|a| a.birth_date.clone()),
@@ -707,10 +719,7 @@ async fn sso(
             "ROLE_SERVICE_SSO_CLIENT".into(),
             "ROLE_GAME_CLIENT".into(),
         ]),
-        account_roles: Some(vec![
-            "IS_AUTHENTICATED_FULLY".into(),
-            "ROLE_USER".into(),
-        ]),
+        account_roles: Some(vec!["IS_AUTHENTICATED_FULLY".into(), "ROLE_USER".into()]),
         authorities: Some(vec![
             "ROLE_FIRST_PARTY_CLIENT".into(),
             "ROLE_CLIENT".into(),
@@ -721,12 +730,10 @@ async fn sso(
         env: Some("prod".into()),
         active: Some(true),
         account_authorities: Some(vec![]),
-            client_authorities: Some(vec![
-                format!(
-                    r#"{{"scope":"{}","authorities":["distributionchannel.*"]}}"#,
-                    req.scope
-                )
-            ]),
+        client_authorities: Some(vec![format!(
+            r#"{{"scope":"{}","authorities":["distributionchannel.*"]}}"#,
+            req.scope
+        )]),
         account_id: Some(account_id),
         username: Some(account_id_str.to_string()),
     };
@@ -741,7 +748,6 @@ async fn sso(
         scope: req.scope,
     }))
 }
-
 
 async fn token(
     State(state): State<Arc<OAuthState>>,
@@ -1366,7 +1372,6 @@ fn format_authorization_code(region: &str) -> String {
 // Device authorization (RFC 8628)
 // ---------------------------------------------------------------------------
 
-
 #[derive(Deserialize)]
 struct DeviceCodeRequest {
     client_id: String,
@@ -1394,8 +1399,6 @@ async fn device_code(
     State(state): State<Arc<OAuthState>>,
     Form(req): Form<DeviceCodeRequest>,
 ) -> Result<Json<DeviceCodeResponse>, OAuthError> {
-    
-
     // Validate the client exists.
     let _client = tavern_db::oauth_clients::find_by_id(&state.pool, &req.client_id)
         .await?
@@ -1422,9 +1425,7 @@ async fn device_code(
         device_code,
         user_code,
         verification_uri: verification_uri.clone(),
-        verification_uri_complete: format!(
-            "{verification_uri}?user_code={user_code_clone}"
-        ),
+        verification_uri_complete: format!("{verification_uri}?user_code={user_code_clone}"),
         expires_in: 600,
         interval: 5,
     }))
@@ -1501,9 +1502,8 @@ async fn resolve_session_for_device(
         return Err(OAuthError::unauthorized("no session"));
     }
 
-    let session_id = decode_session_id(raw).ok_or_else(|| {
-        OAuthError::unauthorized("invalid session ID")
-    })?;
+    let session_id =
+        decode_session_id(raw).ok_or_else(|| OAuthError::unauthorized("invalid session ID"))?;
 
     let session = tavern_db::sessions::find_by_id(&state.pool, session_id)
         .await?

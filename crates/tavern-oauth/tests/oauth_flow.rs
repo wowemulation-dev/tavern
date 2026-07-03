@@ -365,10 +365,7 @@ async fn authorize_two_hop(state: &Arc<tavern_oauth::OAuthState>, url: &str) -> 
         "authorize first hop must return 302"
     );
     let opt_cookie = extract_set_cookie(&resp, "opt");
-    assert!(
-        !opt_cookie.is_empty(),
-        "first hop must set opt cookie"
-    );
+    assert!(!opt_cookie.is_empty(), "first hop must set opt cookie");
     let redirect_url = resp
         .headers()
         .get("location")
