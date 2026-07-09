@@ -263,12 +263,17 @@ async fn handle_authentication_service(
         return Ok(Vec::new());
     }
 
-    match method_id {
+match method_id {
         // Logon (method 1) — lean request, returns NoData.
         1 => handle_logon(state, session_id, header, body).await,
+        // GenerateSSOToken (method 5) — issues SSO session ID + secret.
+        5 => handle_generate_sso_token(state, session_id, header, body).await,
         // VerifyWebCredentials (method 7) — submits login ticket from
         // in-client or launcher login. On success, pushes OnLogonComplete.
         7 => handle_verify_web_credentials(state, session_id, header, body).await,
+        // GenerateWebCredentials (method 8) — issues WEB_TOKEN for
+        // launcher-login handoff (desktop app → game client).
+        8 => handle_generate_web_credentials(state, session_id, header, body).await,
         _ => {
             warn!(method_id, "unknown auth method");
             Ok(Vec::new())
@@ -425,7 +430,119 @@ async fn handle_verify_web_credentials(
 
     info!(session_id, "OnLogonComplete pushed after VerifyWebCredentials");
 
-    Ok(vec![verify_response, on_complete_frame])
+Ok(vec![verify_response, on_complete_frame])
+}
+
+/// Handle `GenerateSSOToken` (method 5): issues SSO session credentials.
+///
+/// The client calls this after successful `VerifyWebCredentials` to get
+/// sso_id + sso_secret for the realm-join handoff. The sso_secret is
+/// used as the client `secret` field in `Param_ClientInfo` during
+/// `Command_RealmListTicketRequest_v1`.
+async fn handle_generate_sso_token(
+state: &Arc<BgsState>,
+session_id: &str,
+header: &Header,
+body: Option<&[u8]>,
+) -> anyhow::Result<Vec<Bytes>> {
+let req = if let Some(b) = body {
+tavern_bgs::GenerateSsoTokenRequest::decode(b)?
+} else {
+tavern_bgs::GenerateSsoTokenRequest::default()
+};
+
+info!(session_id, program = req.program, "GenerateSSOToken");
+
+// Check that the session is authenticated.
+let is_authenticated = {
+let sessions = state.sessions.lock().await;
+sessions
+.get(session_id)
+.map(|s| s.authenticated)
+.unwrap_or(false)
+};
+
+if !is_authenticated {
+warn!(session_id, "GenerateSSOToken: not authenticated");
+let err_header = Header {
+service_id: header.service_id,
+method_id: header.method_id,
+token: header.token,
+service_hash: header.service_hash,
+is_response: Some(true),
+status: Some(1),
+};
+let frame = serialize_frame(&err_header, None)?;
+return Ok(vec![frame]);
+}
+
+// Generate SSO credentials.
+let sso_id = uuid::Uuid::new_v4().as_u128().to_le_bytes().to_vec();
+let sso_secret: Vec<u8> =
+(0..32).map(|_| (uuid::Uuid::new_v4().as_u128() & 0xFF) as u8).collect();
+
+let response = tavern_bgs::GenerateSsoTokenResponse {
+sso_id: Some(sso_id),
+sso_secret: Some(sso_secret),
+};
+
+let resp_header = Header {
+service_id: header.service_id,
+method_id: header.method_id,
+token: header.token,
+service_hash: header.service_hash,
+is_response: Some(true),
+status: Some(0),
+};
+let frame = serialize_frame(&resp_header, Some(&response.encode_to_vec()))?;
+Ok(vec![frame])
+}
+
+/// Handle `GenerateWebCredentials` (method 8): issues a WEB_TOKEN for
+/// launcher-login handoff.
+///
+/// The desktop app (Phoenix, BGS v2) calls this after its own Logon to
+/// get a transferable token that the game client can present via
+/// `VerifyWebCredentials` (method 7). This bridges the two BGS protocol
+/// versions: v2 (desktop) → token → v1 (game).
+async fn handle_generate_web_credentials(
+_state: &Arc<BgsState>,
+session_id: &str,
+header: &Header,
+body: Option<&[u8]>,
+) -> anyhow::Result<Vec<Bytes>> {
+let req = if let Some(b) = body {
+tavern_bgs::GenerateWebCredentialsRequest::decode(b)?
+} else {
+tavern_bgs::GenerateWebCredentialsRequest::default()
+};
+
+info!(session_id, program = req.program, "GenerateWebCredentials");
+
+// The web credentials are an opaque token. For now, generate a
+// random token. In a full implementation, this would be stored
+// server-side and bound to: account, game_account, program FourCC,
+// and expiration time.
+let token = format!(
+"WC-{}-{}",
+uuid::Uuid::new_v4().to_string().replace('-', ""),
+session_id
+);
+
+let response = tavern_bgs::GenerateWebCredentialsResponse {
+web_credentials: Some(token.as_bytes().to_vec()),
+};
+
+let resp_header = Header {
+service_id: header.service_id,
+method_id: header.method_id,
+token: header.token,
+service_hash: header.service_hash,
+is_response: Some(true),
+status: Some(0),
+};
+let frame = serialize_frame(&resp_header, Some(&response.encode_to_vec()))?;
+Ok(vec![frame])
 }
 
 /// Build the `OnLogonComplete` push frame (not a response to any request).

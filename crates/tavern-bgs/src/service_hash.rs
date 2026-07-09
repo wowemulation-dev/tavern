@@ -154,18 +154,12 @@ mod tests {
 
     #[test]
     fn friends_service_v1_hash() {
-        assert_eq!(
-            fnv1a_32("bnet.protocol.friends.FriendsService"),
-            0xA3DDB1BD
-        );
+        assert_eq!(fnv1a_32("bnet.protocol.friends.FriendsService"), 0xA3DDB1BD);
     }
 
     #[test]
     fn friends_notify_v1_hash() {
-        assert_eq!(
-            fnv1a_32("bnet.protocol.friends.FriendsNotify"),
-            0x6F259A13
-        );
+        assert_eq!(fnv1a_32("bnet.protocol.friends.FriendsNotify"), 0x6F259A13);
     }
 
     #[test]
@@ -186,18 +180,12 @@ mod tests {
 
     #[test]
     fn report_service_v1_hash() {
-        assert_eq!(
-            fnv1a_32("bnet.protocol.report.ReportService"),
-            0x7CAF61C9
-        );
+        assert_eq!(fnv1a_32("bnet.protocol.report.ReportService"), 0x7CAF61C9);
     }
 
     #[test]
     fn resources_v1_hash() {
-        assert_eq!(
-            fnv1a_32("bnet.protocol.resources.Resources"),
-            0xECBE75BA
-        );
+        assert_eq!(fnv1a_32("bnet.protocol.resources.Resources"), 0xECBE75BA);
     }
 
     #[test]

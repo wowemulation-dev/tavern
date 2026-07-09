@@ -118,6 +118,28 @@ message VerifyWebCredentialsRequest {
   optional bytes web_credentials = 1;
 }
 
+// GenerateSSOToken — method 5 on AuthenticationServer.
+// Returns sso_id and sso_secret for the SSO session handoff.
+message GenerateSSOTokenRequest {
+  optional fixed32 program = 1;
+}
+
+message GenerateSSOTokenResponse {
+  optional bytes sso_id = 1;
+  optional bytes sso_secret = 2;
+}
+
+// GenerateWebCredentials — method 8 on AuthenticationServer.
+// Issues a WEB_TOKEN for launcher-login handoff to the game client.
+// The desktop app (Phoenix) calls this to bridge BGS v2 → v1.
+message GenerateWebCredentialsRequest {
+  optional fixed32 program = 1;
+}
+
+message GenerateWebCredentialsResponse {
+  optional bytes web_credentials = 1;
+}
+
 // LogonResult — BGS v1 wire format (WoW Classic 1.13.2 / 1.14.0).
 //
 // Fields 1-10 are identical across both 1.13.2 and 1.14.0.
