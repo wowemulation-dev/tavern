@@ -140,6 +140,12 @@ message GenerateWebCredentialsResponse {
   optional bytes web_credentials = 1;
 }
 
+// SelectGameAccount — method 9 on AuthenticationServer.
+// The client selects which game account (WoW license) to use.
+message SelectGameAccountRequest {
+  required EntityId game_account_id = 1;
+}
+
 // LogonResult — BGS v1 wire format (WoW Classic 1.13.2 / 1.14.0).
 //
 // Fields 1-10 are identical across both 1.13.2 and 1.14.0.

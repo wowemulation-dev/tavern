@@ -274,6 +274,13 @@ match method_id {
         // GenerateWebCredentials (method 8) — issues WEB_TOKEN for
         // launcher-login handoff (desktop app → game client).
         8 => handle_generate_web_credentials(state, session_id, header, body).await,
+        // SelectGameAccount (method 9) — client picks a game account.
+        9 => handle_select_game_account(state, session_id, header, body).await,
+        // LogonUpdate (method 10) — server pushes auth state updates.
+        10 => {
+            info!(session_id, "LogonUpdate (no-op)");
+            Ok(Vec::new())
+        }
         _ => {
             warn!(method_id, "unknown auth method");
             Ok(Vec::new())
@@ -542,6 +549,42 @@ is_response: Some(true),
 status: Some(0),
 };
 let frame = serialize_frame(&resp_header, Some(&response.encode_to_vec()))?;
+Ok(vec![frame])
+}
+
+/// Handle `SelectGameAccount` (method 9): client selects a game account.
+///
+/// The client sends the EntityId of the game account it wants to use.
+/// The server acknowledges with NoData. This is a no-op for single-account
+/// setups but must return success for clients that call it.
+async fn handle_select_game_account(
+_state: &Arc<BgsState>,
+session_id: &str,
+header: &Header,
+body: Option<&[u8]>,
+) -> anyhow::Result<Vec<Bytes>> {
+let req = if let Some(b) = body {
+tavern_bgs::SelectGameAccountRequest::decode(b)?
+} else {
+return Ok(Vec::new());
+};
+
+info!(
+session_id,
+game_account_id = ?req.game_account_id,
+"SelectGameAccount"
+);
+
+// Acknowledge with NoData.
+let resp_header = Header {
+service_id: header.service_id,
+method_id: header.method_id,
+token: header.token,
+service_hash: header.service_hash,
+is_response: Some(true),
+status: Some(0),
+};
+let frame = serialize_frame(&resp_header, None)?;
 Ok(vec![frame])
 }
 
