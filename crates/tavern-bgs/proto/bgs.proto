@@ -118,12 +118,13 @@ message VerifyWebCredentialsRequest {
   optional bytes web_credentials = 1;
 }
 
-// LogonResult — BGS v1 wire format (WoW Classic 1.13.2).
+// LogonResult — BGS v1 wire format (WoW Classic 1.13.2 / 1.14.0).
 //
-// The field numbers below match what the 1.13.2 client's protobuf
-// decoder expects. The BGS v2 LogonResult has different field numbers
-// and uses GameAccountHandle (three uint32s) instead of EntityId
-// (two uint64s) for game account identifiers.
+// Fields 1-10 are identical across both 1.13.2 and 1.14.0.
+// Field 11 (client_id) was added in 1.14.0; 1.13.2 ignores it
+// because proto2 decoders skip unknown optional fields.
+// sso_id and sso_secret are NOT in LogonResult — they are in
+// GenerateSSOTokenResponse (method 5).
 //
 // For newer Classic generations (2.5+/3.4/4.4) that use BGS v2,
 // a separate LogonResultV2 message should be defined.
@@ -138,8 +139,7 @@ message LogonResult {
   optional string geoip_country = 8;
   optional bytes session_key = 9;
   optional bool restricted_mode = 10;
-  optional bytes sso_id = 11;
-  optional bytes sso_secret = 12;
+  optional string client_id = 11;
 }
 
 message GameAccountHandle {
