@@ -165,6 +165,11 @@ pub async fn dispatch_frame(
         service_hash::SESSION_SERVICE => {
             handle_session_service(state, session_id, header, method_id, body).await
         }
+        // ChallengeNotify — S→C listener, no C→S messages expected.
+        service_hash::CHALLENGE_NOTIFY_V1 => {
+            info!(session_id, method_id, "ChallengeNotify (listener, ignoring)");
+            Ok(Vec::new())
+        }
         _ => {
             warn!(service_hash, method_id, "unknown service");
             Ok(Vec::new())
