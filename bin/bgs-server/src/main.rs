@@ -44,6 +44,7 @@ pub struct BgsSession {
 
 /// Shared BGS server state.
 pub struct BgsState {
+    pub db: sqlx::PgPool,
     pub sessions: Mutex<std::collections::HashMap<String, BgsSession>>,
 }
 
@@ -343,8 +344,27 @@ async fn handle_verify_web_credentials(
 
     info!(session_id, ticket = ticket_str, "VerifyWebCredentials");
 
-    // TODO(M20): Validate the ticket against the account server's
-    // service_tickets table. For now, accept any ticket.
+    // Validate the ticket against the service_tickets table.
+    let consumed = tavern_db::service_tickets::consume(&state.db, ticket_str).await?;
+    let account_id = match consumed {
+        Some(ticket) => {
+            info!(session_id, account_id = ticket.account_id, "ticket validated");
+            ticket.account_id
+        }
+        None => {
+            warn!(session_id, "VerifyWebCredentials: ticket not found, expired, or already used");
+            let err_header = Header {
+                service_id: header.service_id,
+                method_id: header.method_id,
+                token: header.token,
+                service_hash: header.service_hash,
+                is_response: Some(true),
+                status: Some(1),
+            };
+            let frame = serialize_frame(&err_header, None)?;
+            return Ok(vec![frame]);
+        }
+    };
 
     // Generate session key and complete the authentication.
     let session_key: [u8; 64] =
@@ -354,6 +374,7 @@ async fn handle_verify_web_credentials(
         let mut sessions = state.sessions.lock().await;
         if let Some(s) = sessions.get_mut(session_id) {
             s.authenticated = true;
+            s._account_id = Some(account_id as u64);
             s.game_accounts.push(tavern_bgs::GameAccountHandle {
                 id: 1,
                 program: 0x576f57, // "WoW"
@@ -617,7 +638,12 @@ async fn main() -> anyhow::Result<()> {
         .parse()
         .context("invalid BIND_ADDR")?;
 
+    let database_url = std::env::var("DATABASE_URL")
+        .context("DATABASE_URL not set")?;
+    let db = tavern_db::connect(&database_url).await?;
+
     let state = Arc::new(BgsState {
+        db,
         sessions: Mutex::new(std::collections::HashMap::new()),
     });
 

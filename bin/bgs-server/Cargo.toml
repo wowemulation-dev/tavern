@@ -11,6 +11,8 @@ repository.workspace = true
 [dependencies]
 uuid = { workspace = true }
 tavern-bgs = { workspace = true }
+tavern-db = { workspace = true }
+sqlx = { workspace = true }
 tokio = { workspace = true }
 axum = { workspace = true, features = ["ws"] }
 futures-util = { workspace = true }
