@@ -166,11 +166,30 @@ pub async fn dispatch_frame(
             handle_session_service(state, session_id, header, method_id, body).await
         }
         // ChallengeNotify — S→C listener, no C→S messages expected.
-        service_hash::CHALLENGE_NOTIFY_V1 => {
-            info!(session_id, method_id, "ChallengeNotify (listener, ignoring)");
-            Ok(Vec::new())
-        }
-        _ => {
+            service_hash::CHALLENGE_NOTIFY_V1 => {
+                info!(session_id, method_id, "ChallengeNotify (listener, ignoring)");
+                Ok(Vec::new())
+            }
+            // Known v1 services — not yet implemented, log and ignore.
+            service_hash::USER_MANAGER_SERVICE_V1
+            | service_hash::USER_MANAGER_NOTIFY_V1
+            | service_hash::FRIENDS_SERVICE_V1
+            | service_hash::FRIENDS_NOTIFY_V1
+            | service_hash::PRESENCE_SERVICE_V1
+            | service_hash::PRESENCE_LISTENER_V1
+            | service_hash::REPORT_SERVICE_V1
+            | service_hash::RESOURCES_V1
+            | service_hash::CLUB_MEMBERSHIP_SERVICE_V1
+            | service_hash::CLUB_MEMBERSHIP_LISTENER_V1 => {
+                info!(
+                    session_id,
+                    method_id,
+                    service_hash,
+                    "known v1 service (not implemented)"
+                );
+                Ok(Vec::new())
+            }
+            _ => {
             warn!(service_hash, method_id, "unknown service");
             Ok(Vec::new())
         }

@@ -49,6 +49,33 @@ pub const CHALLENGE_NOTIFY_V1: u32 = 0xBBDA171F;
 /// `bnet.protocol.user_manager.UserManagerService`.
 pub const USER_MANAGER_SERVICE_V1: u32 = 0x3E19268A;
 
+/// `bnet.protocol.user_manager.UserManagerNotify`.
+pub const USER_MANAGER_NOTIFY_V1: u32 = 0xBC872C22;
+
+/// `bnet.protocol.friends.FriendsService`.
+pub const FRIENDS_SERVICE_V1: u32 = 0xA3DDB1BD;
+
+/// `bnet.protocol.friends.FriendsNotify`.
+pub const FRIENDS_NOTIFY_V1: u32 = 0x6F259A13;
+
+/// `bnet.protocol.presence.PresenceService`.
+pub const PRESENCE_SERVICE_V1: u32 = 0xFA0796FF;
+
+/// `bnet.protocol.presence.v1.PresenceListener`.
+pub const PRESENCE_LISTENER_V1: u32 = 0x890AB85F;
+
+/// `bnet.protocol.report.ReportService`.
+pub const REPORT_SERVICE_V1: u32 = 0x7CAF61C9;
+
+/// `bnet.protocol.resources.Resources`.
+pub const RESOURCES_V1: u32 = 0xECBE75BA;
+
+/// `bnet.protocol.club.v1.ClubMembershipService`.
+pub const CLUB_MEMBERSHIP_SERVICE_V1: u32 = 0x94B94786;
+
+/// `bnet.protocol.club.v1.ClubMembershipListener`.
+pub const CLUB_MEMBERSHIP_LISTENER_V1: u32 = 0x2B34597B;
+
 // ---- BGS v2 (Battle.net desktop app / Phoenix) ----
 
 pub const CONNECTION_SERVICE: u32 = 0x65446991;
@@ -114,6 +141,78 @@ mod tests {
         assert_eq!(
             fnv1a_32("bnet.protocol.authentication.AuthenticationService"),
             0x7F55071D
+        );
+    }
+
+    #[test]
+    fn user_manager_notify_v1_hash() {
+        assert_eq!(
+            fnv1a_32("bnet.protocol.user_manager.UserManagerNotify"),
+            0xBC872C22
+        );
+    }
+
+    #[test]
+    fn friends_service_v1_hash() {
+        assert_eq!(
+            fnv1a_32("bnet.protocol.friends.FriendsService"),
+            0xA3DDB1BD
+        );
+    }
+
+    #[test]
+    fn friends_notify_v1_hash() {
+        assert_eq!(
+            fnv1a_32("bnet.protocol.friends.FriendsNotify"),
+            0x6F259A13
+        );
+    }
+
+    #[test]
+    fn presence_service_v1_hash() {
+        assert_eq!(
+            fnv1a_32("bnet.protocol.presence.PresenceService"),
+            0xFA0796FF
+        );
+    }
+
+    #[test]
+    fn presence_listener_v1_hash() {
+        assert_eq!(
+            fnv1a_32("bnet.protocol.presence.v1.PresenceListener"),
+            0x890AB85F
+        );
+    }
+
+    #[test]
+    fn report_service_v1_hash() {
+        assert_eq!(
+            fnv1a_32("bnet.protocol.report.ReportService"),
+            0x7CAF61C9
+        );
+    }
+
+    #[test]
+    fn resources_v1_hash() {
+        assert_eq!(
+            fnv1a_32("bnet.protocol.resources.Resources"),
+            0xECBE75BA
+        );
+    }
+
+    #[test]
+    fn club_membership_service_v1_hash() {
+        assert_eq!(
+            fnv1a_32("bnet.protocol.club.v1.ClubMembershipService"),
+            0x94B94786
+        );
+    }
+
+    #[test]
+    fn club_membership_listener_v1_hash() {
+        assert_eq!(
+            fnv1a_32("bnet.protocol.club.v1.ClubMembershipListener"),
+            0x2B34597B
         );
     }
 
