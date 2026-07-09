@@ -119,6 +119,31 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `service_tickets::consume`. Invalid, expired, or already-used tickets are
   rejected with a status 1 error frame.
 
+### Recent (2026-07-09, post-CHANGELOG update)
+
+- **LogonResult proto correction**: removed `sso_id`/`sso_secret` (never in
+  LogonResult; they are in `GenerateSSOTokenResponse`). Added `client_id` at
+  field 11 for 1.14.0 backward-compatibility. Verified against
+  protobuf-decompiler extracted schemas.
+- **17 v1 service hash constants**: added `ClubMembershipService`,
+  `ClubMembershipListener`, `FriendsService`, `FriendsNotify`,
+  `PresenceService`, `PresenceListener`, `ReportService`, `Resources`,
+  `UserManagerNotify`. All recognized in dispatch table.
+- **GenerateSSOToken handler** (method 5): issues 16-byte `sso_id` +
+  32-byte `sso_secret` for authenticated sessions.
+- **GenerateWebCredentials handler** (method 8): issues opaque WEB_TOKEN for
+  launcher-login handoff (desktop app BGS v2 → game client BGS v1).
+- **SelectGameAccount handler** (method 9): acknowledges game account
+  selection with NoData.
+- **LogonUpdate dispatch** (method 10): no-op for server-bound updates.
+- `SelectGameAccountRequest` proto message added.
+- All 8 `AuthenticationServer` methods dispatched.
+
+### Next
+
+- **Integration testing**: deploy and test against unmodified 1.13.2 and
+  1.14.0 clients. Validate wire formats with captured traffic.
+
 - Wire-format correction (M12): form-encoded login flow (`POST
   /login/{locale}/` + `POST /login/{locale}/password`), `{inputs:[...]}`
   SRP challenge format, csrf_token correlation, 302 redirects,
