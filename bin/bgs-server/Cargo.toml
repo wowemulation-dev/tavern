@@ -23,3 +23,5 @@ anyhow = { workspace = true }
 rustls = { workspace = true }
 rustls-pemfile = { workspace = true }
 prost = { workspace = true }
+flate2 = "1"
+serde_json = { workspace = true }

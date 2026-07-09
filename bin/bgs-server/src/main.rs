@@ -6,6 +6,7 @@
 //! Milestone 17: transport + ConnectionService.Connect
 //! Milestone 18: AuthenticationService, GameUtilitiesService, AccountService
 
+mod game_utilities;
 mod tcp_transport;
 
 use std::net::SocketAddr;
@@ -449,11 +450,11 @@ async fn build_on_logon_complete(
 // --- GameUtilitiesService (for 1.13.2 realm list) ---
 
 async fn handle_game_utilities(
-    _state: &Arc<BgsState>,
+    state: &Arc<BgsState>,
     session_id: &str,
     header: &Header,
     method_id: u32,
-    _body: Option<&[u8]>,
+    body: Option<&[u8]>,
 ) -> anyhow::Result<Vec<Bytes>> {
     if header.is_response.unwrap_or(false) {
         return Ok(Vec::new());
@@ -462,20 +463,8 @@ async fn handle_game_utilities(
     match method_id {
         // ProcessClientRequest (method 1) — realm list, realm join, etc.
         1 => {
-            info!(session_id, "ProcessClientRequest");
-            // TODO(M20): Implement Command_RealmListTicketRequest_v1,
-            // Command_RealmListRequest_v1, Command_RealmJoinRequest_v1.
-            let response = tavern_bgs::ClientResponse::default();
-            let resp_header = Header {
-                service_id: header.service_id,
-                method_id: header.method_id,
-                token: header.token,
-                service_hash: header.service_hash,
-                is_response: Some(true),
-                status: Some(0),
-            };
-            let frame = serialize_frame(&resp_header, Some(&response.encode_to_vec()))?;
-            Ok(vec![frame])
+            let body = body.unwrap_or(&[]);
+            game_utilities::handle_process_client_request(state, session_id, header, body).await
         }
         _ => {
             info!(session_id, method_id, "GameUtilities — unknown method");
