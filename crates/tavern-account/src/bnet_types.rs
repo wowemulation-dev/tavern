@@ -124,6 +124,28 @@ impl LoginResult {
     }
 }
 
+/// `POST /client/login/external` response for WoW Classic 1.13.2.
+///
+/// The 1.13.2 client expects `auth.permit` and `remember.auth.permit` fields
+/// for session persistence. The `server_evidence_M2` field is not present because
+/// 1.13.2 does not use SRP.
+#[derive(Debug, Serialize)]
+pub struct ClientLoginResponse {
+    pub authentication_state: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub login_ticket: Option<String>,
+    #[serde(rename = "auth.permit")]
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub auth_permit: Option<String>,
+    #[serde(rename = "remember.auth.permit")]
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub remember_auth_permit: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub error_code: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub error_message: Option<String>,
+}
+
 /// `POST /bnetserver/refreshLoginTicket/` response.
 #[derive(Debug, Serialize)]
 pub struct LoginRefreshResult {

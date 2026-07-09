@@ -1,0 +1,102 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+
+//! In-client login handler for WoW Classic 1.13.2.
+//!
+//! Serves `POST /client/login/external?targetRegion=<region>` — the path the
+//! 1.13.2 game client uses for email/password login (no SRP). The JSON envelope
+//! uses the same `inputs[{input_id, value}]` shape as `/bnetserver/login/` but
+//! with a different response shape that includes `auth.permit` and
+//! `remember.auth.permit`.
+//!
+//! The login ticket minted here is later submitted to BGS v1
+//! `VerifyWebCredentials` (method 7) as `web_credentials` bytes.
+
+use std::sync::Arc;
+
+use axum::Json;
+use axum::extract::{Query, State};
+use axum::http::StatusCode;
+use axum::response::IntoResponse;
+
+use tavern_db::{accounts, credentials};
+
+use crate::bnet_types::{ClientLoginResponse, LoginForm};
+use crate::ticket;
+use crate::{AccountError, AppState};
+
+/// Query parameters for `POST /client/login/external`.
+#[derive(serde::Deserialize)]
+pub struct LoginExternalQuery {
+    #[serde(default, rename = "targetRegion")]
+    pub target_region: String,
+}
+
+/// `POST /client/login/external` — handles the 1.13.2 in-client login flow.
+///
+/// The client sends `inputs[{input_id, value}]` with `account_name` and
+/// `password`. The server verifies via `sha_pass_hash` (plaintext, no SRP),
+/// mints a login ticket, and returns `authentication_state: "DONE"` with
+/// `auth.permit` and `remember.auth.permit` for session persistence.
+pub async fn post_client_login(
+    State(state): State<Arc<AppState>>,
+    Query(query): Query<LoginExternalQuery>,
+    Json(form): Json<LoginForm>,
+) -> Result<impl IntoResponse, AccountError> {
+    let _region = query.target_region;
+
+    let account_name = form
+        .input("account_name")
+        .ok_or_else(|| AccountError::BadRequest("missing account_name".into()))?;
+
+    let password = form
+        .input("password")
+        .ok_or_else(|| AccountError::BadRequest("missing password".into()))?;
+
+    let account = accounts::find_by_email(&state.pool, account_name)
+        .await?
+        .ok_or(AccountError::NotFound)?;
+
+    let cred = credentials::find_by_account_id(&state.pool, account.id)
+        .await?
+        .ok_or(AccountError::NotFound)?;
+
+    let stored_hash = cred
+        .sha_pass_hash
+        .as_deref()
+        .ok_or_else(|| AccountError::BadRequest("no plaintext credential stored".into()))?;
+
+    if !crate::registration::verify_plaintext(&account.email, password, stored_hash) {
+        return Err(AccountError::InvalidCredentials);
+    }
+
+    let login_ticket =
+        ticket::mint_login_ticket_with_region(&state.pool, account.id, &state.region).await?;
+    tracing::info!(account_id = account.id, "client-login plaintext succeeded");
+
+    let auth_permit = format!("AP-{}", uuid::Uuid::new_v4().to_string().replace('-', ""));
+    let remember_auth_permit = format!(
+        "RAP-{}",
+        uuid::Uuid::new_v4().to_string().replace('-', "")
+    );
+
+    let response = ClientLoginResponse {
+        authentication_state: "DONE".to_string(),
+        login_ticket: Some(login_ticket),
+        auth_permit: Some(auth_permit),
+        remember_auth_permit: Some(remember_auth_permit),
+        error_code: None,
+        error_message: None,
+    };
+
+    let session_id = uuid::Uuid::new_v4().to_string();
+    let cookie = format!("JSESSIONID={session_id}; Path=/; Secure; HttpOnly; SameSite=None");
+
+    Ok((
+        StatusCode::OK,
+        [
+            ("content-type", "application/json;charset=utf-8"),
+            ("set-cookie", cookie.leak()),
+        ],
+        Json(response),
+    ))
+}

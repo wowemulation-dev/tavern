@@ -89,6 +89,11 @@ message DisconnectNotification {
 // --- AuthenticationService (from authentication_service.proto) ---
 // Service descriptor name: bnet.protocol.authentication.AuthenticationService
 // FNV-1a hash: 0x7F55071D (bnet.protocol.authentication.AuthenticationService)
+//
+// NOTE: For WoW Classic 1.13.2 (BGS v1), the correct descriptor is
+// "bnet.protocol.authentication.AuthenticationServer" (hash 0x0DECFC01).
+// The tavern_bgs::service_hash constants should be updated to include the
+// v1 hashes.
 
 message LogonRequest {
   optional string program = 1;
@@ -106,20 +111,35 @@ message LogonRequest {
   optional string auth_platform = 17;
 }
 
+// VerifyWebCredentialsRequest carries the login ticket / WEB_TOKEN bytes
+// from the in-client login or launcher-login flow. Used by WoW Classic
+// 1.13.2 (BGS v1) as the second step of a two-step authentication.
+message VerifyWebCredentialsRequest {
+  optional bytes web_credentials = 1;
+}
+
+// LogonResult — BGS v1 wire format (WoW Classic 1.13.2).
+//
+// The field numbers below match what the 1.13.2 client's protobuf
+// decoder expects. The BGS v2 LogonResult has different field numbers
+// and uses GameAccountHandle (three uint32s) instead of EntityId
+// (two uint64s) for game account identifiers.
+//
+// For newer Classic generations (2.5+/3.4/4.4) that use BGS v2,
+// a separate LogonResultV2 message should be defined.
 message LogonResult {
   required uint32 error_code = 1;
-  optional uint32 error_entity_id = 2;
-  optional bytes account_id = 3;
-  repeated GameAccountHandle game_account = 4;
-  optional string email = 5;
-  repeated uint32 available_region = 6;
-  optional string connected_region = 7;
-  optional string battle_tag = 8;
-  optional string geoip_country = 9;
-  optional bytes session_key = 10;
-  optional bool restart_required = 11;
-  repeated AccountLicense account_license = 12;
-  optional bytes login_ticket = 13;
+  optional EntityId account_id = 2;
+  repeated EntityId game_account_id = 3;
+  optional string email = 4;
+  repeated uint32 available_region = 5;
+  optional uint32 connected_region = 6;
+  optional string battle_tag = 7;
+  optional string geoip_country = 8;
+  optional bytes session_key = 9;
+  optional bool restricted_mode = 10;
+  optional bytes sso_id = 11;
+  optional bytes sso_secret = 12;
 }
 
 message GameAccountHandle {

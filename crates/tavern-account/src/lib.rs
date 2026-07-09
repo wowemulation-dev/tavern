@@ -15,6 +15,7 @@ pub mod api;
 pub mod bnet;
 pub mod bnet_types;
 pub mod callback;
+pub mod client_login;
 pub mod creation;
 pub mod email;
 pub mod locale;
@@ -88,6 +89,11 @@ pub fn router(state: std::sync::Arc<AppState>) -> Router {
         .route(
             "/bnetserver/login/",
             get(bnet::get_form).post(bnet::post_login),
+        )
+        // In-client login for WoW Classic 1.13.2 (no SRP).
+        .route(
+            "/client/login/external",
+            post(client_login::post_client_login),
         )
         .route("/bnetserver/login/srp/", post(bnet::post_srp_challenge))
         .route("/bnetserver/gameAccounts/", post(bnet::post_game_accounts))

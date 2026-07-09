@@ -6,6 +6,8 @@
 //! Milestone 17: transport + ConnectionService.Connect
 //! Milestone 18: AuthenticationService, GameUtilitiesService, AccountService
 
+mod tcp_transport;
+
 use std::net::SocketAddr;
 use std::sync::Arc;
 
@@ -19,9 +21,9 @@ use prost::bytes::BytesMut;
 use tavern_bgs::frame::{parse_frame, serialize_frame};
 use tavern_bgs::service_hash;
 use tavern_bgs::{
-    ConnectRequest, ConnectResponse, CreateSessionRequest, CreateSessionResponse,
-    DestroySessionRequest, Header, LogonRequest, LogonResult, ProcessId, SessionId,
-    SessionVariables,
+ConnectRequest, ConnectResponse, CreateSessionRequest, CreateSessionResponse,
+DestroySessionRequest, Header, LogonRequest, LogonResult, ProcessId, SessionId,
+SessionVariables, VerifyWebCredentialsRequest,
 };
 use tokio::net::TcpListener;
 use tokio::sync::Mutex;
@@ -29,20 +31,20 @@ use tracing::{info, warn};
 
 /// Per-client BGS session state.
 #[derive(Debug, Default)]
-struct BgsSession {
-    client_id: Option<String>,
-    authenticated: bool,
-    _account_id: Option<u64>,
-    battle_tag: Option<String>,
-    game_accounts: Vec<tavern_bgs::GameAccountHandle>,
-    platform: Option<String>,
-    locale: Option<String>,
-    build: Option<i32>,
+pub struct BgsSession {
+    pub client_id: Option<String>,
+    pub authenticated: bool,
+    pub _account_id: Option<u64>,
+    pub battle_tag: Option<String>,
+    pub game_accounts: Vec<tavern_bgs::GameAccountHandle>,
+    pub platform: Option<String>,
+    pub locale: Option<String>,
+    pub build: Option<i32>,
 }
 
 /// Shared BGS server state.
-struct BgsState {
-    sessions: Mutex<std::collections::HashMap<String, BgsSession>>,
+pub struct BgsState {
+    pub sessions: Mutex<std::collections::HashMap<String, BgsSession>>,
 }
 
 /// The WebSocket upgrade handler.
@@ -111,7 +113,7 @@ async fn handle_connection(ws: WebSocket, state: Arc<BgsState>) {
 }
 
 /// Dispatch an incoming RPC frame to the appropriate service handler.
-async fn dispatch_frame(
+pub async fn dispatch_frame(
     state: &Arc<BgsState>,
     session_id: &str,
     header: &Header,
@@ -121,26 +123,32 @@ async fn dispatch_frame(
     let method_id = header.method_id.unwrap_or(0);
 
     match service_hash {
-        service_hash::CONNECTION_SERVICE => {
-            handle_connection_service(state, session_id, header, method_id, body).await
+            // ConnectionService — same hash in v1 and v2.
+            service_hash::CONNECTION_SERVICE => {
+                handle_connection_service(state, session_id, header, method_id, body).await
+            }
+            // Authentication — v1 (game client) and v2 (desktop app).
+            service_hash::AUTHENTICATION_SERVER_V1
+            | service_hash::AUTHENTICATION_SERVICE => {
+                handle_authentication_service(state, session_id, header, method_id, body).await
+            }
+            // GameUtilities — v1 (game client) and v2 (desktop app).
+            service_hash::GAME_UTILITIES_V1 | service_hash::GAME_UTILITIES_SERVICE => {
+                handle_game_utilities(state, session_id, header, method_id, body).await
+            }
+            // AccountService — same hash in v1 and v2.
+            service_hash::ACCOUNT_SERVICE => {
+                handle_account_service(state, session_id, header, method_id, body).await
+            }
+            // SessionService — v2 only (desktop app).
+            service_hash::SESSION_SERVICE => {
+                handle_session_service(state, session_id, header, method_id, body).await
+            }
+            _ => {
+                warn!(service_hash, method_id, "unknown service");
+                Ok(())
+            }
         }
-        service_hash::AUTHENTICATION_SERVICE => {
-            handle_authentication_service(state, session_id, header, method_id, body).await
-        }
-        service_hash::GAME_UTILITIES_SERVICE => {
-            handle_game_utilities(state, session_id, header, method_id, body).await
-        }
-        service_hash::ACCOUNT_SERVICE => {
-            handle_account_service(state, session_id, header, method_id, body).await
-        }
-        service_hash::SESSION_SERVICE => {
-            handle_session_service(state, session_id, header, method_id, body).await
-        }
-        _ => {
-            warn!(service_hash, method_id, "unknown service");
-            Ok(())
-        }
-    }
 }
 
 // --- ConnectionService ---
@@ -211,10 +219,13 @@ async fn handle_authentication_service(
     }
 
     match method_id {
-        // Logon (method 1)
-        1 => handle_logon(state, session_id, header, body).await?,
-        _ => warn!(method_id, "unknown auth method"),
-    }
+            // Logon (method 1) — lean request, returns NoData.
+            1 => handle_logon(state, session_id, header, body).await?,
+            // VerifyWebCredentials (method 7) — submits login ticket from
+            // in-client or launcher login. On success, pushes OnLogonComplete.
+            7 => handle_verify_web_credentials(state, session_id, header, body).await?,
+            _ => warn!(method_id, "unknown auth method"),
+        }
 
     Ok(())
 }
@@ -238,31 +249,88 @@ async fn handle_logon(
         locale = ?req.locale,
         email = ?req.email,
         build = req.application_version,
-        "LogonRequest"
+        "LogonRequest (lean, returning NoData)"
     );
 
     // Validate program (only "WoW" is supported).
     if req.program.as_deref() != Some("WoW") {
-        send_logon_result(state, session_id, header, 1, None).await?;
+        let resp_header = Header {
+            service_id: header.service_id,
+            method_id: header.method_id,
+            token: header.token,
+            service_hash: header.service_hash,
+            is_response: Some(true),
+            status: Some(1),
+        };
+        let _frame = serialize_frame(&resp_header, None)?;
         return Ok(());
     }
 
-    // For now, authenticate successfully for any connection.
-    // In M18 full, this validates cached_web_credentials.
-    let session_key: [u8; 64] =
+    // Store the logon metadata in the session for later use by
+    // VerifyWebCredentials.
+    {
+        let mut sessions = state.sessions.lock().await;
+        if let Some(s) = sessions.get_mut(session_id) {
+            s.platform = req.platform;
+            s.locale = req.locale;
+            s.build = req.application_version;
+        }
+    }
+
+    // Return NoData — the actual authentication result is pushed later via
+    // OnLogonComplete after VerifyWebCredentials succeeds.
+    let resp_header = Header {
+        service_id: header.service_id,
+        method_id: header.method_id,
+        token: header.token,
+        service_hash: header.service_hash,
+        is_response: Some(true),
+        status: Some(0),
+    };
+    let _frame = serialize_frame(&resp_header, None)?;
+
+    Ok(())
+}
+
+/// Handle `VerifyWebCredentials` (method 7): validate the login_ticket bytes
+/// and push `OnLogonComplete` on success.
+async fn handle_verify_web_credentials(
+    state: &Arc<BgsState>,
+    session_id: &str,
+    header: &Header,
+    body: Option<&[u8]>,
+) -> anyhow::Result<()> {
+    let req = if let Some(b) = body {
+        VerifyWebCredentialsRequest::decode(b)?
+    } else {
+        warn!(session_id, "VerifyWebCredentials with empty body");
+        return Ok(());
+    };
+
+    let web_credentials = req.web_credentials.as_deref().unwrap_or(&[]);
+
+    // Try to decode as a UTF-8 login ticket string.
+    let ticket_str = match std::str::from_utf8(web_credentials) {
+        Ok(s) => s,
+        Err(_) => {
+            warn!(session_id, "VerifyWebCredentials: invalid UTF-8 credentials");
+            return Ok(());
+        }
+    };
+
+    info!(session_id, ticket = ticket_str, "VerifyWebCredentials");
+
+    // TODO(M20): Validate the ticket against the account server's
+    // service_tickets table. For now, accept any ticket.
+    let _ticket = ticket_str;
+
+    // Generate session key and complete the authentication.
+let session_key: [u8; 64] =
         std::array::from_fn(|_| (uuid::Uuid::new_v4().as_u128() & 0xFF) as u8);
-    let login_ticket = format!(
-        "US-{}-{}",
-        uuid::Uuid::new_v4().to_string().replace('-', ""),
-        session_id
-    );
 
     let mut sessions = state.sessions.lock().await;
     if let Some(s) = sessions.get_mut(session_id) {
         s.authenticated = true;
-        s.platform = req.platform;
-        s.locale = req.locale;
-        s.build = req.application_version;
         s.game_accounts.push(tavern_bgs::GameAccountHandle {
             id: 1,
             program: 0x576f57, // "WoW"
@@ -271,15 +339,8 @@ async fn handle_logon(
     }
     drop(sessions);
 
-    send_logon_result(
-        state,
-        session_id,
-        header,
-        0,
-        Some((&session_key, &login_ticket)),
-    )
-    .await?;
-    info!(session_id, "OnLogonComplete success");
+    send_logon_result(state, session_id, header, 0, Some(&session_key)).await?;
+    info!(session_id, "OnLogonComplete pushed after VerifyWebCredentials");
 
     Ok(())
 }
@@ -289,7 +350,7 @@ async fn send_logon_result(
     session_id: &str,
     _header: &Header,
     error_code: u32,
-    credentials: Option<(&[u8; 64], &str)>,
+    session_key: Option<&[u8; 64]>,
 ) -> anyhow::Result<()> {
     let sessions = state.sessions.lock().await;
     let session = sessions.get(session_id);
@@ -300,26 +361,24 @@ async fn send_logon_result(
     };
 
     if error_code == 0 {
-        if let Some((key, ticket)) = credentials {
+        if let Some(key) = session_key {
             result.session_key = Some(key.to_vec());
-            result.login_ticket = Some(ticket.to_string().into());
         }
         if let Some(s) = session {
-            let gh = tavern_bgs::GameAccountHandle {
-                id: 1,
-                program: 0x576f57,
-                region: 1,
+            let gh = tavern_bgs::EntityId {
+                high: 0x576f57, // "WoW"
+                low: 1,
             };
-            result.game_account.push(gh);
+            result.game_account_id.push(gh);
             result.battle_tag = s.battle_tag.clone();
         }
     }
 
     let on_complete_header = Header {
         service_id: Some(1),
-        method_id: Some(1),
+        method_id: Some(5),
         token: Some(0),
-        service_hash: Some(service_hash::AUTHENTICATION_LISTENER as u64),
+        service_hash: Some(service_hash::AUTHENTICATION_CLIENT_V1 as u64),
         is_response: Some(false),
         ..Default::default()
     };
@@ -338,18 +397,42 @@ async fn handle_game_utilities(
     method_id: u32,
     _body: Option<&[u8]>,
 ) -> anyhow::Result<()> {
-    info!(session_id, method_id, "GameUtilities");
-    // No-op: GameUtilitiesService is a presence/availability probe; reply
-    // with an empty success response.
-    let resp_header = Header {
-        service_id: header.service_id,
-        method_id: header.method_id,
-        token: header.token,
-        service_hash: header.service_hash,
-        is_response: Some(true),
-        status: Some(0),
-    };
-    let _frame = serialize_frame(&resp_header, None)?;
+    if header.is_response.unwrap_or(false) {
+        return Ok(());
+    }
+
+    match method_id {
+        // ProcessClientRequest (method 1) — realm list, realm join, etc.
+        1 => {
+            info!(session_id, "ProcessClientRequest");
+            // For now, return an empty ClientResponse.
+            // TODO(M20): Implement Command_RealmListTicketRequest_v1,
+            // Command_RealmListRequest_v1, Command_RealmJoinRequest_v1.
+            let response = tavern_bgs::ClientResponse::default();
+            let resp_header = Header {
+                service_id: header.service_id,
+                method_id: header.method_id,
+                token: header.token,
+                service_hash: header.service_hash,
+                is_response: Some(true),
+                status: Some(0),
+            };
+            let _frame = serialize_frame(&resp_header, Some(&response.encode_to_vec()))?;
+        }
+        _ => {
+            info!(session_id, method_id, "GameUtilities — unknown method");
+            let resp_header = Header {
+                service_id: header.service_id,
+                method_id: header.method_id,
+                token: header.token,
+                service_hash: header.service_hash,
+                is_response: Some(true),
+                status: Some(0),
+            };
+            let _frame = serialize_frame(&resp_header, None)?;
+        }
+    }
+
     Ok(())
 }
 
@@ -362,7 +445,36 @@ async fn handle_account_service(
     method_id: u32,
     _body: Option<&[u8]>,
 ) -> anyhow::Result<()> {
-    info!(session_id, method_id, "AccountService");
+    if header.is_response.unwrap_or(false) {
+        return Ok(());
+    }
+
+    // AccountService method IDs from RE docs (aurora-rpc-catalog.md):
+    // 13 = ResolveAccount, 25 = Subscribe, 26 = Unsubscribe,
+    // 30 = GetAccountState, 31 = GetGameAccountState, 32 = GetLicenses,
+    // 33 = GetGameTimeRemainingInfo, 34 = GetGameSessionInfo,
+    // 35 = GetCAISInfo, 37 = GetAuthorizedData,
+    // 44 = GetSignedAccountState
+    //
+    // Subscribe (25) and its response SubscriptionUpdateResponse are the
+    // most critical for the 1.13.2 client. All methods return a success
+    // stub for now.
+    let method_name = match method_id {
+        13 => "ResolveAccount",
+        25 => "Subscribe",
+        26 => "Unsubscribe",
+        30 => "GetAccountState",
+        31 => "GetGameAccountState",
+        32 => "GetLicenses",
+        33 => "GetGameTimeRemainingInfo",
+        34 => "GetGameSessionInfo",
+        35 => "GetCAISInfo",
+        37 => "GetAuthorizedData",
+        44 => "GetSignedAccountState",
+        _ => "unknown",
+    };
+    info!(session_id, method_id, method_name, "AccountService");
+
     let resp_header = Header {
         service_id: header.service_id,
         method_id: header.method_id,
@@ -478,10 +590,27 @@ async fn main() -> anyhow::Result<()> {
         sessions: Mutex::new(std::collections::HashMap::new()),
     });
 
-    let app = Router::new().route("/", get(ws_handler)).with_state(state);
+    let app = Router::new()
+        .route("/", get(ws_handler))
+        .with_state(state.clone());
 
-    info!(%bind_addr, "BGS server starting");
+    info!(%bind_addr, "BGS WebSocket server starting");
     let listener = TcpListener::bind(bind_addr).await?;
+
+    // Start raw TCP listener for WoW Classic 1.13.2 (port 1119).
+    let tcp_bind_addr: SocketAddr = std::env::var("TCP_BIND_ADDR")
+        .unwrap_or_else(|_| "127.0.0.1:1119".to_string())
+        .parse()
+        .context("invalid TCP_BIND_ADDR")?;
+    let tcp_state = state.clone();
+    tokio::spawn(async move {
+        if let Err(e) =
+            tcp_transport::start_tcp_listener(&tcp_bind_addr.to_string(), tcp_state).await
+        {
+            tracing::error!("TCP transport error: {e}");
+        }
+    });
+
     axum::serve(listener, app).await?;
 
     Ok(())
