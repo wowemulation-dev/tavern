@@ -56,12 +56,25 @@ pub struct LoginQuery {
     #[serde(default)]
     #[allow(dead_code)]
     pub hosting_app: Option<String>,
+    /// 1.14.0 game-client SRP login: `?externalChallenge=login&app=wow`.
+    #[serde(default, rename = "externalChallenge")]
+    pub external_challenge: Option<String>,
 }
 
 /// `POST /login/srp?csrfToken=true` request body.
 #[derive(Deserialize)]
 pub struct SrpChallengeRequest {
     pub inputs: Vec<SrpInput>,
+    #[serde(default)]
+    pub program_id: Option<String>,
+    #[serde(default)]
+    pub platform_id: Option<String>,
+    /// Client-reported version (e.g. "1.0" for 1.14.0 game client).
+    #[serde(default)]
+    pub version: Option<String>,
+    /// LoginForm-style account_name field (browser SRP).
+    #[serde(default)]
+    pub account_name: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -174,12 +187,40 @@ pub async fn submit_email(
     }
 }
 
+/// `GET /login/` — 1.14.0 game-client external challenge login entry point.
+///
+/// The 1.14.0 client hits `GET /login/?externalChallenge=login&app=wow` to
+/// start the web SRP login flow. Redirect to the password page.
+pub async fn external_login(
+State(state): State<Arc<AppState>>,
+Query(query): Query<LoginQuery>,
+) -> Response {
+// The client expects the form to be served at this path.
+// We redirect to the /login/enUS/ password page so the user
+// sees the existing SRP login form. The redirect omits the
+// locale path segment since the game client doesn't expect it.
+let mut resp = Redirect::to("/login/enUS/").into_response();
+let headers = resp.headers_mut();
+let bnet_extra = generate_client_nonce();
+set_cookie(
+headers,
+"bnet.extra",
+&bnet_extra,
+"/login",
+2_147_483_647,
+&state.cookie_domain,
+);
+let _ = query;
+resp
+}
+
 /// `POST /login/srp?csrfToken=true` — SRP challenge (AJAX, JSON).
 ///
 /// Request: `{"inputs":[{"input_id":"account_name","value":"<email>"}]}`.
 /// Response: all 10 fields including `csrf_token`.
 pub async fn srp_challenge(
     State(state): State<Arc<AppState>>,
+    Query(query): Query<LoginQuery>,
     Json(req): Json<SrpChallengeRequest>,
 ) -> Result<Json<SrpChallengeResponse>, AccountError> {
     let account_name = req
@@ -222,6 +263,18 @@ pub async fn srp_challenge(
             },
         );
 
+    // Detect 1.14.0 game-client SRP login: `?externalChallenge=login&app=wow`.
+    // The game client expects version 1 and iterations 1 (not the browser
+    // values of version 2 and 15000).
+    let is_game_client = query.external_challenge.as_deref() == Some("login")
+        && query.app.as_deref() == Some("wow");
+
+    let (srp_version, srp_iterations) = if is_game_client {
+        (1u32, 1u32)
+    } else {
+        (2u32, cred.srp_iterations as u32)
+    };
+
     Ok(Json(SrpChallengeResponse {
         modulus: state.modulus_hex.clone(),
         generator: "2".to_string(),
@@ -229,8 +282,8 @@ pub async fn srp_challenge(
         username: srp::srp_username(&account.email),
         salt: hex::encode_upper(&cred.srp_salt),
         public_b: hex::encode_upper(&public_b.to_bytes_be().1),
-        version: 2,
-        iterations: cred.srp_iterations as u32,
+        version: srp_version,
+        iterations: srp_iterations,
         eligible_credential_upgrade: false,
         csrf_token,
     }))

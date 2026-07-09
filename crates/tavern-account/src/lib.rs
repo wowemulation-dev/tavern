@@ -85,6 +85,8 @@ pub fn router(state: std::sync::Arc<AppState>) -> Router {
             "/login/{locale}/password",
             get(ui::password_page).post(login::srp_proof),
         )
+        // 1.14.0 game-client external challenge entry (web SRP login).
+        .route("/login/", get(login::external_login))
         // Game-client bnet login (M8).
         .route(
             "/bnetserver/login/",
