@@ -64,6 +64,61 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **WoW Classic 1.13.2 game client interop**:
+  - `/client/login/external` handler in `tavern-account` accepting plaintext
+    email/password login with `auth.permit`/`remember.auth.permit` response
+    fields and `JSESSIONID` cookie
+  - Raw TCP BGS transport on port 1119 (`bin/bgs-server/src/tcp_transport.rs`)
+    with WoW banner exchange (`WORLD OF WARCRAFT CONNECTION - SERVER TO
+    CLIENT - V2`) and opcode multiplexer (0x3048-0x3052)
+  - Two-step BGS v1 authentication: lean `Logon` (method 1) returns `NoData`,
+    `VerifyWebCredentials` (method 7) validates login tickets against
+    `service_tickets` table and pushes `OnLogonComplete`
+  - `VerifyWebCredentialsRequest` proto message
+  - BGS v1 service hash constants (`AuthenticationServer` 0x0DECFC01,
+    `AuthenticationClient` 0x71240E35, `GameUtilities` 0x3FC1274D,
+    `AccountNotify` 0x54DFDA17, `ChallengeNotify` 0xBBDA171F) with FNV-1a
+    verification tests
+  - `LogonResult` proto field numbers corrected to BGS v1 (12 fields,
+    `EntityId`-based account/game account IDs, `sso_id`/`sso_secret`/
+    `restricted_mode` fields)
+  - `GameUtilities::ProcessClientRequest` realm-list handler
+    (`bin/bgs-server/src/game_utilities.rs`) supporting
+    `Command_RealmListTicketRequest_v1` and `Command_RealmListRequest_v1`
+    with zlib-compressed `JSONRealmListUpdates` response
+  - `AccountService` method-ID-aware stubs (13/25-37/44) with named logging
+- **WoW Classic 1.14.0 web SRP login support**:
+  - `GET /login/` route handling `?externalChallenge=login&app=wow` query
+    params for the 1.14.0 game client's embedded browser SRP flow
+  - SRP version auto-detection: game-client SRP uses `version: 1, iterations:
+    1`, browser + 2.5+/3.4/3.4 clients continue with `version: 2, iterations:
+    15000`
+  - `SrpChallengeRequest` accepts `program_id`/`platform_id`/`version`/
+    `account_name` fields from 1.14.0 client
+- **Multi-version transport coexistence**: WebSocket on port 8119 (BGS v2,
+  desktop app) + raw TCP on port 1119 (BGS v1, game client), configurable via
+  `TCP_BIND_ADDR` env var
+
+### Changed
+
+- `tavern-bgs` service hash constants renamed for clarity: v1 constants use
+  `_V1` suffix, v2 constants retain original names
+- All BGS handler functions return `Vec<Bytes>` — response frames are now
+  written to the transport instead of being discarded
+- `bgs-server` connects to Postgres (`DATABASE_URL`) for ticket validation
+  in `VerifyWebCredentials`
+
+### Fixed
+
+- BGS response frames were serialized but never written to the WebSocket
+  or TCP transport (all `handle_*` functions used `let _frame = ...`)
+
+### Security
+
+- `VerifyWebCredentials` atomically consumes login tickets via
+  `service_tickets::consume`. Invalid, expired, or already-used tickets are
+  rejected with a status 1 error frame.
+
 - Wire-format correction (M12): form-encoded login flow (`POST
   /login/{locale}/` + `POST /login/{locale}/password`), `{inputs:[...]}`
   SRP challenge format, csrf_token correlation, 302 redirects,
