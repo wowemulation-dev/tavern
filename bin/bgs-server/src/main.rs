@@ -15,15 +15,15 @@ use anyhow::Context;
 use axum::Router;
 use axum::extract::ws::{Message, WebSocket, WebSocketUpgrade};
 use axum::routing::get;
-use futures_util::StreamExt;
+use futures_util::{SinkExt, StreamExt};
 use prost::Message as _;
-use prost::bytes::BytesMut;
+use prost::bytes::{Bytes, BytesMut};
 use tavern_bgs::frame::{parse_frame, serialize_frame};
 use tavern_bgs::service_hash;
 use tavern_bgs::{
-ConnectRequest, ConnectResponse, CreateSessionRequest, CreateSessionResponse,
-DestroySessionRequest, Header, LogonRequest, LogonResult, ProcessId, SessionId,
-SessionVariables, VerifyWebCredentialsRequest,
+    ConnectRequest, ConnectResponse, CreateSessionRequest, CreateSessionResponse,
+    DestroySessionRequest, Header, LogonRequest, LogonResult, ProcessId, SessionId,
+    SessionVariables, VerifyWebCredentialsRequest,
 };
 use tokio::net::TcpListener;
 use tokio::sync::Mutex;
@@ -58,7 +58,7 @@ async fn ws_handler(
 
 /// Handle an individual BGS WebSocket connection.
 async fn handle_connection(ws: WebSocket, state: Arc<BgsState>) {
-    let (_, mut receiver) = ws.split();
+    let (mut sender, mut receiver) = ws.split();
     info!("BGS connection established");
 
     let session_id = uuid::Uuid::new_v4().to_string();
@@ -77,13 +77,28 @@ async fn handle_connection(ws: WebSocket, state: Arc<BgsState>) {
                 loop {
                     match parse_frame(&mut read_buf) {
                         Ok(Some(frame)) => {
-                            let sid = session_id.clone();
-                            let st = state.clone();
-                            if let Err(e) =
-                                dispatch_frame(&st, &sid, &frame.header, frame.body.as_deref())
-                                    .await
-                            {
-                                warn!(%sid, "frame dispatch error: {e}");
+                            let responses = dispatch_frame(
+                                &state,
+                                &session_id,
+                                &frame.header,
+                                frame.body.as_deref(),
+                            )
+                            .await;
+
+                            match responses {
+                                Ok(frames) => {
+                                    for frame_bytes in frames {
+                                        if let Err(e) =
+                                            sender.send(Message::Binary(frame_bytes)).await
+                                        {
+                                            warn!(session_id, "WS send error: {e}");
+                                            break;
+                                        }
+                                    }
+                                }
+                                Err(e) => {
+                                    warn!(session_id, "frame dispatch error: {e}");
+                                }
                             }
                         }
                         Ok(None) => break,
@@ -113,42 +128,46 @@ async fn handle_connection(ws: WebSocket, state: Arc<BgsState>) {
 }
 
 /// Dispatch an incoming RPC frame to the appropriate service handler.
+///
+/// Returns zero or more response frame bytes to write to the transport.
+/// Most handlers return a single response frame. The authentication push
+/// path (VerifyWebCredentials → OnLogonComplete) returns two frames:
+/// the NoData response to the request, plus the OnLogonComplete push.
 pub async fn dispatch_frame(
     state: &Arc<BgsState>,
     session_id: &str,
     header: &Header,
     body: Option<&[u8]>,
-) -> anyhow::Result<()> {
+) -> anyhow::Result<Vec<Bytes>> {
     let service_hash = header.service_hash.unwrap_or(0) as u32;
     let method_id = header.method_id.unwrap_or(0);
 
     match service_hash {
-            // ConnectionService — same hash in v1 and v2.
-            service_hash::CONNECTION_SERVICE => {
-                handle_connection_service(state, session_id, header, method_id, body).await
-            }
-            // Authentication — v1 (game client) and v2 (desktop app).
-            service_hash::AUTHENTICATION_SERVER_V1
-            | service_hash::AUTHENTICATION_SERVICE => {
-                handle_authentication_service(state, session_id, header, method_id, body).await
-            }
-            // GameUtilities — v1 (game client) and v2 (desktop app).
-            service_hash::GAME_UTILITIES_V1 | service_hash::GAME_UTILITIES_SERVICE => {
-                handle_game_utilities(state, session_id, header, method_id, body).await
-            }
-            // AccountService — same hash in v1 and v2.
-            service_hash::ACCOUNT_SERVICE => {
-                handle_account_service(state, session_id, header, method_id, body).await
-            }
-            // SessionService — v2 only (desktop app).
-            service_hash::SESSION_SERVICE => {
-                handle_session_service(state, session_id, header, method_id, body).await
-            }
-            _ => {
-                warn!(service_hash, method_id, "unknown service");
-                Ok(())
-            }
+        // ConnectionService — same hash in v1 and v2.
+        service_hash::CONNECTION_SERVICE => {
+            handle_connection_service(state, session_id, header, method_id, body).await
         }
+        // Authentication — v1 (game client) and v2 (desktop app).
+        service_hash::AUTHENTICATION_SERVER_V1 | service_hash::AUTHENTICATION_SERVICE => {
+            handle_authentication_service(state, session_id, header, method_id, body).await
+        }
+        // GameUtilities — v1 (game client) and v2 (desktop app).
+        service_hash::GAME_UTILITIES_V1 | service_hash::GAME_UTILITIES_SERVICE => {
+            handle_game_utilities(state, session_id, header, method_id, body).await
+        }
+        // AccountService — same hash in v1 and v2.
+        service_hash::ACCOUNT_SERVICE => {
+            handle_account_service(state, session_id, header, method_id, body).await
+        }
+        // SessionService — v2 only (desktop app).
+        service_hash::SESSION_SERVICE => {
+            handle_session_service(state, session_id, header, method_id, body).await
+        }
+        _ => {
+            warn!(service_hash, method_id, "unknown service");
+            Ok(Vec::new())
+        }
+    }
 }
 
 // --- ConnectionService ---
@@ -159,9 +178,9 @@ async fn handle_connection_service(
     header: &Header,
     method_id: u32,
     body: Option<&[u8]>,
-) -> anyhow::Result<()> {
+) -> anyhow::Result<Vec<Bytes>> {
     if method_id != 1 || header.is_response.unwrap_or(false) {
-        return Ok(());
+        return Ok(Vec::new());
     }
 
     let req = if let Some(b) = body {
@@ -199,10 +218,10 @@ async fn handle_connection_service(
         status: Some(0),
     };
 
-    let _frame = serialize_frame(&resp_header, Some(&response.encode_to_vec()))?;
+    let frame = serialize_frame(&resp_header, Some(&response.encode_to_vec()))?;
     info!(session_id, "ConnectResponse");
 
-    Ok(())
+    Ok(vec![frame])
 }
 
 // --- AuthenticationService ---
@@ -213,21 +232,22 @@ async fn handle_authentication_service(
     header: &Header,
     method_id: u32,
     body: Option<&[u8]>,
-) -> anyhow::Result<()> {
+) -> anyhow::Result<Vec<Bytes>> {
     if header.is_response.unwrap_or(false) {
-        return Ok(());
+        return Ok(Vec::new());
     }
 
     match method_id {
-            // Logon (method 1) — lean request, returns NoData.
-            1 => handle_logon(state, session_id, header, body).await?,
-            // VerifyWebCredentials (method 7) — submits login ticket from
-            // in-client or launcher login. On success, pushes OnLogonComplete.
-            7 => handle_verify_web_credentials(state, session_id, header, body).await?,
-            _ => warn!(method_id, "unknown auth method"),
+        // Logon (method 1) — lean request, returns NoData.
+        1 => handle_logon(state, session_id, header, body).await,
+        // VerifyWebCredentials (method 7) — submits login ticket from
+        // in-client or launcher login. On success, pushes OnLogonComplete.
+        7 => handle_verify_web_credentials(state, session_id, header, body).await,
+        _ => {
+            warn!(method_id, "unknown auth method");
+            Ok(Vec::new())
         }
-
-    Ok(())
+    }
 }
 
 async fn handle_logon(
@@ -235,7 +255,7 @@ async fn handle_logon(
     session_id: &str,
     header: &Header,
     body: Option<&[u8]>,
-) -> anyhow::Result<()> {
+) -> anyhow::Result<Vec<Bytes>> {
     let req = if let Some(b) = body {
         LogonRequest::decode(b)?
     } else {
@@ -262,8 +282,8 @@ async fn handle_logon(
             is_response: Some(true),
             status: Some(1),
         };
-        let _frame = serialize_frame(&resp_header, None)?;
-        return Ok(());
+        let frame = serialize_frame(&resp_header, None)?;
+        return Ok(vec![frame]);
     }
 
     // Store the logon metadata in the session for later use by
@@ -287,24 +307,27 @@ async fn handle_logon(
         is_response: Some(true),
         status: Some(0),
     };
-    let _frame = serialize_frame(&resp_header, None)?;
+    let frame = serialize_frame(&resp_header, None)?;
 
-    Ok(())
+    Ok(vec![frame])
 }
 
 /// Handle `VerifyWebCredentials` (method 7): validate the login_ticket bytes
 /// and push `OnLogonComplete` on success.
+///
+/// Returns two frames: the NoData response to VerifyWebCredentials, and the
+/// OnLogonComplete push frame.
 async fn handle_verify_web_credentials(
     state: &Arc<BgsState>,
     session_id: &str,
     header: &Header,
     body: Option<&[u8]>,
-) -> anyhow::Result<()> {
+) -> anyhow::Result<Vec<Bytes>> {
     let req = if let Some(b) = body {
         VerifyWebCredentialsRequest::decode(b)?
     } else {
         warn!(session_id, "VerifyWebCredentials with empty body");
-        return Ok(());
+        return Ok(Vec::new());
     };
 
     let web_credentials = req.web_credentials.as_deref().unwrap_or(&[]);
@@ -314,7 +337,7 @@ async fn handle_verify_web_credentials(
         Ok(s) => s,
         Err(_) => {
             warn!(session_id, "VerifyWebCredentials: invalid UTF-8 credentials");
-            return Ok(());
+            return Ok(Vec::new());
         }
     };
 
@@ -322,36 +345,52 @@ async fn handle_verify_web_credentials(
 
     // TODO(M20): Validate the ticket against the account server's
     // service_tickets table. For now, accept any ticket.
-    let _ticket = ticket_str;
 
     // Generate session key and complete the authentication.
-let session_key: [u8; 64] =
+    let session_key: [u8; 64] =
         std::array::from_fn(|_| (uuid::Uuid::new_v4().as_u128() & 0xFF) as u8);
 
-    let mut sessions = state.sessions.lock().await;
-    if let Some(s) = sessions.get_mut(session_id) {
-        s.authenticated = true;
-        s.game_accounts.push(tavern_bgs::GameAccountHandle {
-            id: 1,
-            program: 0x576f57, // "WoW"
-            region: 1,
-        });
+    {
+        let mut sessions = state.sessions.lock().await;
+        if let Some(s) = sessions.get_mut(session_id) {
+            s.authenticated = true;
+            s.game_accounts.push(tavern_bgs::GameAccountHandle {
+                id: 1,
+                program: 0x576f57, // "WoW"
+                region: 1,
+            });
+        }
     }
-    drop(sessions);
 
-    send_logon_result(state, session_id, header, 0, Some(&session_key)).await?;
+    // Build the NoData response for VerifyWebCredentials.
+    let verify_resp_header = Header {
+        service_id: header.service_id,
+        method_id: header.method_id,
+        token: header.token,
+        service_hash: header.service_hash,
+        is_response: Some(true),
+        status: Some(0),
+    };
+    let verify_response = serialize_frame(&verify_resp_header, None)?;
+
+    // Build the OnLogonComplete push frame.
+    let on_complete_frame =
+        build_on_logon_complete(state, session_id, 0, Some(&session_key)).await?;
+
     info!(session_id, "OnLogonComplete pushed after VerifyWebCredentials");
 
-    Ok(())
+    Ok(vec![verify_response, on_complete_frame])
 }
 
-async fn send_logon_result(
+/// Build the `OnLogonComplete` push frame (not a response to any request).
+///
+/// Returns the serialized frame bytes for the transport to write.
+async fn build_on_logon_complete(
     state: &Arc<BgsState>,
     session_id: &str,
-    _header: &Header,
     error_code: u32,
     session_key: Option<&[u8; 64]>,
-) -> anyhow::Result<()> {
+) -> anyhow::Result<Bytes> {
     let sessions = state.sessions.lock().await;
     let session = sessions.get(session_id);
 
@@ -383,9 +422,7 @@ async fn send_logon_result(
         ..Default::default()
     };
 
-    let _frame = serialize_frame(&on_complete_header, Some(&result.encode_to_vec()))?;
-
-    Ok(())
+    serialize_frame(&on_complete_header, Some(&result.encode_to_vec())).map_err(Into::into)
 }
 
 // --- GameUtilitiesService (for 1.13.2 realm list) ---
@@ -396,16 +433,15 @@ async fn handle_game_utilities(
     header: &Header,
     method_id: u32,
     _body: Option<&[u8]>,
-) -> anyhow::Result<()> {
+) -> anyhow::Result<Vec<Bytes>> {
     if header.is_response.unwrap_or(false) {
-        return Ok(());
+        return Ok(Vec::new());
     }
 
     match method_id {
         // ProcessClientRequest (method 1) — realm list, realm join, etc.
         1 => {
             info!(session_id, "ProcessClientRequest");
-            // For now, return an empty ClientResponse.
             // TODO(M20): Implement Command_RealmListTicketRequest_v1,
             // Command_RealmListRequest_v1, Command_RealmJoinRequest_v1.
             let response = tavern_bgs::ClientResponse::default();
@@ -417,7 +453,8 @@ async fn handle_game_utilities(
                 is_response: Some(true),
                 status: Some(0),
             };
-            let _frame = serialize_frame(&resp_header, Some(&response.encode_to_vec()))?;
+            let frame = serialize_frame(&resp_header, Some(&response.encode_to_vec()))?;
+            Ok(vec![frame])
         }
         _ => {
             info!(session_id, method_id, "GameUtilities — unknown method");
@@ -429,11 +466,10 @@ async fn handle_game_utilities(
                 is_response: Some(true),
                 status: Some(0),
             };
-            let _frame = serialize_frame(&resp_header, None)?;
+            let frame = serialize_frame(&resp_header, None)?;
+            Ok(vec![frame])
         }
     }
-
-    Ok(())
 }
 
 // --- AccountService ---
@@ -444,9 +480,9 @@ async fn handle_account_service(
     header: &Header,
     method_id: u32,
     _body: Option<&[u8]>,
-) -> anyhow::Result<()> {
+) -> anyhow::Result<Vec<Bytes>> {
     if header.is_response.unwrap_or(false) {
-        return Ok(());
+        return Ok(Vec::new());
     }
 
     // AccountService method IDs from RE docs (aurora-rpc-catalog.md):
@@ -455,10 +491,6 @@ async fn handle_account_service(
     // 33 = GetGameTimeRemainingInfo, 34 = GetGameSessionInfo,
     // 35 = GetCAISInfo, 37 = GetAuthorizedData,
     // 44 = GetSignedAccountState
-    //
-    // Subscribe (25) and its response SubscriptionUpdateResponse are the
-    // most critical for the 1.13.2 client. All methods return a success
-    // stub for now.
     let method_name = match method_id {
         13 => "ResolveAccount",
         25 => "Subscribe",
@@ -483,8 +515,8 @@ async fn handle_account_service(
         is_response: Some(true),
         status: Some(0),
     };
-    let _frame = serialize_frame(&resp_header, None)?;
-    Ok(())
+    let frame = serialize_frame(&resp_header, None)?;
+    Ok(vec![frame])
 }
 
 // --- SessionService ---
@@ -495,28 +527,28 @@ async fn handle_session_service(
     header: &Header,
     method_id: u32,
     body: Option<&[u8]>,
-) -> anyhow::Result<()> {
+) -> anyhow::Result<Vec<Bytes>> {
     if header.is_response.unwrap_or(false) {
-        return Ok(());
+        return Ok(Vec::new());
     }
 
     match method_id {
-        1 => handle_create_session(state, session_id, header, body).await?,
-        3 => handle_destroy_session(state, session_id, header, body).await?,
+        1 => handle_create_session(state, session_id, header, body).await,
+        3 => handle_destroy_session(state, session_id, header, body).await,
         // 2 = RestoreSession, 4 = GetSessionState, 5 = MarkAlive
-        _ => info!(session_id, method_id, "unknown session method"),
+        _ => {
+            info!(session_id, method_id, "unknown session method");
+            Ok(Vec::new())
+        }
     }
-
-    Ok(())
 }
 
-#[allow(unused_variables)]
 async fn handle_create_session(
-    state: &Arc<BgsState>,
+    _state: &Arc<BgsState>,
     session_id: &str,
     header: &Header,
     body: Option<&[u8]>,
-) -> anyhow::Result<()> {
+) -> anyhow::Result<Vec<Bytes>> {
     let req = if let Some(b) = body {
         CreateSessionRequest::decode(b)?
     } else {
@@ -551,8 +583,8 @@ async fn handle_create_session(
         status: Some(0),
     };
 
-    let _frame = serialize_frame(&resp_header, Some(&response.encode_to_vec()))?;
-    Ok(())
+    let frame = serialize_frame(&resp_header, Some(&response.encode_to_vec()))?;
+    Ok(vec![frame])
 }
 
 async fn handle_destroy_session(
@@ -560,16 +592,15 @@ async fn handle_destroy_session(
     session_id: &str,
     _header: &Header,
     body: Option<&[u8]>,
-) -> anyhow::Result<()> {
+) -> anyhow::Result<Vec<Bytes>> {
     if let Some(b) = body {
         let _ = DestroySessionRequest::decode(b);
     }
 
     info!(session_id, "DestroySession");
-    // Clean up client session state.
     let mut sessions = state.sessions.lock().await;
     sessions.remove(session_id);
-    Ok(())
+    Ok(Vec::new())
 }
 
 #[tokio::main]
