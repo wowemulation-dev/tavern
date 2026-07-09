@@ -141,7 +141,7 @@ pub async fn dispatch_frame(
     header: &Header,
     body: Option<&[u8]>,
 ) -> anyhow::Result<Vec<Bytes>> {
-    let service_hash = header.service_hash.unwrap_or(0) as u32;
+    let service_hash = header.service_hash.unwrap_or(0);
     let method_id = header.method_id.unwrap_or(0);
 
     match service_hash {
@@ -242,6 +242,7 @@ async fn handle_connection_service(
         service_hash: header.service_hash,
         is_response: Some(true),
         status: Some(0),
+        ..Default::default()
     };
 
     let frame = serialize_frame(&resp_header, Some(&response.encode_to_vec()))?;
@@ -319,6 +320,7 @@ async fn handle_logon(
             service_hash: header.service_hash,
             is_response: Some(true),
             status: Some(1),
+                ..Default::default()
         };
         let frame = serialize_frame(&resp_header, None)?;
         return Ok(vec![frame]);
@@ -344,6 +346,7 @@ async fn handle_logon(
         service_hash: header.service_hash,
         is_response: Some(true),
         status: Some(0),
+        ..Default::default()
     };
     let frame = serialize_frame(&resp_header, None)?;
 
@@ -397,6 +400,7 @@ async fn handle_verify_web_credentials(
                 service_hash: header.service_hash,
                 is_response: Some(true),
                 status: Some(1),
+                        ..Default::default()
             };
             let frame = serialize_frame(&err_header, None)?;
             return Ok(vec![frame]);
@@ -428,6 +432,7 @@ async fn handle_verify_web_credentials(
         service_hash: header.service_hash,
         is_response: Some(true),
         status: Some(0),
+        ..Default::default()
     };
     let verify_response = serialize_frame(&verify_resp_header, None)?;
 
@@ -478,7 +483,8 @@ token: header.token,
 service_hash: header.service_hash,
 is_response: Some(true),
 status: Some(1),
-};
+            ..Default::default()
+            };
 let frame = serialize_frame(&err_header, None)?;
 return Ok(vec![frame]);
 }
@@ -500,7 +506,8 @@ token: header.token,
 service_hash: header.service_hash,
 is_response: Some(true),
 status: Some(0),
-};
+            ..Default::default()
+            };
 let frame = serialize_frame(&resp_header, Some(&response.encode_to_vec()))?;
 Ok(vec![frame])
 }
@@ -547,7 +554,8 @@ token: header.token,
 service_hash: header.service_hash,
 is_response: Some(true),
 status: Some(0),
-};
+            ..Default::default()
+            };
 let frame = serialize_frame(&resp_header, Some(&response.encode_to_vec()))?;
 Ok(vec![frame])
 }
@@ -583,7 +591,8 @@ token: header.token,
 service_hash: header.service_hash,
 is_response: Some(true),
 status: Some(0),
-};
+            ..Default::default()
+            };
 let frame = serialize_frame(&resp_header, None)?;
 Ok(vec![frame])
 }
@@ -620,13 +629,13 @@ async fn build_on_logon_complete(
     }
 
     let on_complete_header = Header {
-        service_id: Some(1),
-        method_id: Some(5),
-        token: Some(0),
-        service_hash: Some(service_hash::AUTHENTICATION_CLIENT_V1 as u64),
-        is_response: Some(false),
-        ..Default::default()
-    };
+            service_id: 1,
+            method_id: Some(5),
+            token: 0,
+            service_hash: Some(service_hash::AUTHENTICATION_CLIENT_V1),
+            is_response: Some(false),
+            ..Default::default()
+        };
 
     serialize_frame(&on_complete_header, Some(&result.encode_to_vec())).map_err(Into::into)
 }
@@ -659,6 +668,7 @@ async fn handle_game_utilities(
                 service_hash: header.service_hash,
                 is_response: Some(true),
                 status: Some(0),
+                        ..Default::default()
             };
             let frame = serialize_frame(&resp_header, None)?;
             Ok(vec![frame])
@@ -708,6 +718,7 @@ async fn handle_account_service(
         service_hash: header.service_hash,
         is_response: Some(true),
         status: Some(0),
+        ..Default::default()
     };
     let frame = serialize_frame(&resp_header, None)?;
     Ok(vec![frame])
@@ -775,6 +786,7 @@ async fn handle_create_session(
         service_hash: header.service_hash,
         is_response: Some(true),
         status: Some(0),
+        ..Default::default()
     };
 
     let frame = serialize_frame(&resp_header, Some(&response.encode_to_vec()))?;

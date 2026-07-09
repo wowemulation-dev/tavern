@@ -97,9 +97,9 @@ mod tests {
     #[test]
     fn round_trip_empty_body() {
         let header = Header {
-            service_id: Some(1),
+            service_id: 1,
             method_id: Some(1),
-            token: Some(42),
+            token: 42,
             service_hash: Some(0x65446991),
             ..Default::default()
         };
@@ -108,15 +108,16 @@ mod tests {
         let mut buf = BytesMut::from(frame.as_ref());
         let parsed = parse_frame(&mut buf).unwrap().unwrap();
 
-        assert_eq!(parsed.header.service_id, Some(1));
-        assert_eq!(parsed.header.token, Some(42));
+        assert_eq!(parsed.header.service_id, 1);
+        assert_eq!(parsed.header.token, 42);
         assert!(parsed.body.is_none());
     }
 
     #[test]
     fn round_trip_with_body() {
         let header = Header {
-            service_id: Some(1),
+            service_id: 1,
+            token: 0,
             is_response: Some(true),
             ..Default::default()
         };

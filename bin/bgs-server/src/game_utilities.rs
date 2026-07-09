@@ -89,15 +89,13 @@ fn handle_realm_list_ticket_request(
         .attribute
         .iter()
         .find(|a| a.name == "Param_Identity")
-        .and_then(|a| a.value.as_ref())
-        .and_then(extract_blob);
+        .and_then(|a| a.value.blob_value.as_deref());
 
     let _client_info_blob = request
         .attribute
         .iter()
         .find(|a| a.name == "Param_ClientInfo")
-        .and_then(|a| a.value.as_ref())
-        .and_then(extract_blob);
+        .and_then(|a| a.value.blob_value.as_deref());
 
     info!(
         session_id,
@@ -112,10 +110,10 @@ fn handle_realm_list_ticket_request(
     let response = ClientResponse {
         attribute: vec![Attribute {
             name: "Param_RealmListTicket".to_string(),
-            value: Some(Variant {
+            value: Variant {
                 blob_value: Some(ticket.to_vec()),
                 ..Default::default()
-            }),
+            },
         }],
     };
 
@@ -175,20 +173,16 @@ fn handle_realm_list_request(
     let response = ClientResponse {
         attribute: vec![Attribute {
             name: "Param_RealmList".to_string(),
-            value: Some(Variant {
-                blob_value: Some(blob),
-                ..Default::default()
-            }),
+            value: Variant {
+                    blob_value: Some(blob),
+                    ..Default::default()
+                },
         }],
     };
 
     build_response(header, &response)
 }
 
-/// Extract the blob value from a Variant.
-fn extract_blob(v: &Variant) -> Option<&[u8]> {
-    v.blob_value.as_deref()
-}
 
 /// Build a response frame for a `ClientResponse`.
 fn build_response(header: &Header, response: &ClientResponse) -> anyhow::Result<Vec<Bytes>> {
@@ -199,6 +193,7 @@ fn build_response(header: &Header, response: &ClientResponse) -> anyhow::Result<
         service_hash: header.service_hash,
         is_response: Some(true),
         status: Some(0),
+        ..Default::default()
     };
     let frame = serialize_frame(&resp_header, Some(&response.encode_to_vec()))?;
     Ok(vec![frame])
@@ -214,6 +209,7 @@ fn build_empty_response(header: &Header) -> anyhow::Result<Bytes> {
         service_hash: header.service_hash,
         is_response: Some(true),
         status: Some(0),
+        ..Default::default()
     };
     serialize_frame(&resp_header, Some(&response.encode_to_vec())).map_err(Into::into)
 }
