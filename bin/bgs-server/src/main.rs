@@ -171,6 +171,13 @@ pub async fn dispatch_frame(
                 Ok(Vec::new())
             }
             // Known v1 services — not yet implemented, log and ignore.
+            //
+            // 1.14.0 changes: PresenceService lost Ownership(5) and
+            // SubscribeNotification(7). AccountService lost IsIgrAddress(15)
+            // and UpdateParentalControlsAndCAIS.
+            // GameUtilities lost GetPlayerVariables(3) and
+            // GetAchievementsFile(9); gained RegisterUtilities(11) and
+            // UnregisterUtilities(12).
             service_hash::USER_MANAGER_SERVICE_V1
             | service_hash::USER_MANAGER_NOTIFY_V1
             | service_hash::FRIENDS_SERVICE_V1
@@ -654,12 +661,61 @@ async fn handle_game_utilities(
     }
 
     match method_id {
-        // ProcessClientRequest (method 1) — realm list, realm join, etc.
-        1 => {
-            let body = body.unwrap_or(&[]);
-            game_utilities::handle_process_client_request(state, session_id, header, body).await
-        }
-        _ => {
+            // ProcessClientRequest (method 1) — realm list, realm join, etc.
+            1 => {
+                let body = body.unwrap_or(&[]);
+                game_utilities::handle_process_client_request(state, session_id, header, body).await
+            }
+            // Removed in 1.14.0:
+            3 => {
+                info!(session_id, "GetPlayerVariables (removed in 1.14.0)");
+                Ok(Vec::new())
+            }
+            9 => {
+                info!(session_id, "GetAchievementsFile (removed in 1.14.0)");
+                Ok(Vec::new())
+            }
+            // Added in 1.14.0:
+            11 => {
+                info!(session_id, "RegisterUtilities");
+                // Return a client_id string for instance routing.
+                let client_id = uuid::Uuid::new_v4().to_string();
+                let response = tavern_bgs::ClientResponse {
+                    attribute: vec![tavern_bgs::Attribute {
+                        name: "Param_ClientId".to_string(),
+                        value: tavern_bgs::Variant {
+                            string_value: Some(client_id),
+                            ..Default::default()
+                        },
+                    }],
+                };
+                let resp_header = Header {
+                    service_id: header.service_id,
+                    method_id: header.method_id,
+                    token: header.token,
+                    service_hash: header.service_hash,
+                    is_response: Some(true),
+                    status: Some(0),
+                            ..Default::default()
+                };
+                let frame = serialize_frame(&resp_header, Some(&response.encode_to_vec()))?;
+                Ok(vec![frame])
+            }
+            12 => {
+                info!(session_id, "UnregisterUtilities");
+                let resp_header = Header {
+                    service_id: header.service_id,
+                    method_id: header.method_id,
+                    token: header.token,
+                    service_hash: header.service_hash,
+                    is_response: Some(true),
+                    status: Some(0),
+                            ..Default::default()
+                };
+                let frame = serialize_frame(&resp_header, None)?;
+                Ok(vec![frame])
+            }
+            _ => {
             info!(session_id, method_id, "GameUtilities — unknown method");
             let resp_header = Header {
                 service_id: header.service_id,
@@ -690,24 +746,28 @@ async fn handle_account_service(
     }
 
     // AccountService method IDs from RE docs (aurora-rpc-catalog.md):
-    // 13 = ResolveAccount, 25 = Subscribe, 26 = Unsubscribe,
-    // 30 = GetAccountState, 31 = GetGameAccountState, 32 = GetLicenses,
-    // 33 = GetGameTimeRemainingInfo, 34 = GetGameSessionInfo,
-    // 35 = GetCAISInfo, 37 = GetAuthorizedData,
-    // 44 = GetSignedAccountState
-    let method_name = match method_id {
-        13 => "ResolveAccount",
-        25 => "Subscribe",
-        26 => "Unsubscribe",
-        30 => "GetAccountState",
-        31 => "GetGameAccountState",
-        32 => "GetLicenses",
-        33 => "GetGameTimeRemainingInfo",
-        34 => "GetGameSessionInfo",
-        35 => "GetCAISInfo",
-        37 => "GetAuthorizedData",
-        44 => "GetSignedAccountState",
-        _ => "unknown",
+        // 13 = ResolveAccount, 25 = Subscribe, 26 = Unsubscribe,
+        // 30 = GetAccountState, 31 = GetGameAccountState, 32 = GetLicenses,
+        // 33 = GetGameTimeRemainingInfo, 34 = GetGameSessionInfo,
+        // 35 = GetCAISInfo, 37 = GetAuthorizedData,
+        // 44 = GetSignedAccountState
+        //
+        // Removed in 1.14.0:
+        // 15 = IsIgrAddress
+        // (UpdateParentalControlsAndCAIS also removed — no method ID assigned)
+        let method_name = match method_id {
+            13 => "ResolveAccount",
+            25 => "Subscribe",
+            26 => "Unsubscribe",
+            30 => "GetAccountState",
+            31 => "GetGameAccountState",
+            32 => "GetLicenses",
+            33 => "GetGameTimeRemainingInfo",
+            34 => "GetGameSessionInfo",
+            35 => "GetCAISInfo",
+            37 => "GetAuthorizedData",
+            44 => "GetSignedAccountState",
+            _ => "unknown",
     };
     info!(session_id, method_id, method_name, "AccountService");
 
