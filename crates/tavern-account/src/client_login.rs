@@ -70,14 +70,18 @@ pub async fn post_client_login(
     }
 
     let login_ticket =
-        ticket::mint_login_ticket_with_region(&state.pool, account.id, &state.region).await?;
-    tracing::info!(account_id = account.id, "client-login plaintext succeeded");
+            ticket::mint_login_ticket_with_region(&state.pool, account.id, &state.region).await?;
+        tracing::info!(account_id = account.id, "client-login plaintext succeeded");
 
-    let auth_permit = format!("AP-{}", uuid::Uuid::new_v4().to_string().replace('-', ""));
-    let remember_auth_permit = format!(
-        "RAP-{}",
-        uuid::Uuid::new_v4().to_string().replace('-', "")
-    );
+        // Derive auth permits from account state. These are opaque tokens the
+        // client stores for session persistence across restarts. Using
+        // account_id + signing_key makes them verifiable and stable across
+        // multiple login attempts (no random UUIDs that confuse the client).
+        let auth_permit = crate::session::encode_session_token(
+            account.id,
+            &state.signing_key_pem,
+        );
+        let remember_auth_permit = format!("RAP-{}", uuid::Uuid::new_v4().to_string().replace('-', ""));
 
     let response = ClientLoginResponse {
         authentication_state: "DONE".to_string(),

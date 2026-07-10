@@ -104,6 +104,20 @@ pub fn encode_session_id(uuid: Uuid) -> String {
     base64::engine::general_purpose::STANDARD.encode(uuid.to_string())
 }
 
+/// Encode a session token for auth permits. Produces an opaque, verifiable
+/// token from account_id + signing key (HMAC-SHA256, prefix-stripped).
+pub fn encode_session_token(account_id: i64, signing_key_pem: &str) -> String {
+    use hmac::Mac;
+    use sha2::Sha256;
+
+    let mut mac = hmac::Hmac::<Sha256>::new_from_slice(signing_key_pem.as_bytes())
+        .unwrap_or_else(|_| hmac::Hmac::<Sha256>::new_from_slice(&[0u8; 32]).unwrap());
+    mac.update(&account_id.to_le_bytes());
+    mac.update(b":auth-permit");
+    let result = mac.finalize();
+    format!("AP-{}", hex::encode(&result.into_bytes()[..16]))
+}
+
 /// Extract the SESSIONID from a cookie header and decode to UUID.
 pub fn extract_session_id(headers: &HeaderMap) -> Option<Uuid> {
     let raw = extract_cookie(headers, "SESSIONID")?;
