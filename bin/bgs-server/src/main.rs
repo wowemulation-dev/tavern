@@ -166,37 +166,38 @@ pub async fn dispatch_frame(
             handle_session_service(state, session_id, header, method_id, body).await
         }
         // ChallengeNotify — S→C listener, no C→S messages expected.
-            service_hash::CHALLENGE_NOTIFY_V1 => {
-                info!(session_id, method_id, "ChallengeNotify (listener, ignoring)");
-                Ok(Vec::new())
-            }
-            // Known v1 services — not yet implemented, log and ignore.
-            //
-            // 1.14.0 changes: PresenceService lost Ownership(5) and
-            // SubscribeNotification(7). AccountService lost IsIgrAddress(15)
-            // and UpdateParentalControlsAndCAIS.
-            // GameUtilities lost GetPlayerVariables(3) and
-            // GetAchievementsFile(9); gained RegisterUtilities(11) and
-            // UnregisterUtilities(12).
-            service_hash::USER_MANAGER_SERVICE_V1
-            | service_hash::USER_MANAGER_NOTIFY_V1
-            | service_hash::FRIENDS_SERVICE_V1
-            | service_hash::FRIENDS_NOTIFY_V1
-            | service_hash::PRESENCE_SERVICE_V1
-            | service_hash::PRESENCE_LISTENER_V1
-            | service_hash::REPORT_SERVICE_V1
-            | service_hash::RESOURCES_V1
-            | service_hash::CLUB_MEMBERSHIP_SERVICE_V1
-            | service_hash::CLUB_MEMBERSHIP_LISTENER_V1 => {
-                info!(
-                    session_id,
-                    method_id,
-                    service_hash,
-                    "known v1 service (not implemented)"
-                );
-                Ok(Vec::new())
-            }
-            _ => {
+        service_hash::CHALLENGE_NOTIFY_V1 => {
+            info!(
+                session_id,
+                method_id, "ChallengeNotify (listener, ignoring)"
+            );
+            Ok(Vec::new())
+        }
+        // Known v1 services — not yet implemented, log and ignore.
+        //
+        // 1.14.0 changes: PresenceService lost Ownership(5) and
+        // SubscribeNotification(7). AccountService lost IsIgrAddress(15)
+        // and UpdateParentalControlsAndCAIS.
+        // GameUtilities lost GetPlayerVariables(3) and
+        // GetAchievementsFile(9); gained RegisterUtilities(11) and
+        // UnregisterUtilities(12).
+        service_hash::USER_MANAGER_SERVICE_V1
+        | service_hash::USER_MANAGER_NOTIFY_V1
+        | service_hash::FRIENDS_SERVICE_V1
+        | service_hash::FRIENDS_NOTIFY_V1
+        | service_hash::PRESENCE_SERVICE_V1
+        | service_hash::PRESENCE_LISTENER_V1
+        | service_hash::REPORT_SERVICE_V1
+        | service_hash::RESOURCES_V1
+        | service_hash::CLUB_MEMBERSHIP_SERVICE_V1
+        | service_hash::CLUB_MEMBERSHIP_LISTENER_V1 => {
+            info!(
+                session_id,
+                method_id, service_hash, "known v1 service (not implemented)"
+            );
+            Ok(Vec::new())
+        }
+        _ => {
             warn!(service_hash, method_id, "unknown service");
             Ok(Vec::new())
         }
@@ -271,7 +272,7 @@ async fn handle_authentication_service(
         return Ok(Vec::new());
     }
 
-match method_id {
+    match method_id {
         // Logon (method 1) — lean request, returns NoData.
         1 => handle_logon(state, session_id, header, body).await,
         // GenerateSSOToken (method 5) — issues SSO session ID + secret.
@@ -327,7 +328,7 @@ async fn handle_logon(
             service_hash: header.service_hash,
             is_response: Some(true),
             status: Some(1),
-                ..Default::default()
+            ..Default::default()
         };
         let frame = serialize_frame(&resp_header, None)?;
         return Ok(vec![frame]);
@@ -384,7 +385,10 @@ async fn handle_verify_web_credentials(
     let ticket_str = match std::str::from_utf8(web_credentials) {
         Ok(s) => s,
         Err(_) => {
-            warn!(session_id, "VerifyWebCredentials: invalid UTF-8 credentials");
+            warn!(
+                session_id,
+                "VerifyWebCredentials: invalid UTF-8 credentials"
+            );
             return Ok(Vec::new());
         }
     };
@@ -395,11 +399,18 @@ async fn handle_verify_web_credentials(
     let consumed = tavern_db::service_tickets::consume(&state.db, ticket_str).await?;
     let account_id = match consumed {
         Some(ticket) => {
-            info!(session_id, account_id = ticket.account_id, "ticket validated");
+            info!(
+                session_id,
+                account_id = ticket.account_id,
+                "ticket validated"
+            );
             ticket.account_id
         }
         None => {
-            warn!(session_id, "VerifyWebCredentials: ticket not found, expired, or already used");
+            warn!(
+                session_id,
+                "VerifyWebCredentials: ticket not found, expired, or already used"
+            );
             let err_header = Header {
                 service_id: header.service_id,
                 method_id: header.method_id,
@@ -407,7 +418,7 @@ async fn handle_verify_web_credentials(
                 service_hash: header.service_hash,
                 is_response: Some(true),
                 status: Some(1),
-                        ..Default::default()
+                ..Default::default()
             };
             let frame = serialize_frame(&err_header, None)?;
             return Ok(vec![frame]);
@@ -447,9 +458,12 @@ async fn handle_verify_web_credentials(
     let on_complete_frame =
         build_on_logon_complete(state, session_id, 0, Some(&session_key)).await?;
 
-    info!(session_id, "OnLogonComplete pushed after VerifyWebCredentials");
+    info!(
+        session_id,
+        "OnLogonComplete pushed after VerifyWebCredentials"
+    );
 
-Ok(vec![verify_response, on_complete_frame])
+    Ok(vec![verify_response, on_complete_frame])
 }
 
 /// Handle `GenerateSSOToken` (method 5): issues SSO session credentials.
@@ -459,64 +473,65 @@ Ok(vec![verify_response, on_complete_frame])
 /// used as the client `secret` field in `Param_ClientInfo` during
 /// `Command_RealmListTicketRequest_v1`.
 async fn handle_generate_sso_token(
-state: &Arc<BgsState>,
-session_id: &str,
-header: &Header,
-body: Option<&[u8]>,
+    state: &Arc<BgsState>,
+    session_id: &str,
+    header: &Header,
+    body: Option<&[u8]>,
 ) -> anyhow::Result<Vec<Bytes>> {
-let req = if let Some(b) = body {
-tavern_bgs::GenerateSsoTokenRequest::decode(b)?
-} else {
-tavern_bgs::GenerateSsoTokenRequest::default()
-};
+    let req = if let Some(b) = body {
+        tavern_bgs::GenerateSsoTokenRequest::decode(b)?
+    } else {
+        tavern_bgs::GenerateSsoTokenRequest::default()
+    };
 
-info!(session_id, program = req.program, "GenerateSSOToken");
+    info!(session_id, program = req.program, "GenerateSSOToken");
 
-// Check that the session is authenticated.
-let is_authenticated = {
-let sessions = state.sessions.lock().await;
-sessions
-.get(session_id)
-.map(|s| s.authenticated)
-.unwrap_or(false)
-};
+    // Check that the session is authenticated.
+    let is_authenticated = {
+        let sessions = state.sessions.lock().await;
+        sessions
+            .get(session_id)
+            .map(|s| s.authenticated)
+            .unwrap_or(false)
+    };
 
-if !is_authenticated {
-warn!(session_id, "GenerateSSOToken: not authenticated");
-let err_header = Header {
-service_id: header.service_id,
-method_id: header.method_id,
-token: header.token,
-service_hash: header.service_hash,
-is_response: Some(true),
-status: Some(1),
+    if !is_authenticated {
+        warn!(session_id, "GenerateSSOToken: not authenticated");
+        let err_header = Header {
+            service_id: header.service_id,
+            method_id: header.method_id,
+            token: header.token,
+            service_hash: header.service_hash,
+            is_response: Some(true),
+            status: Some(1),
             ..Default::default()
-            };
-let frame = serialize_frame(&err_header, None)?;
-return Ok(vec![frame]);
-}
+        };
+        let frame = serialize_frame(&err_header, None)?;
+        return Ok(vec![frame]);
+    }
 
-// Generate SSO credentials.
-let sso_id = uuid::Uuid::new_v4().as_u128().to_le_bytes().to_vec();
-let sso_secret: Vec<u8> =
-(0..32).map(|_| (uuid::Uuid::new_v4().as_u128() & 0xFF) as u8).collect();
+    // Generate SSO credentials.
+    let sso_id = uuid::Uuid::new_v4().as_u128().to_le_bytes().to_vec();
+    let sso_secret: Vec<u8> = (0..32)
+        .map(|_| (uuid::Uuid::new_v4().as_u128() & 0xFF) as u8)
+        .collect();
 
-let response = tavern_bgs::GenerateSsoTokenResponse {
-sso_id: Some(sso_id),
-sso_secret: Some(sso_secret),
-};
+    let response = tavern_bgs::GenerateSsoTokenResponse {
+        sso_id: Some(sso_id),
+        sso_secret: Some(sso_secret),
+    };
 
-let resp_header = Header {
-service_id: header.service_id,
-method_id: header.method_id,
-token: header.token,
-service_hash: header.service_hash,
-is_response: Some(true),
-status: Some(0),
-            ..Default::default()
-            };
-let frame = serialize_frame(&resp_header, Some(&response.encode_to_vec()))?;
-Ok(vec![frame])
+    let resp_header = Header {
+        service_id: header.service_id,
+        method_id: header.method_id,
+        token: header.token,
+        service_hash: header.service_hash,
+        is_response: Some(true),
+        status: Some(0),
+        ..Default::default()
+    };
+    let frame = serialize_frame(&resp_header, Some(&response.encode_to_vec()))?;
+    Ok(vec![frame])
 }
 
 /// Handle `GenerateWebCredentials` (method 8): issues a WEB_TOKEN for
@@ -527,44 +542,44 @@ Ok(vec![frame])
 /// `VerifyWebCredentials` (method 7). This bridges the two BGS protocol
 /// versions: v2 (desktop) → token → v1 (game).
 async fn handle_generate_web_credentials(
-_state: &Arc<BgsState>,
-session_id: &str,
-header: &Header,
-body: Option<&[u8]>,
+    _state: &Arc<BgsState>,
+    session_id: &str,
+    header: &Header,
+    body: Option<&[u8]>,
 ) -> anyhow::Result<Vec<Bytes>> {
-let req = if let Some(b) = body {
-tavern_bgs::GenerateWebCredentialsRequest::decode(b)?
-} else {
-tavern_bgs::GenerateWebCredentialsRequest::default()
-};
+    let req = if let Some(b) = body {
+        tavern_bgs::GenerateWebCredentialsRequest::decode(b)?
+    } else {
+        tavern_bgs::GenerateWebCredentialsRequest::default()
+    };
 
-info!(session_id, program = req.program, "GenerateWebCredentials");
+    info!(session_id, program = req.program, "GenerateWebCredentials");
 
-// The web credentials are an opaque token. For now, generate a
-// random token. In a full implementation, this would be stored
-// server-side and bound to: account, game_account, program FourCC,
-// and expiration time.
-let token = format!(
-"WC-{}-{}",
-uuid::Uuid::new_v4().to_string().replace('-', ""),
-session_id
-);
+    // The web credentials are an opaque token. For now, generate a
+    // random token. In a full implementation, this would be stored
+    // server-side and bound to: account, game_account, program FourCC,
+    // and expiration time.
+    let token = format!(
+        "WC-{}-{}",
+        uuid::Uuid::new_v4().to_string().replace('-', ""),
+        session_id
+    );
 
-let response = tavern_bgs::GenerateWebCredentialsResponse {
-web_credentials: Some(token.as_bytes().to_vec()),
-};
+    let response = tavern_bgs::GenerateWebCredentialsResponse {
+        web_credentials: Some(token.as_bytes().to_vec()),
+    };
 
-let resp_header = Header {
-service_id: header.service_id,
-method_id: header.method_id,
-token: header.token,
-service_hash: header.service_hash,
-is_response: Some(true),
-status: Some(0),
-            ..Default::default()
-            };
-let frame = serialize_frame(&resp_header, Some(&response.encode_to_vec()))?;
-Ok(vec![frame])
+    let resp_header = Header {
+        service_id: header.service_id,
+        method_id: header.method_id,
+        token: header.token,
+        service_hash: header.service_hash,
+        is_response: Some(true),
+        status: Some(0),
+        ..Default::default()
+    };
+    let frame = serialize_frame(&resp_header, Some(&response.encode_to_vec()))?;
+    Ok(vec![frame])
 }
 
 /// Handle `SelectGameAccount` (method 9): client selects a game account.
@@ -573,35 +588,35 @@ Ok(vec![frame])
 /// The server acknowledges with NoData. This is a no-op for single-account
 /// setups but must return success for clients that call it.
 async fn handle_select_game_account(
-_state: &Arc<BgsState>,
-session_id: &str,
-header: &Header,
-body: Option<&[u8]>,
+    _state: &Arc<BgsState>,
+    session_id: &str,
+    header: &Header,
+    body: Option<&[u8]>,
 ) -> anyhow::Result<Vec<Bytes>> {
-let req = if let Some(b) = body {
-tavern_bgs::SelectGameAccountRequest::decode(b)?
-} else {
-return Ok(Vec::new());
-};
+    let req = if let Some(b) = body {
+        tavern_bgs::SelectGameAccountRequest::decode(b)?
+    } else {
+        return Ok(Vec::new());
+    };
 
-info!(
-session_id,
-game_account_id = ?req.game_account_id,
-"SelectGameAccount"
-);
+    info!(
+    session_id,
+    game_account_id = ?req.game_account_id,
+    "SelectGameAccount"
+    );
 
-// Acknowledge with NoData.
-let resp_header = Header {
-service_id: header.service_id,
-method_id: header.method_id,
-token: header.token,
-service_hash: header.service_hash,
-is_response: Some(true),
-status: Some(0),
-            ..Default::default()
-            };
-let frame = serialize_frame(&resp_header, None)?;
-Ok(vec![frame])
+    // Acknowledge with NoData.
+    let resp_header = Header {
+        service_id: header.service_id,
+        method_id: header.method_id,
+        token: header.token,
+        service_hash: header.service_hash,
+        is_response: Some(true),
+        status: Some(0),
+        ..Default::default()
+    };
+    let frame = serialize_frame(&resp_header, None)?;
+    Ok(vec![frame])
 }
 
 /// Build the `OnLogonComplete` push frame (not a response to any request).
@@ -636,13 +651,13 @@ async fn build_on_logon_complete(
     }
 
     let on_complete_header = Header {
-            service_id: 1,
-            method_id: Some(5),
-            token: 0,
-            service_hash: Some(service_hash::AUTHENTICATION_CLIENT_V1),
-            is_response: Some(false),
-            ..Default::default()
-        };
+        service_id: 1,
+        method_id: Some(5),
+        token: 0,
+        service_hash: Some(service_hash::AUTHENTICATION_CLIENT_V1),
+        is_response: Some(false),
+        ..Default::default()
+    };
 
     serialize_frame(&on_complete_header, Some(&result.encode_to_vec())).map_err(Into::into)
 }
@@ -661,61 +676,61 @@ async fn handle_game_utilities(
     }
 
     match method_id {
-            // ProcessClientRequest (method 1) — realm list, realm join, etc.
-            1 => {
-                let body = body.unwrap_or(&[]);
-                game_utilities::handle_process_client_request(state, session_id, header, body).await
-            }
-            // Removed in 1.14.0:
-            3 => {
-                info!(session_id, "GetPlayerVariables (removed in 1.14.0)");
-                Ok(Vec::new())
-            }
-            9 => {
-                info!(session_id, "GetAchievementsFile (removed in 1.14.0)");
-                Ok(Vec::new())
-            }
-            // Added in 1.14.0:
-            11 => {
-                info!(session_id, "RegisterUtilities");
-                // Return a client_id string for instance routing.
-                let client_id = uuid::Uuid::new_v4().to_string();
-                let response = tavern_bgs::ClientResponse {
-                    attribute: vec![tavern_bgs::Attribute {
-                        name: "Param_ClientId".to_string(),
-                        value: tavern_bgs::Variant {
-                            string_value: Some(client_id),
-                            ..Default::default()
-                        },
-                    }],
-                };
-                let resp_header = Header {
-                    service_id: header.service_id,
-                    method_id: header.method_id,
-                    token: header.token,
-                    service_hash: header.service_hash,
-                    is_response: Some(true),
-                    status: Some(0),
-                            ..Default::default()
-                };
-                let frame = serialize_frame(&resp_header, Some(&response.encode_to_vec()))?;
-                Ok(vec![frame])
-            }
-            12 => {
-                info!(session_id, "UnregisterUtilities");
-                let resp_header = Header {
-                    service_id: header.service_id,
-                    method_id: header.method_id,
-                    token: header.token,
-                    service_hash: header.service_hash,
-                    is_response: Some(true),
-                    status: Some(0),
-                            ..Default::default()
-                };
-                let frame = serialize_frame(&resp_header, None)?;
-                Ok(vec![frame])
-            }
-            _ => {
+        // ProcessClientRequest (method 1) — realm list, realm join, etc.
+        1 => {
+            let body = body.unwrap_or(&[]);
+            game_utilities::handle_process_client_request(state, session_id, header, body).await
+        }
+        // Removed in 1.14.0:
+        3 => {
+            info!(session_id, "GetPlayerVariables (removed in 1.14.0)");
+            Ok(Vec::new())
+        }
+        9 => {
+            info!(session_id, "GetAchievementsFile (removed in 1.14.0)");
+            Ok(Vec::new())
+        }
+        // Added in 1.14.0:
+        11 => {
+            info!(session_id, "RegisterUtilities");
+            // Return a client_id string for instance routing.
+            let client_id = uuid::Uuid::new_v4().to_string();
+            let response = tavern_bgs::ClientResponse {
+                attribute: vec![tavern_bgs::Attribute {
+                    name: "Param_ClientId".to_string(),
+                    value: tavern_bgs::Variant {
+                        string_value: Some(client_id),
+                        ..Default::default()
+                    },
+                }],
+            };
+            let resp_header = Header {
+                service_id: header.service_id,
+                method_id: header.method_id,
+                token: header.token,
+                service_hash: header.service_hash,
+                is_response: Some(true),
+                status: Some(0),
+                ..Default::default()
+            };
+            let frame = serialize_frame(&resp_header, Some(&response.encode_to_vec()))?;
+            Ok(vec![frame])
+        }
+        12 => {
+            info!(session_id, "UnregisterUtilities");
+            let resp_header = Header {
+                service_id: header.service_id,
+                method_id: header.method_id,
+                token: header.token,
+                service_hash: header.service_hash,
+                is_response: Some(true),
+                status: Some(0),
+                ..Default::default()
+            };
+            let frame = serialize_frame(&resp_header, None)?;
+            Ok(vec![frame])
+        }
+        _ => {
             info!(session_id, method_id, "GameUtilities — unknown method");
             let resp_header = Header {
                 service_id: header.service_id,
@@ -724,7 +739,7 @@ async fn handle_game_utilities(
                 service_hash: header.service_hash,
                 is_response: Some(true),
                 status: Some(0),
-                        ..Default::default()
+                ..Default::default()
             };
             let frame = serialize_frame(&resp_header, None)?;
             Ok(vec![frame])
@@ -746,28 +761,28 @@ async fn handle_account_service(
     }
 
     // AccountService method IDs from RE docs (aurora-rpc-catalog.md):
-        // 13 = ResolveAccount, 25 = Subscribe, 26 = Unsubscribe,
-        // 30 = GetAccountState, 31 = GetGameAccountState, 32 = GetLicenses,
-        // 33 = GetGameTimeRemainingInfo, 34 = GetGameSessionInfo,
-        // 35 = GetCAISInfo, 37 = GetAuthorizedData,
-        // 44 = GetSignedAccountState
-        //
-        // Removed in 1.14.0:
-        // 15 = IsIgrAddress
-        // (UpdateParentalControlsAndCAIS also removed — no method ID assigned)
-        let method_name = match method_id {
-            13 => "ResolveAccount",
-            25 => "Subscribe",
-            26 => "Unsubscribe",
-            30 => "GetAccountState",
-            31 => "GetGameAccountState",
-            32 => "GetLicenses",
-            33 => "GetGameTimeRemainingInfo",
-            34 => "GetGameSessionInfo",
-            35 => "GetCAISInfo",
-            37 => "GetAuthorizedData",
-            44 => "GetSignedAccountState",
-            _ => "unknown",
+    // 13 = ResolveAccount, 25 = Subscribe, 26 = Unsubscribe,
+    // 30 = GetAccountState, 31 = GetGameAccountState, 32 = GetLicenses,
+    // 33 = GetGameTimeRemainingInfo, 34 = GetGameSessionInfo,
+    // 35 = GetCAISInfo, 37 = GetAuthorizedData,
+    // 44 = GetSignedAccountState
+    //
+    // Removed in 1.14.0:
+    // 15 = IsIgrAddress
+    // (UpdateParentalControlsAndCAIS also removed — no method ID assigned)
+    let method_name = match method_id {
+        13 => "ResolveAccount",
+        25 => "Subscribe",
+        26 => "Unsubscribe",
+        30 => "GetAccountState",
+        31 => "GetGameAccountState",
+        32 => "GetLicenses",
+        33 => "GetGameTimeRemainingInfo",
+        34 => "GetGameSessionInfo",
+        35 => "GetCAISInfo",
+        37 => "GetAuthorizedData",
+        44 => "GetSignedAccountState",
+        _ => "unknown",
     };
     info!(session_id, method_id, method_name, "AccountService");
 
@@ -883,8 +898,7 @@ async fn main() -> anyhow::Result<()> {
         .parse()
         .context("invalid BIND_ADDR")?;
 
-    let database_url = std::env::var("DATABASE_URL")
-        .context("DATABASE_URL not set")?;
+    let database_url = std::env::var("DATABASE_URL").context("DATABASE_URL not set")?;
     let db = tavern_db::connect(&database_url).await?;
 
     let state = Arc::new(BgsState {

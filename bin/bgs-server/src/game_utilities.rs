@@ -18,8 +18,8 @@
 
 use std::sync::Arc;
 
-use flate2::write::ZlibEncoder;
 use flate2::Compression;
+use flate2::write::ZlibEncoder;
 use prost::Message as _;
 use tavern_bgs::frame::serialize_frame;
 use tavern_bgs::{Attribute, ClientRequest, ClientResponse, Header, Variant};
@@ -40,12 +40,18 @@ pub async fn handle_process_client_request(
     let request = ClientRequest::decode(body)?;
 
     // Find the first `Command_*_v1` attribute.
-    let command_attr = request.attribute.iter().find(|a| a.name.starts_with("Command_"));
+    let command_attr = request
+        .attribute
+        .iter()
+        .find(|a| a.name.starts_with("Command_"));
 
     let command_name = match command_attr {
         Some(a) => a.name.as_str(),
         None => {
-            warn!(session_id, "ProcessClientRequest with no Command_* attribute");
+            warn!(
+                session_id,
+                "ProcessClientRequest with no Command_* attribute"
+            );
             return Ok(vec![build_empty_response(header)?]);
         }
     };
@@ -56,9 +62,7 @@ pub async fn handle_process_client_request(
         "Command_RealmListTicketRequest_v1" => {
             handle_realm_list_ticket_request(session_id, header, &request)
         }
-        "Command_RealmListRequest_v1" => {
-            handle_realm_list_request(session_id, header, &request)
-        }
+        "Command_RealmListRequest_v1" => handle_realm_list_request(session_id, header, &request),
         "Command_LastCharPlayedRequest_v1" => {
             info!(session_id, "LastCharPlayed — returning empty response");
             Ok(vec![build_empty_response(header)?])
@@ -68,7 +72,10 @@ pub async fn handle_process_client_request(
             Ok(vec![build_empty_response(header)?])
         }
         _ => {
-            info!(session_id, command_name, "unknown command — returning empty");
+            info!(
+                session_id,
+                command_name, "unknown command — returning empty"
+            );
             Ok(vec![build_empty_response(header)?])
         }
     }
@@ -174,15 +181,14 @@ fn handle_realm_list_request(
         attribute: vec![Attribute {
             name: "Param_RealmList".to_string(),
             value: Variant {
-                    blob_value: Some(blob),
-                    ..Default::default()
-                },
+                blob_value: Some(blob),
+                ..Default::default()
+            },
         }],
     };
 
     build_response(header, &response)
 }
-
 
 /// Build a response frame for a `ClientResponse`.
 fn build_response(header: &Header, response: &ClientResponse) -> anyhow::Result<Vec<Bytes>> {

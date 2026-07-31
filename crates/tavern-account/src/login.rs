@@ -192,26 +192,26 @@ pub async fn submit_email(
 /// The 1.14.0 client hits `GET /login/?externalChallenge=login&app=wow` to
 /// start the web SRP login flow. Redirect to the password page.
 pub async fn external_login(
-State(state): State<Arc<AppState>>,
-Query(query): Query<LoginQuery>,
+    State(state): State<Arc<AppState>>,
+    Query(query): Query<LoginQuery>,
 ) -> Response {
-// The client expects the form to be served at this path.
-// We redirect to the /login/enUS/ password page so the user
-// sees the existing SRP login form. The redirect omits the
-// locale path segment since the game client doesn't expect it.
-let mut resp = Redirect::to("/login/enUS/").into_response();
-let headers = resp.headers_mut();
-let bnet_extra = generate_client_nonce();
-set_cookie(
-headers,
-"bnet.extra",
-&bnet_extra,
-"/login",
-2_147_483_647,
-&state.cookie_domain,
-);
-let _ = query;
-resp
+    // The client expects the form to be served at this path.
+    // We redirect to the /login/enUS/ password page so the user
+    // sees the existing SRP login form. The redirect omits the
+    // locale path segment since the game client doesn't expect it.
+    let mut resp = Redirect::to("/login/enUS/").into_response();
+    let headers = resp.headers_mut();
+    let bnet_extra = generate_client_nonce();
+    set_cookie(
+        headers,
+        "bnet.extra",
+        &bnet_extra,
+        "/login",
+        2_147_483_647,
+        &state.cookie_domain,
+    );
+    let _ = query;
+    resp
 }
 
 /// `POST /login/srp?csrfToken=true` — SRP challenge (AJAX, JSON).
@@ -266,8 +266,8 @@ pub async fn srp_challenge(
     // Detect 1.14.0 game-client SRP login: `?externalChallenge=login&app=wow`.
     // The game client expects version 1 and iterations 1 (not the browser
     // values of version 2 and 15000).
-    let is_game_client = query.external_challenge.as_deref() == Some("login")
-        && query.app.as_deref() == Some("wow");
+    let is_game_client =
+        query.external_challenge.as_deref() == Some("login") && query.app.as_deref() == Some("wow");
 
     let (srp_version, srp_iterations) = if is_game_client {
         (1u32, 1u32)

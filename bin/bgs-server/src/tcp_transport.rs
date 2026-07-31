@@ -134,35 +134,34 @@ async fn handle_tcp_connection(
             let frame_result = parse_frame(&mut read_buf);
 
             match frame_result {
-                    Ok(Some(frame)) => {
-                        let frames = super::dispatch_frame(
-                            &state,
-                            &session_id,
-                            &frame.header,
-                            frame.body.as_deref(),
-                        )
-                        .await;
+                Ok(Some(frame)) => {
+                    let frames = super::dispatch_frame(
+                        &state,
+                        &session_id,
+                        &frame.header,
+                        frame.body.as_deref(),
+                    )
+                    .await;
 
-                        match frames {
-                            Ok(response_frames) => {
-                                for frame_bytes in response_frames {
-                                    // Prepend the Aurora opcode for each response frame.
-                                    let mut out =
-                                        Vec::with_capacity(2 + frame_bytes.len());
-                                    out.extend_from_slice(&opcode.to_be_bytes());
-                                    out.extend_from_slice(&frame_bytes);
-                                    if let Err(e) = stream.write_all(&out).await {
-                                        warn!(session_id, "TCP write error: {e}");
-                                        break;
-                                    }
+                    match frames {
+                        Ok(response_frames) => {
+                            for frame_bytes in response_frames {
+                                // Prepend the Aurora opcode for each response frame.
+                                let mut out = Vec::with_capacity(2 + frame_bytes.len());
+                                out.extend_from_slice(&opcode.to_be_bytes());
+                                out.extend_from_slice(&frame_bytes);
+                                if let Err(e) = stream.write_all(&out).await {
+                                    warn!(session_id, "TCP write error: {e}");
+                                    break;
                                 }
                             }
-                            Err(e) => {
-                                warn!(session_id, "TCP frame dispatch error: {e}");
-                            }
                         }
-                        // Continue parsing more frames from remaining buffer.
+                        Err(e) => {
+                            warn!(session_id, "TCP frame dispatch error: {e}");
+                        }
                     }
+                    // Continue parsing more frames from remaining buffer.
+                }
                 Ok(None) | Err(FrameError::Incomplete(..)) => {
                     // Incomplete frame. The opcode bytes were already consumed.
                     // Re-prepend them so the next read cycle can retry.
