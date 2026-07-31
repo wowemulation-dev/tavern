@@ -248,6 +248,15 @@ message Variant {
   optional EntityId entity_id_value = 10;
 }
 
+// LogonQueueUpdateRequest — pushed by server during login queue.
+// Sent periodically to clients that opted in via
+// LogonRequest.allow_logon_queue_notifications.
+message LogonQueueUpdateRequest {
+  optional uint32 position = 1;
+  optional uint64 estimated_time = 2;
+  optional uint64 eta_deviation_in_sec = 3;
+}
+
 message EntityId {
   required fixed64 high = 1;
   required fixed64 low = 2;

@@ -24,7 +24,7 @@ use tavern_bgs::service_hash;
 use tavern_bgs::{
     ConnectRequest, ConnectResponse, CreateSessionRequest, CreateSessionResponse,
     DestroySessionRequest, Header, LogonRequest, LogonResult, ProcessId, SessionId,
-    SessionVariables, VerifyWebCredentialsRequest,
+    SessionVariables, VerifyWebCredentialsRequest, LogonQueueUpdateRequest,
 };
 use tokio::net::TcpListener;
 use rand::RngCore as _;
@@ -61,8 +61,21 @@ impl BgsSession {
 }
 
 /// Shared BGS server state.
+/// An entry in the login queue.
+pub struct QueueEntry {
+    #[allow(dead_code)]
+    header: Header,
+
+    push_tx: tokio::sync::mpsc::UnboundedSender<prost::bytes::Bytes>,
+
+}
+
 pub struct BgsState {
     pub db: sqlx::PgPool,
+    pub active_logins: std::sync::atomic::AtomicU64,
+    pub max_logins: u64,
+    pub login_queue: std::sync::Mutex<std::collections::VecDeque<QueueEntry>>,
+    pub push_channels: dashmap::DashMap<String, tokio::sync::mpsc::UnboundedSender<prost::bytes::Bytes>>,
 }
 
 /// The WebSocket upgrade handler.
@@ -81,63 +94,84 @@ async fn handle_connection(ws: WebSocket, state: Arc<BgsState>) {
     let (mut sender, mut receiver) = ws.split();
     info!(session_id, "BGS connection established");
 
+    let (push_tx, mut push_rx) = tokio::sync::mpsc::unbounded_channel();
+    state.push_channels.insert(session_id.clone(), push_tx);
+
     let mut read_buf = BytesMut::new();
 
-    while let Some(msg) = receiver.next().await {
-        match msg {
-            Ok(Message::Binary(data)) => {
-                read_buf.extend_from_slice(&data);
-                loop {
-                    match parse_frame(&mut read_buf) {
-                        Ok(Some(frame)) => {
-                            let responses = dispatch_frame(
-                                &state,
-                                &mut session,
-                                &frame.header,
-                                frame.body.as_deref(),
-                            )
-                            .await;
+    loop {
+        tokio::select! {
+            msg = receiver.next() => {
+                match msg {
+                    Some(Ok(Message::Binary(data))) => {
+                        read_buf.extend_from_slice(&data);
+                        loop {
+                            match parse_frame(&mut read_buf) {
+                                Ok(Some(frame)) => {
+                                    let responses = dispatch_frame(
+                                        &state,
+                                        &mut session,
+                                        &frame.header,
+                                        frame.body.as_deref(),
+                                    )
+                                    .await;
 
-                            match responses {
-                                Ok(frames) => {
-                                    for frame_bytes in frames {
-                                        if let Err(e) =
-                                            sender.send(Message::Binary(frame_bytes)).await
-                                        {
-                                            warn!(session_id, "WS send error: {e}");
-                                            break;
+                                    match responses {
+                                        Ok(frames) => {
+                                            for fb in frames {
+                                                if let Err(e) =
+                                                    sender.send(Message::Binary(fb)).await
+                                                {
+                                                    warn!(session_id, "WS send error: {e}");
+                                                    break;
+                                                }
+                                            }
+                                        }
+                                        Err(e) => {
+                                            warn!(session_id, "frame dispatch error: {e}");
                                         }
                                     }
                                 }
+                                Ok(None) => break,
                                 Err(e) => {
-                                    warn!(session_id, "frame dispatch error: {e}");
+                                    warn!("invalid frame: {e}");
+                                    read_buf.clear();
+                                    break;
                                 }
                             }
                         }
-                        Ok(None) => break,
-                        Err(e) => {
-                            warn!("invalid frame: {e}");
-                            read_buf.clear();
+                    }
+                    Some(Ok(Message::Close(_))) => break,
+                    Some(Ok(Message::Ping(data))) => { let _ = data; }
+                    Some(Err(e)) => {
+                        warn!("WebSocket error: {e}");
+                        break;
+                    }
+                    None => break,
+                    _ => {}
+                }
+            }
+            frame = push_rx.recv() => {
+                match frame {
+                    Some(data) => {
+                        if let Err(e) = sender.send(Message::Binary(data)).await {
+                            warn!(session_id, "push send error: {e}");
                             break;
                         }
                     }
+                    None => break,
                 }
             }
-            Ok(Message::Close(_)) => break,
-            Ok(Message::Ping(data)) => {
-                let _ = data;
-            }
-            Err(e) => {
-                warn!("WebSocket error: {e}");
-                break;
-            }
-            _ => {}
         }
     }
 
+    state.push_channels.remove(&session_id);
+    state
+        .active_logins
+        .fetch_sub(1, std::sync::atomic::Ordering::AcqRel);
+    dequeue_next(&state);
     info!(session_id, "BGS connection ended");
 }
-
 
 /// Dispatch an incoming RPC frame to the appropriate service handler.
 ///
@@ -306,7 +340,7 @@ async fn handle_authentication_service(
 }
 
 async fn handle_logon(
-    _state: &Arc<BgsState>,
+    state: &Arc<BgsState>,
     session: &mut BgsSession,
     header: &Header,
     body: Option<&[u8]>,
@@ -342,6 +376,52 @@ async fn handle_logon(
         return Ok(vec![frame]);
     }
 
+    // Queue check: if opted in and at capacity, queue the client.
+    if req.allow_logon_queue_notifications.unwrap_or(false) {
+        let max = state.max_logins;
+        let active =
+            state.active_logins.load(std::sync::atomic::Ordering::Acquire);
+        if active >= max {
+            let position = {
+                let mut q = state.login_queue.lock().unwrap();
+                q.push_back(QueueEntry {
+                    header: header.clone(),
+                    push_tx: state
+                        .push_channels
+                        .get(&session.id)
+                        .map(|r| r.value().clone())
+                        .unwrap(),
+                });
+                q.len()
+            };
+            let update = LogonQueueUpdateRequest {
+                position: Some(position as u32),
+                estimated_time: Some((position * 5) as u64),
+                eta_deviation_in_sec: Some(10),
+            };
+            let push_header = Header {
+                service_id: 1,
+                method_id: Some(12),
+                token: header.token,
+                service_hash: Some(
+                    tavern_bgs::service_hash::AUTHENTICATION_CLIENT_V1,
+                ),
+                is_response: Some(false),
+                ..Default::default()
+            };
+            let frame = serialize_frame(&push_header, Some(&update.encode_to_vec()))?;
+            info!(
+                session_id = %session.id,
+                position,
+                "client queued"
+            );
+            return Ok(vec![frame]);
+        }
+        state
+            .active_logins
+            .fetch_add(1, std::sync::atomic::Ordering::AcqRel);
+    }
+
     // Store the logon metadata in the session for later use by
     // VerifyWebCredentials.
     session.platform = req.platform;
@@ -362,6 +442,32 @@ async fn handle_logon(
     let frame = serialize_frame(&resp_header, None)?;
 
     Ok(vec![frame])
+}
+
+/// Dequeue the next client and push `LogonQueueEnd` when a slot opens.
+fn dequeue_next(state: &Arc<BgsState>) {
+    let entry = {
+        let mut q = state.login_queue.lock().unwrap();
+        q.pop_front()
+    };
+    if let Some(entry) = entry {
+        state
+            .active_logins
+            .fetch_add(1, std::sync::atomic::Ordering::AcqRel);
+        let end_header = Header {
+            service_id: 1,
+            method_id: Some(13),
+            token: 0,
+            service_hash: Some(
+                tavern_bgs::service_hash::AUTHENTICATION_CLIENT_V1,
+            ),
+            is_response: Some(false),
+            ..Default::default()
+        };
+        if let Ok(frame) = serialize_frame(&end_header, None) {
+            let _ = entry.push_tx.send(frame);
+        }
+    }
 }
 
 /// Handle `VerifyWebCredentials` (method 7): validate the login_ticket bytes
@@ -890,6 +996,10 @@ fn main() -> anyhow::Result<()> {
     health_state.mark_started();
 
     let state = Arc::new(BgsState {
+        active_logins: std::sync::atomic::AtomicU64::new(0),
+        max_logins: std::env::var("MAX_BGS_LOGINS").ok().and_then(|v| v.parse().ok()).unwrap_or(5000),
+        login_queue: std::sync::Mutex::new(std::collections::VecDeque::new()),
+        push_channels: dashmap::DashMap::new(),
         db,
     });
 
