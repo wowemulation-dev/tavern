@@ -6,15 +6,17 @@
 > are extracted; responsive and loading/error/empty states remain.
 > See [`docs/spa-design.md`](spa-design.md) for the SPA design specification.
 
-This plan bootstraps Tavern in atomic, verifiable units. Every game-client
-line logs in over the same `/bnetserver/login/` path with a `LoginForm`
-envelope, differing only in the password proof; the desktop app logs in via
-OAuth token-exchange. All paths converge on one shared account/ticket backend
-(see `docs/architecture.md`):
+This plan bootstraps Tavern in atomic, verifiable units. Each client line
+uses its own login transport and proof and lands on one shared
+account/ticket backend (see `docs/architecture.md`):
 
-- **1.13.x, 1.14.x Vanilla**: `/bnetserver/login/` + `LoginForm`, plaintext
-  (`sha_pass_hash`). (1.13.x's exact path is unconfirmed; assumed to match
-  1.14.x until a 1.13.x fork is available.)
+- **1.13.x Vanilla**: BGS v1 over raw TCP (port 1119) with banner
+  exchange. `/client/login/external` + `JSONBnetChallengeSubmission`
+  (plaintext), then BGS RPC `Logon` (method 1) →
+  `VerifyWebCredentials` (method 7). Verified against the 1.13.2.31650
+  client binary (2026-07).
+- **1.14.x Vanilla**: same BGS v1 path as 1.13.x, plus a second web
+  SRP path (`/bnetserver/login/` + `LoginForm`). Both are accepted.
 - **2.5.x TBC, 3.4.x WotLK, 4.4.x Cata**: `/bnetserver/login/` +
   `/bnetserver/login/srp/` + `LoginForm`, BnetSRP6v2 (M4).
 - **Battle.net desktop app**: `/token` RFC 8693 token-exchange.
@@ -257,7 +259,10 @@ generation's transport delegates to.
 
 **Goal:** real game clients can log in over `/bnetserver/login/`.
 
-**Depends on:** Milestone 7.
+**Scope note (2026-07):** `/bnetserver/login/` covers the 1.14.x web SRP
+path and the 2.5+/3.4/4.4 lines. The 1.13.x client does not use this path
+— it logs in via BGS v1 `/client/login/external` over raw TCP (see M17/
+M18). All paths mint the same login ticket through the shared backend.
 
 **Build:**
 

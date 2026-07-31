@@ -39,15 +39,18 @@ every login produces the same internal artifact
 
 | Client line | Login path + envelope | Password proof | Source |
 | --- | --- | --- | --- |
-| 1.13.x, 1.14.x Vanilla | `/bnetserver/login/` + `LoginForm` | plaintext (`sha_pass_hash`) | known-working Vanilla fork |
+| 1.13.x Vanilla | BGS v1 raw TCP + `/client/login/external` + `JSONBnetChallengeSubmission` | plaintext | 1.13.2.31650 binary RE |
+| 1.14.x Vanilla | `/client/login/external` (BGS v1) or `/bnetserver/login/` + `LoginForm` | plaintext | 1.14.0.40618 binary RE |
 | 2.5.x TBC, 3.4.x WotLK, 4.4.x Cata | `/bnetserver/login/` + `/bnetserver/login/srp/` + `LoginForm` | BnetSRP6v2 (M4) | known-working WotLK fork |
 | Battle.net desktop app (Phoenix) | `/token` (RFC 8693 token-exchange) | n/a (subject token is a BGS JWT) | oauth-api-gateway RE |
 
-The 1.13.x bnet-login path is unconfirmed: the binary RE suggested
-`/client/login/external` with a `JSONBnetChallenge` envelope, but no working
-fork validates it, and the known-working 1.14 fork uses `/bnetserver/login/`
-with `LoginForm`. Tavern assumes 1.13.x matches 1.14.x until a 1.13.x fork is
-available.
+Verified 2026-07 against the 1.13.2.31650 and 1.14.0.40618 binaries:
+1.13.x logs in over BGS v1 — `/client/login/external` with a
+`JSONBnetChallengeSubmission` envelope (plaintext password), then BGS RPC
+`Logon` (method 1) → `VerifyWebCredentials` (method 7) over raw TCP (port
+1119) with a banner exchange. 1.14.x keeps the same BGS v1 path and adds a
+second web SRP path (`/bnetserver/login/` + `LoginForm`). Both lines
+converge on the shared ticket backend.
 
 Realm auth (game-server) is uniform across every line: a token+digest
 handshake (`AUTH_SESSION`/`AUTH_CONTINUED_SESSION`) seeded from the bnet login

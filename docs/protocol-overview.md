@@ -11,7 +11,9 @@ it over a different transport depending on what it is:
 
 | Consumer | Transport | Credential proof |
 | --- | --- | --- |
-| Game client (all Classic lines) | HTTP `POST /bnetserver/login/` with a `LoginForm` envelope | BnetSRP6v2 (TBC/WotLK/Cata) or plaintext `sha_pass_hash` (Vanilla 1.13/1.14) |
+| Game client 1.13.x | BGS v1 raw TCP (port 1119) + `/client/login/external`, then BGS RPC `Logon` → `VerifyWebCredentials` | plaintext |
+| Game client 1.14.x | `/client/login/external` (BGS v1) or HTTP `POST /bnetserver/login/` with a `LoginForm` envelope | plaintext |
+| Game client 2.5.x TBC, 3.4.x WotLK, 4.4.x Cata | HTTP `POST /bnetserver/login/` with a `LoginForm` envelope | BnetSRP6v2 |
 | Human in a browser | `/login/{locale}/` web flow | BnetSRP6v2 (proof computed client-side) |
 | Battle.net desktop app (Phoenix) | BGS RPC, then `POST /token` RFC 8693 token-exchange | A BGS session JWT |
 
