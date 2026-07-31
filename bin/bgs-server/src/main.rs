@@ -72,6 +72,7 @@ impl BgsSession {
 pub struct QueueEntry {
     push_tx: tokio::sync::mpsc::UnboundedSender<prost::bytes::Bytes>,
     on_logon_complete: Option<prost::bytes::Bytes>,
+    sso_id: Option<Vec<u8>>,
 }
 
 
@@ -402,7 +403,7 @@ async fn handle_logon(
                 let mut q = state.login_queue.lock().unwrap();
                 q.push_back(QueueEntry {
                     push_tx,
-                    on_logon_complete: None,
+                    on_logon_complete: None, sso_id: None,
                 });
                 q.len()
             };
@@ -1004,6 +1005,25 @@ async fn handle_restore_session(
         .as_deref()
         .and_then(|s| hex::decode(s).ok())
         .unwrap_or_default();
+
+    {
+        let active = state.active_logins.load(std::sync::atomic::Ordering::Acquire);
+        if active >= state.max_logins {
+            let push_tx = state.push_channels.get(&session.id).map(|r| r.value().clone()).unwrap();
+            let position = {
+                let mut q = state.login_queue.lock().unwrap();
+                q.push_back(QueueEntry { push_tx, on_logon_complete: None, sso_id: Some(sso_id.clone()) });
+                q.len()
+            };
+            let update = LogonQueueUpdateRequest { position: Some(position as u32), estimated_time: Some((position * 5) as u64), eta_deviation_in_sec: Some(10) };
+            let push_header = Header { service_id: 1, method_id: Some(12), token: 0, service_hash: Some(tavern_bgs::service_hash::AUTHENTICATION_CLIENT_V1), is_response: Some(false), ..Default::default() };
+            let frame = serialize_frame(&push_header, Some(&update.encode_to_vec()))?;
+            let _ = state.push_channels.get(&session.id).map(|r| r.send(frame));
+            session.queued = true;
+            let resp = serialize_frame(&tavern_bgs::Header { service_id: 1, method_id: Some(2), token: 0, service_hash: Some(tavern_bgs::service_hash::SESSION_SERVICE), is_response: Some(true), status: Some(0), ..Default::default() }, None)?;
+            return Ok(vec![resp]);
+        }
+    }
 
     if let Some(row) =
         tavern_db::bgs_sessions::find_valid(&state.db, &sso_id).await?
