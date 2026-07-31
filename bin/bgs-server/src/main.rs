@@ -451,9 +451,6 @@ fn dequeue_next(state: &Arc<BgsState>) {
         q.pop_front()
     };
     if let Some(entry) = entry {
-        state
-            .active_logins
-            .fetch_add(1, std::sync::atomic::Ordering::AcqRel);
         let end_header = Header {
             service_id: 1,
             method_id: Some(13),
