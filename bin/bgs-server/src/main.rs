@@ -30,6 +30,11 @@ use tokio::net::TcpListener;
 use rand::RngCore as _;
 use tracing::{info, warn};
 
+
+static AUTH_SUCCESS: std::sync::OnceLock<opentelemetry::metrics::Counter<u64>> =
+    std::sync::OnceLock::new();
+static AUTH_FAILURE: std::sync::OnceLock<opentelemetry::metrics::Counter<u64>> =
+    std::sync::OnceLock::new();
 /// Per-client BGS session state.
 #[derive(Debug)]
 pub struct BgsSession {
@@ -486,6 +491,38 @@ fn dequeue_next(state: &Arc<BgsState>) {
     }
 }
 
+fn spawn_queue_ticker(state: Arc<BgsState>) {
+    tokio::spawn(async move {
+        let mut tick = tokio::time::interval(std::time::Duration::from_secs(5));
+        loop {
+            tick.tick().await;
+            let q = state.login_queue.lock().unwrap();
+            for (i, entry) in q.iter().enumerate() {
+                let update = LogonQueueUpdateRequest {
+                    position: Some((i + 1) as u32),
+                    estimated_time: Some(((i + 1) * 5) as u64),
+                    eta_deviation_in_sec: Some(10),
+                };
+                let push_header = Header {
+                    service_id: 1,
+                    method_id: Some(12),
+                    token: 0,
+                    service_hash: Some(
+                        tavern_bgs::service_hash::AUTHENTICATION_CLIENT_V1,
+                    ),
+                    is_response: Some(false),
+                    ..Default::default()
+                };
+                if let Ok(frame) =
+                    serialize_frame(&push_header, Some(&update.encode_to_vec()))
+                {
+                    let _ = entry.push_tx.send(frame);
+                }
+            }
+        }
+    });
+}
+
 /// Handle `VerifyWebCredentials` (method 7): validate the login_ticket bytes
 /// and push `OnLogonComplete` on success.
 ///
@@ -514,6 +551,9 @@ async fn handle_verify_web_credentials(
                 session_id = %session.id,
                 "VerifyWebCredentials: invalid UTF-8 credentials"
             );
+            if let Some(c) = AUTH_FAILURE.get() {
+                c.add(1, &[]);
+            }
             return Ok(Vec::new());
         }
     };
@@ -529,6 +569,9 @@ async fn handle_verify_web_credentials(
                 account_id = ticket.account_id,
                 "ticket validated"
             );
+            if let Some(c) = AUTH_SUCCESS.get() {
+                c.add(1, &[]);
+            }
             ticket.account_id
         }
         None => {
@@ -536,6 +579,9 @@ async fn handle_verify_web_credentials(
                 session_id = %session.id,
                 "VerifyWebCredentials: ticket not found, expired, or already used"
             );
+            if let Some(c) = AUTH_FAILURE.get() {
+                c.add(1, &[]);
+            }
             let err_header = Header {
                 service_id: header.service_id,
                 method_id: header.method_id,
@@ -1033,6 +1079,33 @@ fn main() -> anyhow::Result<()> {
         login_queue: std::sync::Mutex::new(std::collections::VecDeque::new()),
         push_channels: dashmap::DashMap::new(),
         db,
+    });
+    spawn_queue_ticker(state.clone());
+
+    // BGS metrics.
+    let q_state = state.clone();
+    let bgs_meter = opentelemetry::global::meter("tavern");
+    bgs_meter
+        .u64_observable_gauge("tavern.bgs.login_queue.length")
+        .with_unit("{client}")
+        .with_description("Clients waiting in the login queue")
+        .with_callback(move |obs| {
+            obs.observe(q_state.login_queue.lock().unwrap().len() as u64, &[]);
+        })
+        .build();
+    AUTH_SUCCESS.get_or_init(|| {
+        bgs_meter
+            .u64_counter("tavern.bgs.auth.success")
+            .with_unit("{login}")
+            .with_description("Successful BGS logins")
+            .build()
+    });
+    AUTH_FAILURE.get_or_init(|| {
+        bgs_meter
+            .u64_counter("tavern.bgs.auth.failure")
+            .with_unit("{login}")
+            .with_description("Failed BGS logins")
+            .build()
     });
 
     let app = Router::new()
