@@ -13,9 +13,11 @@
 #   A running bgs-server with MAX_BGS_LOGINS set to a low value (e.g., 1).
 #   pip3 install --user websocket-client protobuf
 
+import argparse
 import os
 import struct
 import sys
+import threading
 import time
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "bgs_proto"))
@@ -115,8 +117,37 @@ def hold_slot(ws: websocket.WebSocket, email: str, hold_secs: int) -> str:
 
 def main():
     import threading
-    hold_secs = int(os.environ.get("QUEUE_HOLD_SECS", "4"))
-    total = int(os.environ.get("QUEUE_CLIENTS", "3"))
+
+    parser = argparse.ArgumentParser(
+        prog="bgs-queue-test",
+        description="BGS login concurrency and queue test",
+    )
+    parser.add_argument("--server", "-s", default="ws://localhost:8119")
+    parser.add_argument(
+        "--count",
+        "-n",
+        type=int,
+        default=200,
+        help="Total clients to spawn (default: 200)",
+    )
+    parser.add_argument(
+        "--concurrency",
+        "-c",
+        type=int,
+        default=50,
+        help="Max concurrent clients (default: 50)",
+    )
+    parser.add_argument(
+        "--hold-secs",
+        type=int,
+        default=0,
+        help="Seconds to hold the first slot (0=benchmark mode)",
+    )
+    args = parser.parse_args()
+
+    SERVER = args.server
+    total = args.count
+    hold_secs = args.hold_secs
 
     statuses: list[str] = []
     lock = threading.Lock()
@@ -134,21 +165,45 @@ def main():
         s = do_logon(ws, email)
         with lock:
             statuses.append(s)
-            print(f"  {email}: {s}")
         ws.close()
 
-    # Client 1: holds the slot in a background thread
-    t1 = threading.Thread(target=run_hold, args=("test@example.com",))
-    t1.start()
-    time.sleep(0.5)
+    sem = threading.Semaphore(args.concurrency)
+    threads = []
 
-    # Remaining clients: run concurrently
-    threads = [t1]
-    for i in range(1, total):
-        t = threading.Thread(target=run_client, args=(f"test{i}@example.com",))
+    if hold_secs > 0:
+        # Queue-test mode: first client holds the slot.
+        t = threading.Thread(
+            target=lambda: (sem.acquire(), run_hold("test@example.com"), sem.release()),
+            daemon=True,
+        )
         t.start()
         threads.append(t)
-        time.sleep(0.2)
+        time.sleep(0.5)
+
+    def bench_client(email):
+        sem.acquire()
+        try:
+            ws = connect()
+            do_connect(ws)
+            s = do_logon(ws, email)
+            with lock:
+                statuses.append(s)
+                if s != "direct":
+                    print(f"  {email}: {s}")
+            ws.close()
+        finally:
+            sem.release()
+
+    for i in range(len(threads), total):
+        t = threading.Thread(
+            target=bench_client,
+            args=(f"lt{i}@loadtest.local",),
+            daemon=True,
+        )
+        t.start()
+        threads.append(t)
+        if i % 100 == 0:
+            time.sleep(0.01)
 
     for t in threads:
         t.join()

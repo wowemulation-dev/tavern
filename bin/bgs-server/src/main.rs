@@ -655,7 +655,7 @@ async fn handle_verify_web_credentials(
 /// used as the client `secret` field in `Param_ClientInfo` during
 /// `Command_RealmListTicketRequest_v1`.
 async fn handle_generate_sso_token(
-    _state: &Arc<BgsState>,
+    state: &Arc<BgsState>,
     session: &mut BgsSession,
     header: &Header,
     body: Option<&[u8]>,
@@ -689,6 +689,14 @@ async fn handle_generate_sso_token(
     let mut sso_secret = vec![0u8; 32];
     rand::thread_rng().fill_bytes(&mut sso_secret);
 
+    // Persist the session for RestoreSession.
+    let _ = tavern_db::bgs_sessions::insert(
+        &state.db,
+        &sso_id,
+        session._account_id.unwrap_or(0) as i64,
+        session.battle_tag.as_deref().unwrap_or(""),
+    )
+    .await;
     let response = tavern_bgs::GenerateSsoTokenResponse {
         sso_id: Some(sso_id),
         sso_secret: Some(sso_secret),
@@ -970,11 +978,67 @@ async fn handle_session_service(
 
     match method_id {
         1 => handle_create_session(state, session, header, body).await,
+        2 => handle_restore_session(state, session, header, body).await,
         3 => handle_destroy_session(state, session, header, body).await,
         _ => {
             info!(session_id = %session.id, method_id, "unknown session method");
             Ok(Vec::new())
         }
+    }
+}
+
+async fn handle_restore_session(
+    state: &Arc<BgsState>,
+    session: &mut BgsSession,
+    _header: &Header,
+    body: Option<&[u8]>,
+) -> anyhow::Result<Vec<Bytes>> {
+    let sid = if let Some(b) = body {
+        tavern_bgs::SessionId::decode(b)?
+    } else {
+        return Ok(Vec::new());
+    };
+
+    let sso_id = sid
+        .instance_id
+        .as_deref()
+        .and_then(|s| hex::decode(s).ok())
+        .unwrap_or_default();
+
+    if let Some(row) =
+        tavern_db::bgs_sessions::find_valid(&state.db, &sso_id).await?
+    {
+        session.authenticated = true;
+        session._account_id = Some(row.account_id as u64);
+        session.battle_tag = Some(row.battle_tag);
+        info!(
+            session_id = %session.id,
+            account_id = row.account_id,
+            "session restored"
+        );
+        let on_complete =
+            build_on_logon_complete(state, session, 0, None).await?;
+        let resp = serialize_frame(
+            &tavern_bgs::Header {
+                service_id: 1,
+                method_id: Some(2),
+                token: 0,
+                service_hash: Some(
+                    tavern_bgs::service_hash::SESSION_SERVICE,
+                ),
+                is_response: Some(true),
+                status: Some(0),
+                ..Default::default()
+            },
+            None,
+        )?;
+        Ok(vec![resp, on_complete])
+    } else {
+        warn!(
+            session_id = %session.id,
+            "RestoreSession: invalid or expired token"
+        );
+        Ok(Vec::new())
     }
 }
 

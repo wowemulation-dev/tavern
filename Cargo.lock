@@ -271,6 +271,7 @@ dependencies = [
  "dashmap",
  "flate2",
  "futures-util",
+ "hex",
  "opentelemetry",
  "prost",
  "rand 0.8.6",
