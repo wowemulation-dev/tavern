@@ -696,6 +696,9 @@ async fn handle_generate_sso_token(
         &sso_id,
         session._account_id.unwrap_or(0) as i64,
         session.battle_tag.as_deref().unwrap_or(""),
+        session.build,
+        session.platform.as_deref(),
+        session.locale.as_deref(),
     )
     .await;
     let response = tavern_bgs::GenerateSsoTokenResponse {
@@ -1031,6 +1034,9 @@ async fn handle_restore_session(
         session.authenticated = true;
         session._account_id = Some(row.account_id as u64);
         session.battle_tag = Some(row.battle_tag);
+        session.build = row.build;
+        session.platform = row.platform;
+        session.locale = row.locale;
         info!(
             session_id = %session.id,
             account_id = row.account_id,

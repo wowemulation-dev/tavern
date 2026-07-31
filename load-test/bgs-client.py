@@ -79,17 +79,21 @@ def run_logon(ws, email, ticket=None):
     lr.email = email
     lr.application_version = 31650
     lr.allow_logon_queue_notifications = True
-    ws.send_binary(frame_message(make_header(AUTHENTICATION_SERVER_V1, 1), lr.SerializeToString()))
+    ws.send_binary(
+        frame_message(make_header(AUTHENTICATION_SERVER_V1, 1), lr.SerializeToString())
+    )
 
     data = ws.recv()
     hdr, body = parse_frame(data)
     if hdr is None:
-        print("Logon: no response"); return None
+        print("Logon: no response")
+        return None
 
     # Handle queue
     while hdr.method_id == 12:
         q = bgs_pb2.LogonQueueUpdateRequest()
-        if body: q.ParseFromString(body)
+        if body:
+            q.ParseFromString(body)
         print(f"  Queue: position={q.position}")
         data = ws.recv()
         hdr, body = parse_frame(data)
@@ -97,7 +101,8 @@ def run_logon(ws, email, ticket=None):
     if hdr.is_response:
         print("  Logon: NoData")
     else:
-        print(f"  Logon: unexpected method {hdr.method_id}"); return None
+        print(f"  Logon: unexpected method {hdr.method_id}")
+        return None
 
     if not ticket:
         return None
@@ -105,13 +110,16 @@ def run_logon(ws, email, ticket=None):
     # VerifyWebCredentials
     vw = bgs_pb2.VerifyWebCredentialsRequest()
     vw.web_credentials = ticket.encode()
-    ws.send_binary(frame_message(make_header(AUTHENTICATION_SERVER_V1, 7), vw.SerializeToString()))
+    ws.send_binary(
+        frame_message(make_header(AUTHENTICATION_SERVER_V1, 7), vw.SerializeToString())
+    )
     data = ws.recv()
     hdr, _ = parse_frame(data)
     if hdr.is_response and hdr.status == 0:
         print("  VWC: ok")
     else:
-        print(f"  VWC: fail ({hdr.status})"); return None
+        print(f"  VWC: fail ({hdr.status})")
+        return None
 
     # Read OnLogonComplete push
     data = ws.recv()
@@ -121,8 +129,10 @@ def run_logon(ws, email, ticket=None):
 
     # GenerateSSOToken
     gs = bgs_pb2.GenerateSSOTokenRequest()
-    gs.program = 0x576f57
-    ws.send_binary(frame_message(make_header(AUTHENTICATION_SERVER_V1, 5), gs.SerializeToString()))
+    gs.program = 0x576F57
+    ws.send_binary(
+        frame_message(make_header(AUTHENTICATION_SERVER_V1, 5), gs.SerializeToString())
+    )
     data = ws.recv()
     hdr, body = parse_frame(data)
     if hdr.is_response and hdr.status == 0 and body:
@@ -161,13 +171,18 @@ def run(server, email, password, flow, sso_id=""):
     # Connect
     cr = bgs_pb2.ConnectRequest()
     cr.use_bindless_rpc = True
-    ws.send_binary(frame_message(make_header(CONNECTION_SERVICE, 1), cr.SerializeToString()))
+    ws.send_binary(
+        frame_message(make_header(CONNECTION_SERVICE, 1), cr.SerializeToString())
+    )
     data = ws.recv()
     hdr, body = parse_frame(data)
     if hdr and hdr.is_response:
         cr_resp = bgs_pb2.ConnectResponse()
-        if body: cr_resp.ParseFromString(body)
-        print(f"ConnectResponse: server_id={cr_resp.server_id.label if cr_resp.HasField('server_id') else '?'}")
+        if body:
+            cr_resp.ParseFromString(body)
+        print(
+            f"ConnectResponse: server_id={cr_resp.server_id.label if cr_resp.HasField('server_id') else '?'}"
+        )
 
     if flow in ("logon", "full"):
         ticket = "BTEST-R1" if flow == "full" else None
@@ -178,7 +193,12 @@ def run(server, email, password, flow, sso_id=""):
             ws2 = websocket.create_connection(
                 server, subprotocols=["v1.rpc.battle.net"], timeout=30
             )
-            ws2.send_binary(frame_message(make_header(CONNECTION_SERVICE, 1), bgs_pb2.ConnectRequest(use_bindless_rpc=True).SerializeToString()))
+            ws2.send_binary(
+                frame_message(
+                    make_header(CONNECTION_SERVICE, 1),
+                    bgs_pb2.ConnectRequest(use_bindless_rpc=True).SerializeToString(),
+                )
+            )
             parse_frame(ws2.recv())
             run_restore(ws2, sso.hex())
             ws2.close()
@@ -197,11 +217,14 @@ def main():
     p.add_argument("--server", "-s", default="ws://localhost:8119")
     p.add_argument("--email", "-e", default="test@example.com")
     p.add_argument("--password", "-p", default="irrelevant")
-    p.add_argument("--flow", "-f", default="logon",
-                   choices=["logon", "full", "restore"],
-                   help="logon=Connect+Logon only, full=full auth+SSOT+Restore, restore=RestoreSession")
-    p.add_argument("--sso-id", default="",
-                   help="SSO token hex for --flow restore")
+    p.add_argument(
+        "--flow",
+        "-f",
+        default="logon",
+        choices=["logon", "full", "restore"],
+        help="logon=Connect+Logon only, full=full auth+SSOT+Restore, restore=RestoreSession",
+    )
+    p.add_argument("--sso-id", default="", help="SSO token hex for --flow restore")
     args = p.parse_args()
     run(args.server, args.email, args.password, args.flow, args.sso_id)
 

@@ -12,6 +12,9 @@ pub struct BgsSessionRow {
     pub sso_id: Vec<u8>,
     pub account_id: i64,
     pub battle_tag: String,
+    pub build: Option<i32>,
+    pub platform: Option<String>,
+    pub locale: Option<String>,
     pub expires_at: DateTime<Utc>,
 }
 
@@ -21,15 +24,21 @@ pub async fn insert<'e, E>(
     sso_id: &[u8],
     account_id: i64,
     battle_tag: &str,
+    build: Option<i32>,
+    platform: Option<&str>,
+    locale: Option<&str>,
 ) -> Result<(), DbError>
 where
     E: Executor<'e, Database = sqlx::Postgres>,
 {
     sqlx::query!(
-        "INSERT INTO bgs_sessions (sso_id, account_id, battle_tag, expires_at) VALUES ($1, $2, $3, NOW() + INTERVAL '24 hours')",
+        "INSERT INTO bgs_sessions (sso_id, account_id, battle_tag, build, platform, locale, expires_at) VALUES ($1, $2, $3, $4, $5, $6, NOW() + INTERVAL '24 hours')",
         sso_id,
         account_id,
         battle_tag,
+        build,
+        platform,
+        locale,
     )
     .execute(executor)
     .await?;
@@ -46,7 +55,7 @@ where
 {
     let row = sqlx::query_as!(
         BgsSessionRow,
-        "SELECT sso_id, account_id, battle_tag, expires_at FROM bgs_sessions WHERE sso_id = $1 AND expires_at > NOW()",
+        "SELECT sso_id, account_id, battle_tag, build, platform, locale, expires_at FROM bgs_sessions WHERE sso_id = $1 AND expires_at > NOW()",
         sso_id,
     )
     .fetch_optional(executor)
