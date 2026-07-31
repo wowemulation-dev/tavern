@@ -15,7 +15,7 @@ use std::sync::Arc;
 
 use axum::Json;
 use axum::extract::{Query, State};
-use axum::http::StatusCode;
+use axum::http::{HeaderValue, header};
 use axum::response::IntoResponse;
 
 use tavern_db::{accounts, credentials};
@@ -70,20 +70,19 @@ pub async fn post_client_login(
     }
 
     let login_ticket =
-            ticket::mint_login_ticket_with_region(&state.pool, account.id, &state.region).await?;
-        tracing::info!(account_id = account.id, "client-login plaintext succeeded");
+        ticket::mint_login_ticket_with_region(&state.pool, account.id, &state.region).await?;
+    tracing::info!(account_id = account.id, "client-login plaintext succeeded");
 
-        // Derive auth permits from account state. These are opaque tokens the
-        // client stores for session persistence across restarts. Using
-        // account_id + signing_key makes them verifiable and stable across
-        // multiple login attempts (no random UUIDs that confuse the client).
-        let auth_permit = crate::session::encode_session_token(
-            account.id,
-            &state.signing_key_pem,
-        );
-        let remember_auth_permit = format!("RAP-{}", uuid::Uuid::new_v4().to_string().replace('-', ""));
+    // auth.permit is derived from account state (HMAC over account_id +
+    // signing key), so it stays stable across logins for the same account.
+    // The RE doc (tavern-interop-analysis §2.2) confirms the value is opaque
+    // to the client; stability is a defensive choice in case the client
+    // compares permits on restart. remember.auth.permit stays a random UUID:
+    // it models cross-device persistence, so per-login randomness fits.
+    let auth_permit = crate::session::encode_session_token(account.id, &state.signing_key_pem);
+    let remember_auth_permit = format!("RAP-{}", uuid::Uuid::new_v4().to_string().replace('-', ""));
 
-    let response = ClientLoginResponse {
+    let body = ClientLoginResponse {
         authentication_state: "DONE".to_string(),
         login_ticket: Some(login_ticket),
         auth_permit: Some(auth_permit.clone()),
@@ -92,24 +91,40 @@ pub async fn post_client_login(
         error_message: None,
     };
 
-    let session_id = uuid::Uuid::new_v4().to_string();
-    // The 1.13.2 client reads `auth.permit` and `remember.auth.permit`
-    // from Set-Cookie response headers (verified in the client binary:
+    // The 1.13.2 client reads `auth.permit` and `remember.auth.permit` from
+    // Set-Cookie response headers (verified in the client binary:
     // ProcessLogonFormResponse matches "Set-Cookie:" and parses cookie
     // name=value pairs). Keys with the same names in the JSON body are
-    // ignored by the client.
+    // ignored by the client; the JSON copies above are inert documentation.
+    let session_id = uuid::Uuid::new_v4().to_string();
     let jsessionid = format!("JSESSIONID={session_id}; Path=/; Secure; HttpOnly; SameSite=None");
-    let auth_permit_cookie = format!("auth.permit={auth_permit}; Path=/; Secure; HttpOnly; SameSite=None");
-    let rap_cookie = format!("remember.auth.permit={remember_auth_permit}; Path=/; Secure; HttpOnly; SameSite=None");
+    let auth_permit_cookie =
+        format!("auth.permit={auth_permit}; Path=/; Secure; HttpOnly; SameSite=None");
+    let rap_cookie = format!(
+        "remember.auth.permit={remember_auth_permit}; Path=/; Secure; HttpOnly; SameSite=None"
+    );
 
-    Ok((
-        StatusCode::OK,
-        [
-            ("content-type", "application/json;charset=utf-8"),
-            ("set-cookie", jsessionid.leak()),
-            ("set-cookie", auth_permit_cookie.leak()),
-            ("set-cookie", rap_cookie.leak()),
-        ],
-        Json(response),
-    ))
+    // Build the response from the JSON body, then append owned cookie
+    // HeaderValues. HeaderValue::from_str avoids leaking the cookie strings
+    // for the process lifetime (String::leak does) and keeps three distinct
+    // Set-Cookie headers via HeaderMap::append.
+    let cookie = |raw: &str| -> Result<HeaderValue, AccountError> {
+        HeaderValue::from_str(raw)
+            .map_err(|_| AccountError::BadRequest("invalid cookie value".into()))
+    };
+    let mut response = Json(body).into_response();
+    response.headers_mut().insert(
+        header::CONTENT_TYPE,
+        HeaderValue::from_static("application/json;charset=utf-8"),
+    );
+    response
+        .headers_mut()
+        .append(header::SET_COOKIE, cookie(&jsessionid)?);
+    response
+        .headers_mut()
+        .append(header::SET_COOKIE, cookie(&auth_permit_cookie)?);
+    response
+        .headers_mut()
+        .append(header::SET_COOKIE, cookie(&rap_cookie)?);
+    Ok(response)
 }

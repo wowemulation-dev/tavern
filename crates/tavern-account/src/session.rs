@@ -111,7 +111,9 @@ pub fn encode_session_token(account_id: i64, signing_key_pem: &str) -> String {
     use sha2::Sha256;
 
     let mut mac = hmac::Hmac::<Sha256>::new_from_slice(signing_key_pem.as_bytes())
-        .unwrap_or_else(|_| hmac::Hmac::<Sha256>::new_from_slice(&[0u8; 32]).unwrap());
+        // PANIC: unreachable. HMAC accepts keys of any length, so
+        // new_from_slice never returns Err for Hmac<Sha256>.
+        .expect("HMAC-SHA256 key init is infallible");
     mac.update(&account_id.to_le_bytes());
     mac.update(b":auth-permit");
     let result = mac.finalize();
