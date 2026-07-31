@@ -86,20 +86,29 @@ pub async fn post_client_login(
     let response = ClientLoginResponse {
         authentication_state: "DONE".to_string(),
         login_ticket: Some(login_ticket),
-        auth_permit: Some(auth_permit),
-        remember_auth_permit: Some(remember_auth_permit),
+        auth_permit: Some(auth_permit.clone()),
+        remember_auth_permit: Some(remember_auth_permit.clone()),
         error_code: None,
         error_message: None,
     };
 
     let session_id = uuid::Uuid::new_v4().to_string();
-    let cookie = format!("JSESSIONID={session_id}; Path=/; Secure; HttpOnly; SameSite=None");
+    // The 1.13.2 client reads `auth.permit` and `remember.auth.permit`
+    // from Set-Cookie response headers (verified in the client binary:
+    // ProcessLogonFormResponse matches "Set-Cookie:" and parses cookie
+    // name=value pairs). Keys with the same names in the JSON body are
+    // ignored by the client.
+    let jsessionid = format!("JSESSIONID={session_id}; Path=/; Secure; HttpOnly; SameSite=None");
+    let auth_permit_cookie = format!("auth.permit={auth_permit}; Path=/; Secure; HttpOnly; SameSite=None");
+    let rap_cookie = format!("remember.auth.permit={remember_auth_permit}; Path=/; Secure; HttpOnly; SameSite=None");
 
     Ok((
         StatusCode::OK,
         [
             ("content-type", "application/json;charset=utf-8"),
-            ("set-cookie", cookie.leak()),
+            ("set-cookie", jsessionid.leak()),
+            ("set-cookie", auth_permit_cookie.leak()),
+            ("set-cookie", rap_cookie.leak()),
         ],
         Json(response),
     ))
