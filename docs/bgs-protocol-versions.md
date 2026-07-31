@@ -69,3 +69,10 @@ and response messages use version-specific method IDs and message types.
 - WowPacketParser `Enums/Battlenet/Command.cs`
 - Tavern RE docs `tavern-interop-analysis.md`
 - Tavern `service_hash.rs` (v1 hashes)
+
+## Channel Detection
+
+WowPacketParser uses a `BattlenetChannel` enum (byte) mapped from
+`service_hash`. Both v1 and v2 embed the channel in the same Header
+proto field. Detection works by reading `service_hash` on the first
+non-ConnectionService frame and matching against known v1/v2 hashes.
