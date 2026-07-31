@@ -15,6 +15,31 @@
 
 use tavern_core::Config;
 
+use std::sync::{Arc, OnceLock};
+
+use axum::extract::Request;
+use axum::http::StatusCode;
+use axum::middleware::Next;
+use axum::response::IntoResponse;
+use tokio::sync::Semaphore;
+
+static CONCURRENCY_LIMIT: OnceLock<Arc<Semaphore>> = OnceLock::new();
+
+async fn concurrency_middleware(req: Request, next: Next) -> axum::response::Response {
+    match CONCURRENCY_LIMIT
+        .get()
+        .expect("concurrency limit not initialized")
+        .try_acquire()
+    {
+        Ok(permit) => {
+            let resp = next.run(req).await;
+            drop(permit);
+            resp
+        }
+        Err(_) => (StatusCode::SERVICE_UNAVAILABLE, "server overloaded").into_response(),
+    }
+}
+
 const SIGNING_KEY_FALLBACK: &str = include_str!(concat!(
     env!("CARGO_MANIFEST_DIR"),
     "/../../keys/signing.pem"
@@ -34,6 +59,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         .enable_all()
         .build()?
         .block_on(async {
+    let concurrency_limit: usize = std::env::var("MAX_CONCURRENT_REQUESTS").ok().and_then(|v| v.parse().ok()).unwrap_or(1024);
+    CONCURRENCY_LIMIT.set(Arc::new(Semaphore::new(concurrency_limit))).expect("concurrency limit already set");
     tracing_subscriber::fmt()
         .with_env_filter(
             tracing_subscriber::EnvFilter::try_from_default_env()
@@ -94,7 +121,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         .layer(axum::middleware::from_fn(
             tavern_observability::metrics_middleware,
         ))
-        .merge(health_router);
+        .merge(health_router)
+        .layer(axum::middleware::from_fn(concurrency_middleware));
     let listener = tokio::net::TcpListener::bind(&config.bind_addr).await?;
     tracing::info!("listening on {}", config.bind_addr);
     axum::serve(listener, app).await?;
