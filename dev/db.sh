@@ -13,7 +13,7 @@
 
 set -euo pipefail
 
-IMAGE="docker.io/library/postgres:16-alpine"
+IMAGE="docker.io/library/postgres:16"
 NAME="tavern-db"
 VOLUME="tavern-db-data"
 HOST_PORT="5432"

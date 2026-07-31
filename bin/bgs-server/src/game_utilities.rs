@@ -33,10 +33,11 @@ use prost::bytes::Bytes;
 /// handler, and returns zero or more response frames.
 pub async fn handle_process_client_request(
     _state: &Arc<super::BgsState>,
-    session_id: &str,
+    session: &mut super::BgsSession,
     header: &Header,
     body: &[u8],
 ) -> anyhow::Result<Vec<Bytes>> {
+    let sid = &session.id;
     let request = ClientRequest::decode(body)?;
 
     // Find the first `Command_*_v1` attribute.
@@ -49,31 +50,31 @@ pub async fn handle_process_client_request(
         Some(a) => a.name.as_str(),
         None => {
             warn!(
-                session_id,
+                session_id = %sid,
                 "ProcessClientRequest with no Command_* attribute"
             );
             return Ok(vec![build_empty_response(header)?]);
         }
     };
 
-    info!(session_id, command_name, "ProcessClientRequest");
+    info!(session_id = %sid, command_name, "ProcessClientRequest");
 
     match command_name {
         "Command_RealmListTicketRequest_v1" => {
-            handle_realm_list_ticket_request(session_id, header, &request)
+            handle_realm_list_ticket_request(sid, header, &request)
         }
-        "Command_RealmListRequest_v1" => handle_realm_list_request(session_id, header, &request),
+        "Command_RealmListRequest_v1" => handle_realm_list_request(sid, header, &request),
         "Command_LastCharPlayedRequest_v1" => {
-            info!(session_id, "LastCharPlayed — returning empty response");
+            info!(session_id = %sid, "LastCharPlayed — returning empty response");
             Ok(vec![build_empty_response(header)?])
         }
         "Command_RealmJoinRequest_v1" => {
-            info!(session_id, "RealmJoin — not implemented, returning empty");
+            info!(session_id = %sid, "RealmJoin — not implemented, returning empty");
             Ok(vec![build_empty_response(header)?])
         }
         _ => {
             info!(
-                session_id,
+                session_id = %sid,
                 command_name, "unknown command — returning empty"
             );
             Ok(vec![build_empty_response(header)?])

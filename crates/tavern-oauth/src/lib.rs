@@ -35,8 +35,12 @@ pub struct OAuthState {
     /// The account server base URL (e.g. `http://localhost:8081`).
     pub account_server_url: String,
     /// The 2-letter region code (e.g. `US`, `KR`). Used in authorization
-    /// code format: `<REGION>STP<34-uppercase-alphanumeric>`.
+    /// codes and service tickets.
     pub region: String,
+    /// Precomputed JWKS JSON, served on /jwks/certs.
+    pub jwks_json: serde_json::Value,
+    /// Cached OAuth client lookups (5-min TTL).
+    pub client_cache: moka::sync::Cache<String, tavern_core::OAuthClient>,
 }
 
 /// Build the OAuth provider router.
@@ -73,12 +77,18 @@ pub fn oauth_state_with_region(
     region: &str,
 ) -> Result<Arc<OAuthState>, JwtError> {
     let keypair = jwt::Keypair::from_pkcs8_pem("tavern-1", signing_key_pem)?;
+    let signing_keys = SigningKeys::single(keypair);
+    let jwks_json = serde_json::to_value(signing_keys.jwks()).unwrap();
     Ok(Arc::new(OAuthState {
         pool,
         issuer,
-        signing_keys: SigningKeys::single(keypair),
+        signing_keys,
         account_server_url: "http://localhost:8081".to_string(),
         region: region.to_string(),
+        jwks_json,
+        client_cache: moka::sync::Cache::builder()
+            .time_to_live(std::time::Duration::from_secs(300))
+            .build(),
     }))
 }
 
@@ -268,7 +278,7 @@ async fn discovery(State(state): State<Arc<OAuthState>>) -> impl IntoResponse {
 // --- JWKS ---
 
 async fn jwks(State(state): State<Arc<OAuthState>>) -> impl IntoResponse {
-    Json(state.signing_keys.jwks())
+    Json(state.jwks_json.clone())
 }
 
 // --- Authorize (RFC 6749 §4.1.1 + PKCE RFC 7636) ---
@@ -1297,9 +1307,16 @@ async fn resolve_client_auth(
         (id, req.client_secret.clone())
     };
 
-    let client = tavern_db::oauth_clients::find_by_id(&state.pool, &client_id)
-        .await?
-        .ok_or_else(|| OAuthError::invalid_client("unknown client_id"))?;
+    let client = if let Some(cached) = state.client_cache.get(&client_id) {
+        cached
+    } else {
+        let db_client =
+            tavern_db::oauth_clients::find_by_id(&state.pool, &client_id)
+                .await?
+                .ok_or_else(|| OAuthError::invalid_client("unknown client_id"))?;
+        state.client_cache.insert(client_id, db_client.clone());
+        db_client
+    };
 
     // If the client has a stored secret hash, validate the provided secret.
     if let Some(ref stored_hash) = client.client_secret_hash {

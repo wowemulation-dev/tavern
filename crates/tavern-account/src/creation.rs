@@ -79,6 +79,8 @@ pub struct CreationState {
     pub csrf_token: Option<String>,
     /// OAuth callback URL to redirect to after completion.
     pub callback_url: Option<String>,
+    /// Expiry for the reaper.
+    pub expires_at: std::time::Instant,
 }
 
 impl CreationState {
@@ -99,10 +101,10 @@ impl CreationState {
             battletag: None,
             csrf_token: Some(Uuid::new_v4().to_string()),
             callback_url: None,
+            expires_at: std::time::Instant::now() + std::time::Duration::from_secs(1800),
         }
     }
 }
-
 // --- Step request/response types ---
 
 #[derive(Deserialize)]

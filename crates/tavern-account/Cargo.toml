@@ -12,6 +12,8 @@ repository.workspace = true
 futures = "0.3"
 tavern-core = { workspace = true }
 tavern-db = { workspace = true }
+tavern-observability = { workspace = true }
+dashmap = { workspace = true }
 sqlx = { workspace = true }
 axum = { workspace = true }
 tokio = { workspace = true }

@@ -16,3 +16,4 @@ tokio = { workspace = true }
 axum = { workspace = true }
 tracing = { workspace = true }
 tracing-subscriber = { workspace = true }
+tavern-observability = { workspace = true }

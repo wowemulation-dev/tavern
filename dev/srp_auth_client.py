@@ -129,10 +129,11 @@ def srp_username(email: str) -> str:
 
 
 def to_bignum_hex(val: int) -> str:
-    """BigNumber::AsHexStr: uppercase hex without 0x prefix, minimal length (no leading zeros)."""
+    """BigNumber::AsHexStr: uppercase hex without 0x prefix, padded to even length."""
     if val == 0:
         return "0"
-    return hex(val)[2:].upper()
+    h = hex(val)[2:].upper()
+    return f"0{h}" if len(h) % 2 else h
 
 
 def evidence_bytes(bn: int) -> bytes:
@@ -472,7 +473,7 @@ def perform_handshake(
                 print(f"[DEBUG] Server M2  = {server_m2_hex}", file=sys.stderr)
                 print(f"[DEBUG] Expected M2 = {expected_m2_hex}", file=sys.stderr)
 
-            if expected_m2_hex != server_m2_hex.upper():
+            if expected_m2_int != int(server_m2_hex, 16):
                 raise SrpAuthError(
                     f"Server evidence M2 mismatch! "
                     f"Got {server_m2_hex}, expected {expected_m2_hex}",

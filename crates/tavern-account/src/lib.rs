@@ -26,9 +26,10 @@ pub mod session;
 pub mod ticket;
 pub mod ui;
 
-use std::collections::HashMap;
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
 use std::time::Instant;
+use std::collections::HashMap;
+use std::sync::Mutex;
 
 use axum::extract::{Query, State};
 use axum::http::StatusCode;
@@ -46,9 +47,8 @@ pub struct AppState {
     /// The modulus as uppercase hex, precomputed for challenge responses.
     pub modulus_hex: String,
     /// Pending SRP challenges, keyed by nonce.
-    pub challenges: Mutex<HashMap<String, PendingChallenge>>,
-    /// Pending bnet SRP sessions, keyed by lowercased account name.
-    pub bnet_sessions: Mutex<HashMap<String, crate::bnet::BnetSrpSession>>,
+    pub challenges: dashmap::DashMap<String, PendingChallenge>,
+    pub bnet_sessions: dashmap::DashMap<String, crate::bnet::BnetSrpSession>,
     /// Creation flow sessions, keyed by session UUID.
     pub creation_sessions: Mutex<HashMap<String, crate::creation::CreationState>>,
     /// SMTP configuration for outgoing mail.
@@ -199,8 +199,8 @@ pub fn app_state(pool: sqlx::PgPool, signing_key_pem: String) -> std::sync::Arc<
         pool,
         group,
         modulus_hex,
-        challenges: Mutex::new(HashMap::new()),
-        bnet_sessions: Mutex::new(HashMap::new()),
+        challenges: dashmap::DashMap::new(),
+        bnet_sessions: dashmap::DashMap::new(),
         creation_sessions: Mutex::new(HashMap::new()),
         smtp_host: "localhost".to_string(),
         smtp_port: 1025,
@@ -223,8 +223,8 @@ pub fn app_state_with_region(
         pool,
         group,
         modulus_hex,
-        challenges: Mutex::new(HashMap::new()),
-        bnet_sessions: Mutex::new(HashMap::new()),
+        challenges: dashmap::DashMap::new(),
+        bnet_sessions: dashmap::DashMap::new(),
         creation_sessions: Mutex::new(HashMap::new()),
         smtp_host: "localhost".to_string(),
         smtp_port: 1025,
@@ -255,6 +255,9 @@ pub enum AccountError {
 
     #[error("database error: {0}")]
     Database(#[from] tavern_db::DbError),
+
+    #[error("internal error: {0}")]
+    Internal(String),
 }
 
 impl From<sqlx::Error> for AccountError {
@@ -269,7 +272,7 @@ impl IntoResponse for AccountError {
             Self::NotFound => StatusCode::NOT_FOUND,
             Self::InvalidCredentials | Self::ChallengeExpired => StatusCode::UNAUTHORIZED,
             Self::BadRequest(_) | Self::InvalidHex => StatusCode::BAD_REQUEST,
-            Self::Database(_) => StatusCode::INTERNAL_SERVER_ERROR,
+            Self::Database(_) | Self::Internal(_) => StatusCode::INTERNAL_SERVER_ERROR,
         };
         (
             status,
@@ -278,6 +281,26 @@ impl IntoResponse for AccountError {
             .into_response()
     }
 }
+
+/// Spawn a background task that removes expired entries from the in-memory
+/// SRP session maps every 60 seconds.
+pub fn spawn_reaper(state: std::sync::Arc<AppState>) {
+    tokio::spawn(async move {
+        let mut tick = tokio::time::interval(std::time::Duration::from_secs(60));
+        loop {
+            tick.tick().await;
+            let now = std::time::Instant::now();
+
+            state.challenges.retain(|_, c| c.expires_at > now);
+
+            state.bnet_sessions.retain(|_, s| s.expires_at > now);
+            if let Ok(mut m) = state.creation_sessions.lock() {
+                m.retain(|_, c| c.expires_at > now);
+            }
+        }
+    });
+}
+
 
 /// `GET /geoip` — region detection called by Phoenix desktop app and
 /// the bootstrapper. Returns the configured datacenter region and a

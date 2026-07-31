@@ -36,16 +36,86 @@ pub enum DbError {
     Migrate(#[from] sqlx::migrate::MigrateError),
 }
 
-/// Build a Postgres connection pool for the given `database_url`.
+/// Configuration for the sqlx connection pool.
 ///
-/// The pool is the single shared connection source; inject it as application
-/// state. Max connections is tuned for a small self-hosted server.
-pub async fn connect(database_url: &str) -> Result<PgPool, DbError> {
+/// Defaults mirror sqlx's own defaults, except `max_connections` which defaults
+/// to 8 (the legacy Tavern value). All fields are configurable via environment
+/// variables; see `tavern_core::Config`.
+#[derive(Debug, Clone)]
+pub struct PoolConfig {
+    pub max_connections: u32,
+    pub min_connections: u32,
+    pub acquire_timeout: std::time::Duration,
+    pub max_lifetime: std::time::Duration,
+    pub idle_timeout: std::time::Duration,
+}
+
+impl Default for PoolConfig {
+    fn default() -> Self {
+        Self {
+            max_connections: 8,
+            min_connections: 0,
+            acquire_timeout: std::time::Duration::from_secs(30),
+            max_lifetime: std::time::Duration::from_secs(1800),
+            idle_timeout: std::time::Duration::from_secs(600),
+        }
+    }
+}
+
+impl PoolConfig {
+    /// Build a pool configuration from the process environment.
+    ///
+    /// Reads `DB_POOL_MAX_CONNECTIONS`, `DB_POOL_MIN_CONNECTIONS`,
+    /// `DB_POOL_ACQUIRE_TIMEOUT_SECS`, `DB_POOL_MAX_LIFETIME_SECS`,
+    /// `DB_POOL_IDLE_TIMEOUT_SECS`. Missing or unparseable values fall back
+    /// to the defaults.
+    pub fn from_env() -> Self {
+        let mut cfg = Self::default();
+        if let Some(v) = parse_env_u32("DB_POOL_MAX_CONNECTIONS") {
+            cfg.max_connections = v;
+        }
+        if let Some(v) = parse_env_u32("DB_POOL_MIN_CONNECTIONS") {
+            cfg.min_connections = v;
+        }
+        if let Some(v) = parse_env_u64("DB_POOL_ACQUIRE_TIMEOUT_SECS") {
+            cfg.acquire_timeout = std::time::Duration::from_secs(v);
+        }
+        if let Some(v) = parse_env_u64("DB_POOL_MAX_LIFETIME_SECS") {
+            cfg.max_lifetime = std::time::Duration::from_secs(v);
+        }
+        if let Some(v) = parse_env_u64("DB_POOL_IDLE_TIMEOUT_SECS") {
+            cfg.idle_timeout = std::time::Duration::from_secs(v);
+        }
+        cfg
+    }
+}
+
+fn parse_env_u32(key: &str) -> Option<u32> {
+    std::env::var(key).ok().and_then(|v| v.parse().ok())
+}
+
+fn parse_env_u64(key: &str) -> Option<u64> {
+    std::env::var(key).ok().and_then(|v| v.parse().ok())
+}
+
+/// Build a Postgres connection pool with explicit tuning.
+pub async fn connect_with(db_url: &str, cfg: &PoolConfig) -> Result<PgPool, DbError> {
     let pool = PgPoolOptions::new()
-        .max_connections(8)
-        .connect(database_url)
+        .max_connections(cfg.max_connections)
+        .min_connections(cfg.min_connections)
+        .acquire_timeout(cfg.acquire_timeout)
+        .max_lifetime(cfg.max_lifetime)
+        .idle_timeout(cfg.idle_timeout)
+        .connect(db_url)
         .await?;
     Ok(pool)
+}
+
+/// Build a Postgres connection pool with legacy defaults.
+///
+/// Equivalent to `connect_with(db_url, &PoolConfig::default())`.
+pub async fn connect(db_url: &str) -> Result<PgPool, DbError> {
+    connect_with(db_url, &PoolConfig::default()).await
 }
 
 /// Apply all pending migrations from the embedded set.

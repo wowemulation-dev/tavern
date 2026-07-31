@@ -29,12 +29,18 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         )
         .init();
 
+    let meter_provider = tavern_observability::init("oauth-server");
     let config = Config::from_env()?;
     tracing::info!(bind = %config.bind_addr, issuer = %config.issuer_url, "starting oauth-server");
 
-    let pool = tavern_db::connect(&config.database_url).await?;
+    let pool_cfg = tavern_db::PoolConfig::from_env();
+    let pool = tavern_db::connect_with(&config.database_url, &pool_cfg).await?;
     tavern_db::run_migrations(&pool).await?;
 
+    tavern_observability::register_pool_gauge(pool.clone());
+    let (health_router, health_state) =
+        tavern_observability::health_router(Some(pool.clone()));
+    health_state.mark_started();
     let key_pem = match std::fs::read_to_string(&config.signing_key_path) {
         Ok(pem) => pem,
         Err(e) => {
@@ -72,15 +78,16 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         &config.region,
     )?;
 
-    // Health routes are stateless; mount them via .route_layer on the OAuth
-    // router so the state type is Arc<OAuthState> throughout.
     let app = tavern_oauth::router(state)
-        .route("/health", axum::routing::get(|| async { "ok" }))
-        .route("/ready", axum::routing::get(|| async { "ready" }));
-
+        .layer(axum::middleware::from_fn(
+            tavern_observability::metrics_middleware,
+        ))
+        .merge(health_router);
     let listener = tokio::net::TcpListener::bind(&config.bind_addr).await?;
     tracing::info!("listening on {}", config.bind_addr);
     axum::serve(listener, app).await?;
+
+    tavern_observability::shutdown(meter_provider);
 
     Ok(())
 }

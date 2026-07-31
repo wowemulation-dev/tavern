@@ -34,6 +34,7 @@ pub struct BnetSrpSession {
     pub session: srp::ServerSession,
     pub account_id: i64,
     pub email: String,
+    pub expires_at: std::time::Instant,
 }
 
 // --- Handlers ---
@@ -88,24 +89,37 @@ pub async fn post_srp_challenge(
 
     let verifier = BigInt::from_bytes_be(num_bigint::Sign::Plus, &cred.srp_verifier);
 
-    let mut rng = rand::thread_rng();
-    let session = srp::ServerSession::new(&state.group, &verifier, &mut rng);
+    let state_arc = state.clone();
+    let session = tokio::task::spawn_blocking(move || {
+        let mut rng = rand::thread_rng();
+        srp::ServerSession::new(&state_arc.group, &verifier, &mut rng)
+    })
+    .await
+    .map_err(|e| AccountError::Internal(format!("SRP session creation panicked: {e}")))?;
     let public_b = session.public_b().clone();
 
     // Store the pending session keyed by the lowercased email.
     let key = account_name.to_lowercase();
-    state
-        .bnet_sessions
-        .lock()
-        .unwrap_or_else(|e| e.into_inner())
-        .insert(
-            key,
-            BnetSrpSession {
-                session,
-                account_id: account.id,
-                email: account.email.clone(),
-            },
-        );
+
+    // Rate limit: reject if a non-expired session already exists.
+    if let Some(existing) = state.bnet_sessions.get(&key) {
+        if existing.expires_at > std::time::Instant::now() {
+            return Err(AccountError::BadRequest(
+                "login already in progress".into(),
+            ));
+        }
+    }
+
+    state.bnet_sessions.insert(
+        key,
+        BnetSrpSession {
+            session,
+            account_id: account.id,
+            email: account.email.clone(),
+            expires_at: std::time::Instant::now() + std::time::Duration::from_secs(120),
+        },
+    );
+
 
     let challenge = SrpLoginChallenge {
         version: 2,
@@ -139,13 +153,7 @@ pub async fn post_login(
     // Try the SRP path: if a pending session exists for this account, verify
     // the SRP proof.
     let key = account_name.to_lowercase();
-    let pending = {
-        let mut sessions = state
-            .bnet_sessions
-            .lock()
-            .unwrap_or_else(|e| e.into_inner());
-        sessions.remove(&key)
-    };
+    let pending = state.bnet_sessions.remove(&key).map(|(_, v)| v);
 
     if let Some(mut pending) = pending {
         // SRP proof verification.
@@ -159,10 +167,16 @@ pub async fn post_login(
         let public_a = parse_hex_bigint(public_a_hex)?;
         let client_m1 = parse_hex_bigint(m1_hex)?;
 
-        let s = pending
-            .session
-            .verify(&public_a, &client_m1)
-            .ok_or(AccountError::InvalidCredentials)?;
+        let start = std::time::Instant::now();
+        let pa = public_a.clone();
+        let cm1 = client_m1.clone();
+        let s = tokio::task::spawn_blocking(move || {
+            pending.session.verify(&pa, &cm1)
+        })
+        .await
+        .map_err(|e| AccountError::Internal(format!("SRP verify panicked: {e}")))?
+        .ok_or(AccountError::InvalidCredentials)?;
+        tavern_observability::record_srp_duration(start);
 
         // Server evidence M2 (optional, for mutual authentication).
         let m2 = srp::ServerSession::server_evidence(&public_a, &client_m1, &s);

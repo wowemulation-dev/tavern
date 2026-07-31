@@ -175,6 +175,41 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
       repository, advertised in OIDC discovery
   - Key metadata tests (51 total tests)
 
+- **Performance and observability (Phases 0-8)**:
+  - `tavern-observability` crate: OpenTelemetry metrics via OTLP/HTTP export
+    to a collector, exposing `http.server.request.count`,
+    `http.server.request.duration`, `tavern.srp.verify.duration`, and
+    `db.client.connections.usage` (per-service pool gauge). Kubernetes health
+    probes (`/health`, `/ready`, `/startup`) on all three binaries.
+  - `tavern-db::PoolConfig` with `from_env()`: configurable pool tuning via
+    `DB_POOL_MAX_CONNECTIONS` and related env vars. Default kept at 8 for
+    backward compatibility.
+  - `load-test/login-harness.py`: concurrent SRP login load test measuring
+    throughput and latency percentiles. `load-test/seed-loadtest-accounts.py`:
+    seeded account generator for scale testing.
+  - BGS per-connection session ownership: removed global `Mutex<HashMap<>>`;
+    each WS and TCP connection task owns its `BgsSession`. All 17 handlers
+    now take `&mut BgsSession` directly.
+  - SRP offload: `ServerSession::new` and `verify` run on
+    `tokio::task::spawn_blocking`, freeing the async runtime during 2048-bit
+    modular exponentiation (~69ms per modpow).
+  - In-memory map eviction: background reaper (60s interval) removes expired
+    `challenges`, `bnet_sessions`, and `creation_sessions` entries. Per-email
+    rate limiting rejects duplicate challenges.
+  - CSPRNG correctness: `session_key` and `sso_secret` generation replaced
+    64/32 UUID-loop patterns with single `rand::thread_rng().fill_bytes()` calls.
+  - OAuth caching: `moka::sync::Cache` (5-min TTL) for client lookups on the
+    `/token` hot path. JWKS precomputed at startup and served from
+    `OAuthState.jwks_json`.
+  - `bnet_sessions` and `challenges` maps converted from
+    `std::sync::Mutex<HashMap>` to `dashmap::DashMap`, eliminating Mutex
+    contention (~26% throughput improvement; 16→20 rps at 100 concurrent).
+  - `dev/otel.sh` + `dev/otel-collector-config.yaml`: local OpenTelemetry
+    Collector for development. `dev/db.sh` postgres image switched to
+    `postgres:16` (Debian). Test client M2 hex padding fix in
+    `dev/srp_auth_client.py`.
+  - `docs/performance-scaling.md`: concurrency analysis and phased plan.
+
 ### Changed
 
 - `.sqlx/` added to `.gitignore`; query cache removed from tracking. CI

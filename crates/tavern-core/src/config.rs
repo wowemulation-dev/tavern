@@ -15,6 +15,11 @@ pub const KEY_SMTP_HOST: &str = "SMTP_HOST";
 pub const KEY_SMTP_PORT: &str = "SMTP_PORT";
 pub const KEY_SMTP_FROM: &str = "SMTP_FROM";
 pub const KEY_REGION: &str = "REGION";
+pub const KEY_DB_POOL_MAX_CONNECTIONS: &str = "DB_POOL_MAX_CONNECTIONS";
+pub const KEY_DB_POOL_MIN_CONNECTIONS: &str = "DB_POOL_MIN_CONNECTIONS";
+pub const KEY_DB_POOL_ACQUIRE_TIMEOUT_SECS: &str = "DB_POOL_ACQUIRE_TIMEOUT_SECS";
+pub const KEY_DB_POOL_MAX_LIFETIME_SECS: &str = "DB_POOL_MAX_LIFETIME_SECS";
+pub const KEY_DB_POOL_IDLE_TIMEOUT_SECS: &str = "DB_POOL_IDLE_TIMEOUT_SECS";
 
 /// Runtime configuration for a Tavern service.
 ///
@@ -43,7 +48,20 @@ pub struct Config {
     pub smtp_from: String,
     /// 2-letter region code for authorization codes and service tickets
     /// (e.g. `US`, `KR`). Defaults to `US`.
+    /// 2-letter region code for authorization codes and service tickets
+    /// (e.g. `US`, `KR`). Defaults to `US`.
     pub region: String,
+    /// Override for the database pool max connections (default: 8).
+    pub db_pool_max_connections: Option<u32>,
+    /// Override for the database pool min connections (default: 0).
+    pub db_pool_min_connections: Option<u32>,
+    /// Override for the database pool acquire timeout in seconds (default: 30).
+    pub db_pool_acquire_timeout_secs: Option<u64>,
+    /// Override for the database pool max connection lifetime in seconds
+    /// (default: 1800).
+    pub db_pool_max_lifetime_secs: Option<u64>,
+    /// Override for the database pool idle timeout in seconds (default: 600).
+    pub db_pool_idle_timeout_secs: Option<u64>,
 }
 
 impl Config {
@@ -74,6 +92,11 @@ impl Config {
         let mut smtp_port = None;
         let mut smtp_from = None;
         let mut region = None;
+        let mut db_pool_max_connections = None;
+        let mut db_pool_min_connections = None;
+        let mut db_pool_acquire_timeout_secs = None;
+        let mut db_pool_max_lifetime_secs = None;
+        let mut db_pool_idle_timeout_secs = None;
 
         for (key, value) in pairs {
             match key.as_ref() {
@@ -85,6 +108,11 @@ impl Config {
                 KEY_SMTP_PORT => smtp_port = Some(value.as_ref().to_owned()),
                 KEY_SMTP_FROM => smtp_from = Some(value.as_ref().to_owned()),
                 KEY_REGION => region = Some(value.as_ref().to_owned()),
+                KEY_DB_POOL_MAX_CONNECTIONS => db_pool_max_connections = Some(value.as_ref().to_owned()),
+                KEY_DB_POOL_MIN_CONNECTIONS => db_pool_min_connections = Some(value.as_ref().to_owned()),
+                KEY_DB_POOL_ACQUIRE_TIMEOUT_SECS => db_pool_acquire_timeout_secs = Some(value.as_ref().to_owned()),
+                KEY_DB_POOL_MAX_LIFETIME_SECS => db_pool_max_lifetime_secs = Some(value.as_ref().to_owned()),
+                KEY_DB_POOL_IDLE_TIMEOUT_SECS => db_pool_idle_timeout_secs = Some(value.as_ref().to_owned()),
                 _ => {}
             }
         }
@@ -116,6 +144,11 @@ impl Config {
             smtp_port,
             smtp_from,
             region,
+            db_pool_max_connections: db_pool_max_connections.and_then(|v| v.parse().ok()),
+            db_pool_min_connections: db_pool_min_connections.and_then(|v| v.parse().ok()),
+            db_pool_acquire_timeout_secs: db_pool_acquire_timeout_secs.and_then(|v| v.parse().ok()),
+            db_pool_max_lifetime_secs: db_pool_max_lifetime_secs.and_then(|v| v.parse().ok()),
+            db_pool_idle_timeout_secs: db_pool_idle_timeout_secs.and_then(|v| v.parse().ok()),
         })
     }
 
@@ -133,6 +166,11 @@ impl Config {
             KEY_SMTP_PORT,
             KEY_SMTP_FROM,
             KEY_REGION,
+            KEY_DB_POOL_MAX_CONNECTIONS,
+            KEY_DB_POOL_MIN_CONNECTIONS,
+            KEY_DB_POOL_ACQUIRE_TIMEOUT_SECS,
+            KEY_DB_POOL_MAX_LIFETIME_SECS,
+            KEY_DB_POOL_IDLE_TIMEOUT_SECS,
         ]
         .into_iter()
         .filter_map(|key| std::env::var(key).ok().map(|value| (key, value)));

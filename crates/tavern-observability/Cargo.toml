@@ -1,0 +1,15 @@
+[package]
+name = "tavern-observability"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+license.workspace = true
+
+[dependencies]
+opentelemetry = { workspace = true, features = ["metrics"] }
+opentelemetry_sdk = { workspace = true, features = ["metrics"] }
+opentelemetry-otlp = { workspace = true, features = ["metrics"] }
+axum = { workspace = true }
+sqlx = { workspace = true }
+tracing = { workspace = true }

@@ -11,6 +11,7 @@ repository.workspace = true
 [dependencies]
 tavern-core = { workspace = true }
 tavern-db = { workspace = true }
+moka = { workspace = true }
 sqlx = { workspace = true }
 axum = { workspace = true }
 serde = { workspace = true }

@@ -238,10 +238,14 @@ pub async fn srp_challenge(
         .await?
         .ok_or(AccountError::NotFound)?;
 
-    let verifier = BigInt::from_bytes_be(num_bigint::Sign::Plus, &cred.srp_verifier);
-
-    let mut rng = rand::thread_rng();
-    let session = ServerSession::new(&state.group, &verifier, &mut rng);
+        let state_arc = state.clone();
+        let verifier = BigInt::from_bytes_be(num_bigint::Sign::Plus, &cred.srp_verifier);
+        let session = tokio::task::spawn_blocking(move || {
+            let mut rng = rand::thread_rng();
+            ServerSession::new(&state_arc.group, &verifier, &mut rng)
+        })
+        .await
+        .map_err(|e| AccountError::Internal(format!("SRP session creation panicked: {e}")))?;
 
     let public_b = session.public_b().clone();
 
@@ -250,18 +254,14 @@ pub async fn srp_challenge(
     let csrf_token = uuid::Uuid::new_v4().to_string();
 
     // Store the pending challenge keyed by the CSRF token.
-    state
-        .challenges
-        .lock()
-        .expect("challenges mutex poisoned")
-        .insert(
-            csrf_token.clone(),
-            crate::PendingChallenge {
-                session,
-                account_id: account.id,
-                expires_at: Instant::now() + Duration::from_secs(120),
-            },
-        );
+    state.challenges.insert(
+        csrf_token.clone(),
+        crate::PendingChallenge {
+            session,
+            account_id: account.id,
+            expires_at: Instant::now() + Duration::from_secs(120),
+        },
+    );
 
     // Detect 1.14.0 game-client SRP login: `?externalChallenge=login&app=wow`.
     // The game client expects version 1 and iterations 1 (not the browser
@@ -419,10 +419,8 @@ async fn verify_srp_proof(state: &Arc<AppState>, form: &SrpProofForm) -> Result<
     let client_m1 = parse_hex_bigint(&form.client_evidence_m1)?;
 
     // Look up the pending challenge by CSRF token.
-    let pending = {
-        let mut challenges = state.challenges.lock().unwrap_or_else(|e| e.into_inner());
-        challenges.remove(&form.csrftoken)
-    };
+    let pending =
+        state.challenges.remove(&form.csrftoken).map(|(_, v)| v);
 
     let mut pending = pending.ok_or(AccountError::ChallengeExpired)?;
     if pending.expires_at < Instant::now() {
@@ -430,10 +428,15 @@ async fn verify_srp_proof(state: &Arc<AppState>, form: &SrpProofForm) -> Result<
     }
 
     let account_id = pending.account_id;
-    pending
-        .session
-        .verify(&public_a, &client_m1)
-        .ok_or(AccountError::InvalidCredentials)?;
+    let start = std::time::Instant::now();
+    tokio::task::spawn_blocking(move || {
+        pending.session.verify(&public_a, &client_m1)
+    })
+    .await
+    .map_err(|e| AccountError::Internal(format!("SRP verify panicked: {e}")))?
+    .ok_or(AccountError::InvalidCredentials)?;
+    tavern_observability::record_srp_duration(start);
+
 
     tracing::info!(account_id, "SRP login succeeded");
     Ok(account_id)

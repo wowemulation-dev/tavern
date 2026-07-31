@@ -17,6 +17,7 @@ tavern-db = { path = "crates/tavern-db" }
 tavern-oauth = { path = "crates/tavern-oauth" }
 tavern-account = { path = "crates/tavern-account" }
 tavern-bgs = { path = "crates/tavern-bgs" }
+tavern-observability = { path = "crates/tavern-observability" }
 
 # Async runtime
 tokio = { version = "1", features = ["full"] }
@@ -41,6 +42,8 @@ serde_json = "1"
 # Error handling
 thiserror = "2"
 anyhow = "1"
+moka = { version = "0.12", features = ["sync"] }
+dashmap = "6"
 
 # Templating
 askama = "0.12"
@@ -65,6 +68,11 @@ aes-gcm = "0.10"
 # Observability
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+
+# OpenTelemetry
+opentelemetry = "0.28"
+opentelemetry_sdk = "0.28"
+opentelemetry-otlp = "0.28"
 
 # Email
 lettre = { version = "0.11", default-features = false, features = [

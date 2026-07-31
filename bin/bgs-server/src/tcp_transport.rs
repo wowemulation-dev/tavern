@@ -71,11 +71,7 @@ async fn handle_tcp_connection(
     state: Arc<super::BgsState>,
 ) -> anyhow::Result<()> {
     let session_id = uuid::Uuid::new_v4().to_string();
-    state
-        .sessions
-        .lock()
-        .await
-        .insert(session_id.clone(), super::BgsSession::default());
+    let mut session = super::BgsSession::new(session_id.clone());
 
     // --- Step 1: Banner exchange ---
     let banner = b"WORLD OF WARCRAFT CONNECTION - SERVER TO CLIENT - V2";
@@ -90,7 +86,6 @@ async fn handle_tcp_connection(
             "invalid client banner: {:?}",
             String::from_utf8_lossy(&banner_buf)
         );
-        state.sessions.lock().await.remove(&session_id);
         return Ok(());
     }
 
@@ -112,32 +107,24 @@ async fn handle_tcp_connection(
             }
         }
 
-        // Parse all complete opcode-prefixed frames in the buffer.
-        // Peek: we need at least 2 bytes. Use advance via split_to to avoid
-        // having to restore state on incomplete reads.
         while read_buf.len() >= 2 {
             let opcode = u16::from_be_bytes([read_buf[0], read_buf[1]]);
 
-            // Skip non-Aurora opcodes.
             if !(AURORA_OPCODE_MIN..=AURORA_OPCODE_MAX).contains(&opcode) {
                 let _ = read_buf.split_to(2);
                 debug!(session_id, opcode, "skipped unknown opcode");
                 continue;
             }
 
-            // Remove the opcode prefix.
             let _ = read_buf.split_to(2);
 
-            // Try to parse the inner Aurora frame.
-            // Frame parsing requires mutable access — use a temporary buffer
-            // for the frame attempt so we don't corrupt read_buf on failure.
             let frame_result = parse_frame(&mut read_buf);
 
             match frame_result {
                 Ok(Some(frame)) => {
                     let frames = super::dispatch_frame(
                         &state,
-                        &session_id,
+                        &mut session,
                         &frame.header,
                         frame.body.as_deref(),
                     )
@@ -146,8 +133,8 @@ async fn handle_tcp_connection(
                     match frames {
                         Ok(response_frames) => {
                             for frame_bytes in response_frames {
-                                // Prepend the Aurora opcode for each response frame.
-                                let mut out = Vec::with_capacity(2 + frame_bytes.len());
+                                let mut out =
+                                    Vec::with_capacity(2 + frame_bytes.len());
                                 out.extend_from_slice(&opcode.to_be_bytes());
                                 out.extend_from_slice(&frame_bytes);
                                 if let Err(e) = stream.write_all(&out).await {
@@ -160,25 +147,23 @@ async fn handle_tcp_connection(
                             warn!(session_id, "TCP frame dispatch error: {e}");
                         }
                     }
-                    // Continue parsing more frames from remaining buffer.
                 }
                 Ok(None) | Err(FrameError::Incomplete(..)) => {
-                    // Incomplete frame. The opcode bytes were already consumed.
-                    // Re-prepend them so the next read cycle can retry.
                     let opcode_bytes = opcode.to_be_bytes();
-                    let mut restored = BytesMut::with_capacity(2 + read_buf.len());
+                    let mut restored =
+                        BytesMut::with_capacity(2 + read_buf.len());
                     restored.extend_from_slice(&opcode_bytes);
                     restored.unsplit(read_buf.split());
                     read_buf = restored;
                     break;
                 }
-                Err(FrameError::HeaderTooLarge(_)) | Err(FrameError::Decode(_)) => {
+                Err(FrameError::HeaderTooLarge(_))
+                | Err(FrameError::Decode(_)) => {
                     warn!(session_id, "Aurora frame parse error");
                     read_buf.clear();
                     break;
                 }
                 Err(FrameError::Encode(_)) => {
-                    // Encode errors should not happen during parsing.
                     read_buf.clear();
                     break;
                 }
@@ -186,6 +171,5 @@ async fn handle_tcp_connection(
         }
     }
 
-    state.sessions.lock().await.remove(&session_id);
     Ok(())
 }
