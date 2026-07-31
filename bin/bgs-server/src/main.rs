@@ -42,6 +42,7 @@ pub struct BgsSession {
     pub platform: Option<String>,
     pub locale: Option<String>,
     pub build: Option<i32>,
+    pub queued: bool,
 }
 
 impl BgsSession {
@@ -56,6 +57,7 @@ impl BgsSession {
             platform: None,
             locale: None,
             build: None,
+            queued: false,
         }
     }
 }
@@ -63,12 +65,11 @@ impl BgsSession {
 /// Shared BGS server state.
 /// An entry in the login queue.
 pub struct QueueEntry {
-    #[allow(dead_code)]
-    header: Header,
-
     push_tx: tokio::sync::mpsc::UnboundedSender<prost::bytes::Bytes>,
-
+    on_logon_complete: Option<prost::bytes::Bytes>,
 }
+
+
 
 pub struct BgsState {
     pub db: sqlx::PgPool,
@@ -376,21 +377,27 @@ async fn handle_logon(
         return Ok(vec![frame]);
     }
 
-    // Queue check: if opted in and at capacity, queue the client.
-    if req.allow_logon_queue_notifications.unwrap_or(false) {
-        let max = state.max_logins;
+    // Store the logon metadata in the session for later use by
+    // VerifyWebCredentials.
+    session.platform = req.platform;
+    session.locale = req.locale;
+    session.build = req.application_version;
+
+    // Queue check: if opted in and at capacity, push queue update and enqueue.
+    let queued = if req.allow_logon_queue_notifications.unwrap_or(false) {
         let active =
             state.active_logins.load(std::sync::atomic::Ordering::Acquire);
-        if active >= max {
+        if active >= state.max_logins {
+            let push_tx = state
+                .push_channels
+                .get(&session.id)
+                .map(|r| r.value().clone())
+                .unwrap();
             let position = {
                 let mut q = state.login_queue.lock().unwrap();
                 q.push_back(QueueEntry {
-                    header: header.clone(),
-                    push_tx: state
-                        .push_channels
-                        .get(&session.id)
-                        .map(|r| r.value().clone())
-                        .unwrap(),
+                    push_tx,
+                    on_logon_complete: None,
                 });
                 q.len()
             };
@@ -409,27 +416,32 @@ async fn handle_logon(
                 is_response: Some(false),
                 ..Default::default()
             };
-            let frame = serialize_frame(&push_header, Some(&update.encode_to_vec()))?;
+            let frame =
+                serialize_frame(&push_header, Some(&update.encode_to_vec()))?;
+            // Push queue update through the push channel (server push).
+            let _ = state
+                .push_channels
+                .get(&session.id)
+                .map(|r| r.send(frame));
             info!(
                 session_id = %session.id,
                 position,
                 "client queued"
             );
-            return Ok(vec![frame]);
+            session.queued = true;
+            true
+        } else {
+            state
+                .active_logins
+                .fetch_add(1, std::sync::atomic::Ordering::AcqRel);
+            false
         }
-        state
-            .active_logins
-            .fetch_add(1, std::sync::atomic::Ordering::AcqRel);
-    }
+    } else {
+        false
+    };
+    let _ = queued;
 
-    // Store the logon metadata in the session for later use by
-    // VerifyWebCredentials.
-    session.platform = req.platform;
-    session.locale = req.locale;
-    session.build = req.application_version;
-
-    // Return NoData — the actual authentication result is pushed later via
-    // OnLogonComplete after VerifyWebCredentials succeeds.
+    // Always return NoData — the LogonRequest is accepted.
     let resp_header = Header {
         service_id: header.service_id,
         method_id: header.method_id,
@@ -463,6 +475,13 @@ fn dequeue_next(state: &Arc<BgsState>) {
         };
         if let Ok(frame) = serialize_frame(&end_header, None) {
             let _ = entry.push_tx.send(frame);
+        }
+        // Push OnLogonComplete if the client has already verified credentials.
+        if let Some(oc) = entry.on_logon_complete {
+            state
+                .active_logins
+                .fetch_add(1, std::sync::atomic::Ordering::AcqRel);
+            let _ = entry.push_tx.send(oc);
         }
     }
 }
@@ -554,17 +573,33 @@ async fn handle_verify_web_credentials(
         ..Default::default()
     };
     let verify_response = serialize_frame(&verify_resp_header, None)?;
-
     // Build the OnLogonComplete push frame.
     let on_complete_frame =
         build_on_logon_complete(state, session, 0, Some(&session_key)).await?;
 
-    info!(
-        session_id = %session.id,
-        "OnLogonComplete pushed after VerifyWebCredentials"
-    );
-
-    Ok(vec![verify_response, on_complete_frame])
+    if session.queued {
+        // Store the OnLogonComplete frame in the queue entry.
+        if let Some(q_entry) = state
+            .login_queue
+            .lock()
+            .unwrap()
+            .iter_mut()
+            .find(|e| e.on_logon_complete.is_none())
+        {
+            q_entry.on_logon_complete = Some(on_complete_frame);
+        }
+        info!(
+            session_id = %session.id,
+            "OnLogonComplete stored in queue"
+        );
+        Ok(vec![verify_response])
+    } else {
+        info!(
+            session_id = %session.id,
+            "OnLogonComplete pushed after VerifyWebCredentials"
+        );
+        Ok(vec![verify_response, on_complete_frame])
+    }
 }
 
 /// Handle `GenerateSSOToken` (method 5): issues SSO session credentials.

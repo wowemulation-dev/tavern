@@ -61,7 +61,7 @@ def parse_frame(data):
     hdr_len = struct.unpack(">H", data[:2])[0]
     if len(data) < 2 + hdr_len:
         return None, None
-    header_bytes = data[2:2 + hdr_len]
+    header_bytes = data[2 : 2 + hdr_len]
     header = bgs_pb2.Header()
     header.ParseFromString(header_bytes)
     body_start = 2 + hdr_len
@@ -132,7 +132,9 @@ def run(server, email, password):
         if end_hdr and end_hdr.method_id == 13:
             print("LogonQueueEnd received — re-sending Logon")
         else:
-            print(f"Unexpected frame after queue (method_id={end_hdr.method_id if end_hdr else '?'})")
+            print(
+                f"Unexpected frame after queue (method_id={end_hdr.method_id if end_hdr else '?'})"
+            )
 
         # Re-send LogonRequest now that a slot is available
         ws.send_binary(frame_message(logon_hdr, lr_bytes))
