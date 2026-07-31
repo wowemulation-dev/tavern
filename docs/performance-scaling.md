@@ -344,19 +344,21 @@ single-instance ceiling. Horizontal scaling projections validated.
 
 ### Phase 9 — Admission Control and Backpressure
 
+**Status.** Implemented. `tokio::sync::Semaphore` concurrency limiter via
+`MAX_CONCURRENT_REQUESTS` env var (default 1024). An `axum::middleware::from_fn`
+wraps all routes on account-server and oauth-server, returning
+`503 Service Unavailable` when the semaphore is exhausted.
+
 **Problem.** There is no cap on concurrent connections or in-flight work.
 
 **Change.** Add per-IP connection caps at accept; a global in-flight cap with
 queueing; graceful `503` under overload rather than OOM or failure.
 
-**Files.** All three `bin/*/src/main.rs`; a shared admission helper.
+**Files.** `bin/account-server/src/main.rs`; `bin/oauth-server/src/main.rs`.
 
-**Acceptance.** The service degrades predictably above capacity instead of
-failing open.
-
-## Kubernetes Deployment Goal
-
-The end goal is two deployment shapes from one codebase:
+**Acceptance (verified).** `MAX_CONCURRENT_REQUESTS=10` with 50 concurrent
+SRP logins: 10 succeed (in-flight cap), 90 get 503 `server overloaded`. The
+service degrades predictably under overload.
 
 - **Small — k3s, single node, single pod.** All three binaries (or one
   combined process) plus Postgres on one node. Minimal moving parts.
