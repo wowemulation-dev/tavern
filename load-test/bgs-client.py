@@ -69,30 +69,9 @@ def parse_frame(data):
     return header, body
 
 
-def run(server, email, password):
-    ws = websocket.create_connection(
-        server, subprotocols=["v1.rpc.battle.net"], timeout=30
-    )
-    print(f"Connected to {server}")
-
-    # --- Connect ---
-    cr = bgs_pb2.ConnectRequest()
-    cr.use_bindless_rpc = True
-    cr_bytes = cr.SerializeToString()
-    hdr = make_header(CONNECTION_SERVICE, 1)
-    ws.send_binary(frame_message(hdr, cr_bytes))
-
-    data = ws.recv()
-    resp_hdr, resp_body = parse_frame(data)
-    if resp_hdr and resp_hdr.is_response:
-        cr_resp = bgs_pb2.ConnectResponse()
-        if resp_body:
-            cr_resp.ParseFromString(resp_body)
-        print(
-            f"ConnectResponse: server_id={cr_resp.server_id.label if cr_resp.HasField('server_id') else '?'}"
-        )
-
-    # --- Logon ---
+def run_logon(ws, email, ticket=None):
+    """Logon + optionally VerifyWebCredentials + GenerateSSOToken.
+    Returns SSO token bytes if available."""
     lr = bgs_pb2.LogonRequest()
     lr.program = "WoW"
     lr.platform = "Win"
@@ -100,57 +79,111 @@ def run(server, email, password):
     lr.email = email
     lr.application_version = 31650
     lr.allow_logon_queue_notifications = True
-    lr_bytes = lr.SerializeToString()
-
-    logon_hdr = make_header(AUTHENTICATION_SERVER_V1, 1)
-    ws.send_binary(frame_message(logon_hdr, lr_bytes))
+    ws.send_binary(frame_message(make_header(AUTHENTICATION_SERVER_V1, 1), lr.SerializeToString()))
 
     data = ws.recv()
-    push_hdr, push_body = parse_frame(data)
+    hdr, body = parse_frame(data)
+    if hdr is None:
+        print("Logon: no response"); return None
 
-    if push_hdr is None:
-        print("No response to LogonRequest")
-        ws.close()
-        return
-
-    # Check if it's a queue update (method 12) or a NoData response
-    method_id = push_hdr.method_id if push_hdr.HasField("method_id") else None
-
-    if method_id == 12:
+    # Handle queue
+    while hdr.method_id == 12:
         q = bgs_pb2.LogonQueueUpdateRequest()
-        if push_body:
-            q.ParseFromString(push_body)
-        print(
-            f"Queued! Position={q.position}, ETA={q.estimated_time}s"
-            if q.HasField("estimated_time")
-            else f"Queued! Position={q.position}"
-        )
-
-        # Wait for LogonQueueEnd (method 13)
+        if body: q.ParseFromString(body)
+        print(f"  Queue: position={q.position}")
         data = ws.recv()
-        end_hdr, _ = parse_frame(data)
-        if end_hdr and end_hdr.method_id == 13:
-            print("LogonQueueEnd received — re-sending Logon")
-        else:
-            print(
-                f"Unexpected frame after queue (method_id={end_hdr.method_id if end_hdr else '?'})"
-            )
+        hdr, body = parse_frame(data)
 
-        # Re-send LogonRequest now that a slot is available
-        ws.send_binary(frame_message(logon_hdr, lr_bytes))
-        data = ws.recv()
-        resp_hdr2, _ = parse_frame(data)
-        if resp_hdr2 and resp_hdr2.is_response:
-            print("LogonResponse (NoData) — login accepted")
-        resp_hdr2, _ = parse_frame(data)
-        if resp_hdr2 and resp_hdr2.is_response:
-            print("LogonResponse (NoData) — login accepted")
-    elif push_hdr.is_response:
-        print("LogonResponse (NoData) — direct, no queue")
+    if hdr.is_response:
+        print("  Logon: NoData")
     else:
-        print(
-            f"Unexpected frame: method_id={method_id}, is_response={push_hdr.is_response}"
-        )
+        print(f"  Logon: unexpected method {hdr.method_id}"); return None
+
+    if not ticket:
+        return None
+
+    # VerifyWebCredentials
+    vw = bgs_pb2.VerifyWebCredentialsRequest()
+    vw.web_credentials = ticket.encode()
+    ws.send_binary(frame_message(make_header(AUTHENTICATION_SERVER_V1, 7), vw.SerializeToString()))
+    data = ws.recv()
+    hdr, _ = parse_frame(data)
+    if hdr.is_response and hdr.status == 0:
+        print("  VWC: ok")
+    else:
+        print(f"  VWC: fail ({hdr.status})"); return None
+
+    # Read OnLogonComplete push
+    data = ws.recv()
+    hdr, _ = parse_frame(data)
+    if hdr.method_id == 5:
+        print("  OnLogonComplete: received")
+
+    # GenerateSSOToken
+    gs = bgs_pb2.GenerateSSOTokenRequest()
+    gs.program = 0x576f57
+    ws.send_binary(frame_message(make_header(AUTHENTICATION_SERVER_V1, 5), gs.SerializeToString()))
+    data = ws.recv()
+    hdr, body = parse_frame(data)
+    if hdr.is_response and hdr.status == 0 and body:
+        resp = bgs_pb2.GenerateSSOTokenResponse()
+        resp.ParseFromString(body)
+        if resp.sso_id:
+            print(f"  SSOT: {resp.sso_id.hex()[:16]}...")
+            return resp.sso_id
+    print("  SSOT: none")
+    return None
+
+
+def run_restore(ws, sso_id_hex):
+    """Restore session with a previously obtained SSO token."""
+    sid = bgs_pb2.SessionId()
+    sid.instance_id = sso_id_hex
+    ws.send_binary(frame_message(make_header(0x7E9859A3, 2), sid.SerializeToString()))
+    data = ws.recv()
+    hdr, body = parse_frame(data)
+    if hdr.is_response and hdr.status == 0:
+        print("  RestoreSession: ok")
+        data = ws.recv()
+        hdr, _ = parse_frame(data)
+        if hdr.method_id == 5:
+            print("  OnLogonComplete: received")
+    else:
+        print(f"  RestoreSession: fail ({hdr.status})")
+
+
+def run(server, email, password, flow, sso_id=""):
+    ws = websocket.create_connection(
+        server, subprotocols=["v1.rpc.battle.net"], timeout=30
+    )
+    print(f"Connected to {server}")
+
+    # Connect
+    cr = bgs_pb2.ConnectRequest()
+    cr.use_bindless_rpc = True
+    ws.send_binary(frame_message(make_header(CONNECTION_SERVICE, 1), cr.SerializeToString()))
+    data = ws.recv()
+    hdr, body = parse_frame(data)
+    if hdr and hdr.is_response:
+        cr_resp = bgs_pb2.ConnectResponse()
+        if body: cr_resp.ParseFromString(body)
+        print(f"ConnectResponse: server_id={cr_resp.server_id.label if cr_resp.HasField('server_id') else '?'}")
+
+    if flow in ("logon", "full"):
+        ticket = "BTEST-R1" if flow == "full" else None
+        sso = run_logon(ws, email, ticket)
+
+        if flow == "full" and sso:
+            ws.close()
+            ws2 = websocket.create_connection(
+                server, subprotocols=["v1.rpc.battle.net"], timeout=30
+            )
+            ws2.send_binary(frame_message(make_header(CONNECTION_SERVICE, 1), bgs_pb2.ConnectRequest(use_bindless_rpc=True).SerializeToString()))
+            parse_frame(ws2.recv())
+            run_restore(ws2, sso.hex())
+            ws2.close()
+    elif flow == "restore":
+        run_restore(ws, sso_id)
 
     ws.close()
     print("Done")
@@ -158,13 +191,19 @@ def run(server, email, password):
 
 def main():
     p = argparse.ArgumentParser(
-        prog="bgs-client", description="BGS WebSocket login queue test client"
+        prog="bgs-client",
+        description="BGS WebSocket login client — test all auth flows",
     )
     p.add_argument("--server", "-s", default="ws://localhost:8119")
     p.add_argument("--email", "-e", default="test@example.com")
-    p.add_argument("--password", "-p", default="password")
+    p.add_argument("--password", "-p", default="irrelevant")
+    p.add_argument("--flow", "-f", default="logon",
+                   choices=["logon", "full", "restore"],
+                   help="logon=Connect+Logon only, full=full auth+SSOT+Restore, restore=RestoreSession")
+    p.add_argument("--sso-id", default="",
+                   help="SSO token hex for --flow restore")
     args = p.parse_args()
-    run(args.server, args.email, args.password)
+    run(args.server, args.email, args.password, args.flow, args.sso_id)
 
 
 if __name__ == "__main__":
