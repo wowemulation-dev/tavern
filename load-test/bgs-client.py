@@ -185,7 +185,7 @@ def run(server, email, password, flow, sso_id=""):
         )
 
     if flow in ("logon", "full"):
-        ticket = "BTEST-R1" if flow == "full" else None
+        ticket = "BTEST-1" if flow == "full" else None
         sso = run_logon(ws, email, ticket)
 
         if flow == "full" and sso:

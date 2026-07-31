@@ -1179,6 +1179,7 @@ fn main() -> anyhow::Result<()> {
     let database_url = std::env::var("DATABASE_URL").context("DATABASE_URL not set")?;
     let pool_cfg = tavern_db::PoolConfig::from_env();
     let db = tavern_db::connect_with(&database_url, &pool_cfg).await?;
+    tavern_db::run_migrations(&db).await?;
 
     tavern_observability::register_pool_gauge(db.clone());
     let (health_router, health_state) =
