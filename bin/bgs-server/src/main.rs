@@ -383,6 +383,28 @@ async fn handle_logon(
         return Ok(vec![frame]);
     }
 
+    // Validate mandatory client metadata.
+    if req.application_version.is_none()
+        || req.platform.is_none()
+        || req.locale.is_none()
+    {
+        warn!(
+            session_id = %session.id,
+            "LogonRequest missing mandatory client metadata"
+        );
+        let resp_header = Header {
+            service_id: header.service_id,
+            method_id: header.method_id,
+            token: header.token,
+            service_hash: header.service_hash,
+            is_response: Some(true),
+            status: Some(1),
+            ..Default::default()
+        };
+        let frame = serialize_frame(&resp_header, None)?;
+        return Ok(vec![frame]);
+    }
+
     // Store the logon metadata in the session for later use by
     // VerifyWebCredentials.
     session.platform = req.platform;
