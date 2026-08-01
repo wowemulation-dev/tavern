@@ -406,15 +406,15 @@ def perform_handshake(
             print(f"[DEBUG] S  = {to_bignum_hex(session.S)}", file=sys.stderr)
             print(f"[DEBUG] M1 = {session.M1_hex}", file=sys.stderr)
             print(
-                f"[DEBUG] ev(A) len={len(evidence_bytes(session.A))} = {evidence_bytes(session.A).hex().upper()[:40]}...",
+                f"[DEBUG] ev(A) len={len(evidence_bytes(session.A))} = {evidence_bytes(session.A).hex().upper()[:40]}...",  # noqa: E501
                 file=sys.stderr,
             )
             print(
-                f"[DEBUG] ev(B) len={len(evidence_bytes(session.B))} = {evidence_bytes(session.B).hex().upper()[:40]}...",
+                f"[DEBUG] ev(B) len={len(evidence_bytes(session.B))} = {evidence_bytes(session.B).hex().upper()[:40]}...",  # noqa: E501
                 file=sys.stderr,
             )
             print(
-                f"[DEBUG] ev(S) len={len(evidence_bytes(session.S))} = {evidence_bytes(session.S).hex().upper()[:40]}...",
+                f"[DEBUG] ev(S) len={len(evidence_bytes(session.S))} = {evidence_bytes(session.S).hex().upper()[:40]}...",  # noqa: E501
                 file=sys.stderr,
             )
 
