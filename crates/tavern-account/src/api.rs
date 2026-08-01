@@ -324,20 +324,118 @@ pub async fn get_games_and_subs(
     State(state): State<Arc<crate::AppState>>,
     headers: axum::http::HeaderMap,
 ) -> Result<Json<serde_json::Value>, AccountError> {
-    load_account_protected(&state, &headers).await?;
-    Ok(Json(
-        serde_json::json!({ "game_subscriptions": [], "classic_games": [] }),
-    ))
+    let account = load_account_protected(&state, &headers).await?;
+
+    // Query game accounts with status and subscription data.
+    let ga_rows = sqlx::query!(
+        r#"SELECT id, name, region, is_suspended, is_banned, game_time_expires
+        FROM game_accounts WHERE account_id = $1 ORDER BY id"#,
+        account.id
+    )
+    .fetch_all(&state.pool)
+    .await
+    .map_err(|e| AccountError::Internal(format!("DB: {e}")))?;
+
+    let wow_program: i64 = 0x576F57; // "WoW" as FourCC
+    let game_accounts: Vec<serde_json::Value> = ga_rows
+        .iter()
+        .map(|r| {
+            let now_ms = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap_or_default()
+                .as_millis() as i64;
+            let has_game_time = r.game_time_expires
+                .map(|t| t.timestamp_millis() > now_ms / 1000 * 1000)
+                .unwrap_or(false);
+            let status = if r.is_banned || r.is_suspended {
+                "Inactive"
+            } else if !has_game_time {
+                "Trial"
+            } else {
+                "Good"
+            };
+            serde_json::json!({
+                "titleId": wow_program,
+                "localizedGameName": "World of Warcraft®",
+                "gameAccountName": r.name,
+                "gameAccountUniqueId": {
+                    "gameAccountId": r.id,
+                    "gameServiceRegionId": r.region as i64,
+                    "programId": wow_program
+                },
+                "gameAccountRegion": region_label(r.region),
+                "regionalGameFranchiseIconFilename": "world-of-warcraft.svg",
+                "gameAccountStatus": status,
+                "lastPlayedDateMillis": null,
+                "titleHasSubscriptions": true,
+                "titleHasGameTime": has_game_time,
+                "accountSubscriptionView": if has_game_time {
+                    serde_json::json!({
+                        "subscriptionStatus": "ACTIVE",
+                        "expires": r.game_time_expires.map(|t| t.timestamp_millis()),
+                        "localizedSubscriptionProductName": "Subscription"
+                    })
+                } else {
+                    serde_json::Value::Null
+                },
+                "gameTimeView": if has_game_time {
+                    serde_json::json!({
+                        "gameTimeType": "TIME_LIMITED",
+                        "expireDate": r.game_time_expires.map(|t| t.timestamp_millis())
+                    })
+                } else {
+                    serde_json::Value::Null
+                },
+                "displayOrder": 1,
+                "customDownloadLink": null
+            })
+        })
+        .collect();
+
+    Ok(Json(serde_json::json!({
+        "gameAccounts": game_accounts
+    })))
 }
 
+fn region_label(region: i16) -> &'static str {
+    match region {
+        1 => "US",
+        2 => "EU",
+        3 => "KR",
+        4 => "TW",
+        5 => "CN",
+        _ => "US",
+    }
+}
 pub async fn get_classic_games(
     State(state): State<Arc<crate::AppState>>,
     headers: axum::http::HeaderMap,
 ) -> Result<Json<serde_json::Value>, AccountError> {
-    load_account_protected(&state, &headers).await?;
-    Ok(Json(serde_json::json!({ "items": [] })))
-}
+    let _account = load_account_protected(&state, &headers).await?;
 
+    // Classic games are catalog products that don't require licenses.
+    let classic_games: Vec<serde_json::Value> = sqlx::query!(
+        r#"SELECT product_id, name FROM catalog_products
+        WHERE program_id = 'WoW' AND product_id LIKE 'WoW/wow_classic%'
+        ORDER BY product_id"#,
+    )
+    .fetch_all(&state.pool)
+    .await
+    .map_err(|e| AccountError::Internal(format!("DB: {e}")))?
+    .into_iter()
+    .map(|r| serde_json::json!({
+        "localizedGameName": r.name,
+        "regionalGameFranchiseIconFilename": "world-of-warcraft.svg",
+        "supportArticleId": "13867",
+        "cdKeys": [],
+        "displayOrder": 1
+    }))
+    .collect();
+
+    Ok(Json(serde_json::json!({
+        "classicGames": classic_games
+    })))
+}
 pub async fn get_env(State(_state): State<Arc<crate::AppState>>) -> impl IntoResponse {
     Json(EnvResponse {
         region: "US".to_string(),
