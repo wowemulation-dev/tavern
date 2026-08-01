@@ -339,15 +339,13 @@ async fn handle_authentication_service(
     }
 
     match method_id {
-        // Logon (method 1) — lean request, returns NoData.
+        // Logon (v1:1, v2:1) — lean request, returns NoData.
         1 => handle_logon(state, session, header, body).await,
-        // GenerateSSOToken (method 5) — issues SSO session ID + secret.
-        5 => handle_generate_sso_token(state, session, header, body).await,
-        // VerifyWebCredentials (method 7) — submits login ticket from
-        // in-client or launcher login. On success, pushes OnLogonComplete.
-        7 => handle_verify_web_credentials(state, session, header, body).await,
-        // GenerateWebCredentials (method 8) — issues WEB_TOKEN for
-        // launcher-login handoff (desktop app → game client).
+        // VerifyWebCredentials / VerifyAuthToken (v1:7, v2:2).
+        2 | 7 => handle_verify_web_credentials(state, session, header, body).await,
+        // GenerateSSOToken / GenerateAuthToken (v1:5, v2:3).
+        3 | 5 => handle_generate_sso_token(state, session, header, body).await,
+        // GenerateWebCredentials (method 8) — WEB_TOKEN for launcher-login.
         8 => handle_generate_web_credentials(state, session, header, body).await,
         // SelectGameAccount (method 9) — client picks a game account.
         9 => handle_select_game_account(state, session, header, body).await,
