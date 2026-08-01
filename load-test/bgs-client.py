@@ -30,6 +30,28 @@ AUTHENTICATION_CLIENT_V1 = 0x71240E35
 AUTHENTICATION_SERVER_V1 = 0x0DECFC01
 CONNECTION_SERVICE = 0x65446991
 
+# BGS result code constants (from tavern-bgs/result_code.rs)
+ERROR_OK = 0
+ERROR_GAME_ACCOUNT_NO_TIME = 30
+ERROR_GAME_ACCOUNT_SUSPENDED = 33
+ERROR_GAME_ACCOUNT_BANNED = 52
+ERROR_SESSION_DUPLICATE = 60
+ERROR_SESSION_DISCONNECTED = 61
+ERROR_ADMIN_KICK = 70
+ERROR_SERVER_SHUTTING_DOWN = 92
+ERROR_BATTLENET_ACCOUNT_BANNED = 96
+
+ERROR_LABELS = {
+    0: "ok",
+    30: "no game time",
+    33: "suspended",
+    52: "banned",
+    60: "session duplicate",
+    61: "disconnected",
+    70: "admin kick",
+    92: "server shutdown",
+    96: "bnet account banned",
+}
 
 def make_header(service_hash, method_id, token=0, is_response=False):
     """Build a Header protobuf message."""
@@ -83,8 +105,7 @@ def run_logon(ws, email, ticket=None):
         frame_message(make_header(AUTHENTICATION_SERVER_V1, 1), lr.SerializeToString())
     )
 
-    data = ws.recv()
-    hdr, body = parse_frame(data)
+    hdr, body = recv_or_fail(ws)
     if hdr is None:
         print("Logon: no response")
         return None
@@ -95,8 +116,7 @@ def run_logon(ws, email, ticket=None):
         if body:
             q.ParseFromString(body)
         print(f"  Queue: position={q.position}")
-        data = ws.recv()
-        hdr, body = parse_frame(data)
+        hdr, body = recv_or_fail(ws)
 
     if hdr.is_response:
         print("  Logon: NoData")
@@ -113,8 +133,7 @@ def run_logon(ws, email, ticket=None):
     ws.send_binary(
         frame_message(make_header(AUTHENTICATION_SERVER_V1, 7), vw.SerializeToString())
     )
-    data = ws.recv()
-    hdr, _ = parse_frame(data)
+    hdr, _ = recv_or_fail(ws)
     if hdr.is_response and hdr.status == 0:
         print("  VWC: ok")
     else:
@@ -122,8 +141,7 @@ def run_logon(ws, email, ticket=None):
         return None
 
     # Read OnLogonComplete push
-    data = ws.recv()
-    hdr, _ = parse_frame(data)
+    hdr, _ = recv_or_fail(ws)
     if hdr.method_id == 5:
         print("  OnLogonComplete: received")
 
@@ -133,8 +151,7 @@ def run_logon(ws, email, ticket=None):
     ws.send_binary(
         frame_message(make_header(AUTHENTICATION_SERVER_V1, 5), gs.SerializeToString())
     )
-    data = ws.recv()
-    hdr, body = parse_frame(data)
+    hdr, body = recv_or_fail(ws)
     if hdr.is_response and hdr.status == 0 and body:
         resp = bgs_pb2.GenerateSSOTokenResponse()
         resp.ParseFromString(body)
@@ -150,12 +167,10 @@ def run_restore(ws, sso_id_hex):
     sid = bgs_pb2.SessionId()
     sid.instance_id = sso_id_hex
     ws.send_binary(frame_message(make_header(0x7E9859A3, 2), sid.SerializeToString()))
-    data = ws.recv()
-    hdr, body = parse_frame(data)
+    hdr, body = recv_or_fail(ws)
     if hdr.is_response and hdr.status == 0:
         print("  RestoreSession: ok")
-        data = ws.recv()
-        hdr, _ = parse_frame(data)
+        hdr, _ = recv_or_fail(ws)
         if hdr.method_id == 5:
             print("  OnLogonComplete: received")
     else:
@@ -176,8 +191,7 @@ def run_character_list(ws):
         ]
     )
     ws.send_binary(frame_message(make_header(gu_hash, 1), req.SerializeToString()))
-    data = ws.recv()
-    hdr, body = parse_frame(data)
+    hdr, body = recv_or_fail(ws)
     if hdr.is_response:
         print("  RealmListTicket: ok")
 
@@ -191,8 +205,7 @@ def run_character_list(ws):
         ]
     )
     ws.send_binary(frame_message(make_header(gu_hash, 1), req2.SerializeToString()))
-    data = ws.recv()
-    hdr, body = parse_frame(data)
+    hdr, body = recv_or_fail(ws)
     if hdr.is_response:
         print("  RealmList: ok")
 
@@ -206,8 +219,7 @@ def run_character_list(ws):
         ]
     )
     ws.send_binary(frame_message(make_header(gu_hash, 1), req3.SerializeToString()))
-    data = ws.recv()
-    hdr, body = parse_frame(data)
+    hdr, body = recv_or_fail(ws)
     if hdr.is_response:
         print("  LastCharPlayed: ok")
 
@@ -221,28 +233,50 @@ def run_character_list(ws):
         ]
     )
     ws.send_binary(frame_message(make_header(gu_hash, 1), req4.SerializeToString()))
-    data = ws.recv()
-    hdr, body = parse_frame(data)
+    hdr, body = recv_or_fail(ws)
     if hdr.is_response:
         print("  CharacterList: ok")
+
+
+class DisconnectError(Exception):
+    """Raised when the server sends a ForceDisconnect frame."""
+
+    def __init__(self, error_code, reason):
+        self.error_code = error_code
+        self.reason = reason
+        label = ERROR_LABELS.get(error_code, f"code {error_code}")
+        msg = f"ForceDisconnect: {label}"
+        if reason:
+            msg += f" ({reason})"
+        super().__init__(msg)
+
+
+def recv_or_fail(ws):
+    """Receive a frame; raise DisconnectError if it is a ForceDisconnect."""
+    data = ws.recv()
+    hdr, body = parse_frame(data)
+    if hdr is not None and hdr.service_hash == CONNECTION_SERVICE and hdr.method_id == 4:
+        code = 0
+        reason = ""
+        if body:
+            dn = bgs_pb2.DisconnectNotification()
+            dn.ParseFromString(body)
+            code = dn.error_code
+            if dn.HasField("reason"):
+                reason = dn.reason
+        raise DisconnectError(code, reason)
+    return hdr, body
 
 
 def read_disconnect(ws):
     """Try to read a server-initiated disconnect frame and show the reason."""
     try:
         ws.settimeout(1.0)
-        data = ws.recv()
-        hdr, body = parse_frame(data)
-        if hdr.service_hash == 0x65446991:
-            if hdr.method_id == 4 and body:
-                dn = bgs_pb2.DisconnectNotification()
-                dn.ParseFromString(body)
-                code = dn.error_code
-                reason = dn.reason if dn.HasField("reason") else ""
-                codes = {57: "session duplicate", 86: "server shutdown"}
-                label = codes.get(code, f"code {code}")
-                print(f"  ForceDisconnect: {label}" + (f" ({reason})" if reason else ""))
-                return True
+        recv_or_fail(ws)
+        return True
+    except DisconnectError as e:
+        print(f"  {e}")
+        return True
     except Exception:
         pass
     finally:
@@ -260,6 +294,13 @@ def do_disconnect(ws):
 
 
 def run(server, email, password, flow, sso_id=""):
+    try:
+        _run(server, email, password, flow, sso_id)
+    except DisconnectError as e:
+        print(f"  {e}")
+
+
+def _run(server, email, password, flow, sso_id=""):
     ws = websocket.create_connection(
         server, subprotocols=["v1.rpc.battle.net"], timeout=30
     )
@@ -271,8 +312,7 @@ def run(server, email, password, flow, sso_id=""):
     ws.send_binary(
         frame_message(make_header(CONNECTION_SERVICE, 1), cr.SerializeToString())
     )
-    data = ws.recv()
-    hdr, body = parse_frame(data)
+    hdr, body = recv_or_fail(ws)
     if hdr and hdr.is_response:
         cr_resp = bgs_pb2.ConnectResponse()
         if body:
