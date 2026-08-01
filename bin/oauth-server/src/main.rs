@@ -125,7 +125,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         .layer(axum::middleware::from_fn(concurrency_middleware));
     let listener = tokio::net::TcpListener::bind(&config.bind_addr).await?;
     tracing::info!("listening on {}", config.bind_addr);
-    axum::serve(listener, app).await?;
+    axum::serve(listener, app).with_graceful_shutdown(tavern_observability::shutdown_signal()).await?;
 
     tavern_observability::shutdown(meter_provider);
 

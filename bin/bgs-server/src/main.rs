@@ -540,7 +540,24 @@ fn kick_existing_session(state: &Arc<BgsState>, account_id: u64, new_session_id:
     }
 }
 
-/// Dequeue the next client and push `LogonQueueEnd` when a slot opens.
+/// Broadcast Boom to all connected clients during graceful shutdown.
+fn broadcast_boom(state: &Arc<BgsState>) {
+    let boom = Header {
+        service_id: 1,
+        method_id: Some(1),
+        token: 0,
+        service_hash: Some(tavern_bgs::service_hash::CONNECTION_SERVICE),
+        is_response: Some(false),
+        ..Default::default()
+    };
+    if let Ok(frame) = serialize_frame(&boom, None) {
+        for entry in state.push_channels.iter() {
+            let _ = entry.value().send(frame.clone());
+        }
+    }
+}
+
+/// If an existing session exists for this account, push a disconnect frame.
 fn dequeue_next(state: &Arc<BgsState>) {
     let entry = {
         let mut q = state.login_queue.lock().unwrap();
@@ -1411,8 +1428,9 @@ fn main() -> anyhow::Result<()> {
                 }
             });
 
-            axum::serve(listener, app).await?;
+            axum::serve(listener, app).with_graceful_shutdown(tavern_observability::shutdown_signal()).await?;
 
+            broadcast_boom(&state);
             tavern_observability::shutdown(meter_provider);
 
             Ok(())

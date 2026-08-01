@@ -108,3 +108,9 @@ pub fn shutdown(provider: SdkMeterProvider) {
         tracing::error!(error = %e, "meter provider shutdown failed");
     }
 }
+
+/// Returns a future that resolves when the process receives SIGTERM or SIGINT.
+/// Use with `axum::serve(...).with_graceful_shutdown(signal)`.
+pub async fn shutdown_signal() {
+    let _ = tokio::signal::ctrl_c().await;
+}

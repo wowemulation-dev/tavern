@@ -11,5 +11,6 @@ opentelemetry = { workspace = true, features = ["metrics"] }
 opentelemetry_sdk = { workspace = true, features = ["metrics"] }
 opentelemetry-otlp = { workspace = true, features = ["metrics"] }
 axum = { workspace = true }
+tokio = { workspace = true }
 sqlx = { workspace = true }
 tracing = { workspace = true }
