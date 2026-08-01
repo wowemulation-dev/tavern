@@ -21,13 +21,10 @@ The Tavern is part of the [wowemulation-dev][org] collection of free and
 open-source World of Warcraft server components. It is independent of, and not
 affiliated with, Blizzard Entertainment.
 
-> **Status:** Actively developed (Milestones 0–19). Three runnable
-> services: `oauth-server`, `account-server`, and `bgs-server`. Browser
-> login, OAuth/OIDC, game-client bnet login, account registration,
-> management API, browser-side SRP JS (M14), the creation flow (M15),
-> and the BGS WebSocket transport (M17/M18) are functional. The SPA
-> visual polish (M20) is partial. See [`docs/plan.md`](docs/plan.md).
-
+> **Status:** Actively developed. Three runnable services:
+br> `oauth-server`, `account-server`, and `bgs-server`. The protocol surface
+br> (browser login, game-client login, OAuth/OIDC, BGS v1/v2 transport, desktop
+br> app SSO) is functional. See [`docs/plan.md`](docs/plan.md).
 ## Supported Client Builds
 
 Tavern's preservation target is the set of World of Warcraft Classic client
@@ -69,40 +66,76 @@ active commercial offering.
 
 The Tavern provides three services that replace the Battle.net account,
 authentication, and BGS-transport surfaces. All three share one Postgres
-account database:
+account database.
 
-- **OAuth/OIDC provider** (`oauth-server`) — Discovery, RS256 token signing
-  (JWT), JWKS, authorization code flow with PKCE, client credentials,
-  refresh tokens, RFC 8693 token-exchange (desktop app), `client_sso`,
-  device authorization (RFC 8628), introspection, userinfo. Wire format
-  validated against real Battle.net captures.
-- **Account service** (`account-server`) — Browser SRP6a login (two-step
-  form-encoded, SSO cookies), game-client bnet login (`LoginForm` envelope
-  with dual proof schemes: BnetSRP6v2 + plaintext `sha_pass_hash`),
-  registration, session management (SESSIONID + XSRF cookies), and the
-  management API (`/api/*`). The dashboard is a server-rendered shell with
-  a client-side SPA; login and account creation are server-rendered forms.
-- **BGS transport** (`bgs-server`) — BGS v1 WebSocket RPC server
-  (`v1.rpc.battle.net` subprotocol) with binary frame framing,
-  `ConnectionService.Connect`, and `AuthenticationService.Logon` (session
-  key + login ticket).
+### oauth-server — OAuth / OIDC Provider
 
-Currently implemented grant types:
+- Discovery document (`/.well-known/openid-configuration`)
+- RS256 JWT signing with JWKS endpoint
+- Authorization code flow with PKCE
+- Refresh token rotation
+- Client credentials grant (Basic auth)
+- RFC 8693 token-exchange for the Battle.net desktop app
+- `POST /sso` `client_sso` grant (Phoenix SSO)
+- Device authorization grant (RFC 8628)
+- Token introspection and userinfo endpoints
+- Wire format validated against real Battle.net captures
 
-- `authorization_code` (with PKCE)
-- `refresh_token`
-- `client_credentials` (with Basic auth)
-- `urn:ietf:params:oauth:grant-type:token-exchange` (desktop app M2M)
-- `client_sso` (Phoenix desktop app SSO, at `POST /sso`)
-- `device_code` (RFC 8628)
+### account-server — Account Management
 
-Out of scope:
+- **Browser SRP6a login**: two-step form-encoded (`POST /login/{locale}/` +
+  `/login/{locale}/password`), SSO cookies (`login.key`, `opt`, `SESSIONID`)
+- **Game-client bnet login**: `LoginForm` envelope with dual proof schemes —
+  BnetSRP6v2 (TBC/WotLK/Cata) and plaintext `sha_pass_hash` (Vanilla 1.13/1.14)
+- **Account registration**: multi-step wizard with CSRF protection
+- **Session management**: SESSIONID cookie (HttpOnly), XSRF-TOKEN double-submit
+- **Management API** (`/api/*`): user profile, game accounts, environment config
+- **SPA dashboard**: client-rendered UI, server-rendered login/creation forms
 
-- Game world, realm emulation, and gameplay systems. Those belong to a realm
-  server, not an account service.
+### bgs-server — Battle.net Game Service Transport
+
+- **Dual protocol**: BGS v1 (raw TCP, port 1119) for 1.13.x, WebSocket BGS v2
+  (port 8119) for 1.14.x+ and desktop app
+- **Auto-detection**: v2 service hashes detected on first dispatch frame
+- **Binary RPC framing**: 2-byte BE header size + protobuf Header + body
+- **Service dispatch**: ConnectionService (Connect/ForceDisconnect),
+  AuthenticationService (Logon/VerifyWebCredentials/GenerateSSOToken),
+  GameUtilitiesService (realm list, character count), AccountService
+- **ForceDisconnect**: session-duplicate (57) and server-shutdown (86) error
+  codes with `DisconnectNotification` body
+- **Login queue**: FIFO dequeue with periodic position updates (both
+  protocol versions)
+- **Per-account sessions**: DashMap tracking, auto-kick on duplicate login
+- **Graceful shutdown**: SIGTERM handler broadcasts ForceDisconnect, drains
+  connections, flushes metrics
+
+### Performance & Observability
+
+- OpenTelemetry metrics exported via OTLP/HTTP (request count/duration,
+  SRP timing, DB pool usage)
+- Kubernetes health probes (`/health`, `/ready`, `/startup`)
+- DashMap concurrency (lock-free session/challenge maps, ~26% throughput
+  improvement)
+- `tokio::task::spawn_blocking` for 2048-bit SRP modular exponentiation
+- Configurable DB pool with `DB_POOL_MAX_CONNECTIONS` env var
+- In-memory map eviction: background reaper (60s) for expired entries
+- Per-email rate limiting on SRP challenges
+- Admission control via tokio Semaphore with 503 on overload
+
+### Development Tools
+
+- `uv`-managed Python project in `load-test/`
+- `bgs-client.py`: end-to-end BGS test client (logon, restore, character flow)
+- `bgs-queue-test.py`: concurrent login queue stress test
+- `login-harness.py`: SRP login load test with latency percentiles
+- `seed-loadtest-accounts.py`: mass account generator for scale testing
+- `dev/srp_auth_client.py`: end-to-end SRP auth test
+
+### Out of Scope
+
+- Game world, realm emulation, and gameplay systems
 - Any client version Blizzard currently serves, or any build above the
-  supported cutoffs. See [What It Preserves](#what-it-preserves).
-
+  supported cutoffs
 ## How It Works
 
 Tavern runs three services sharing one Postgres account database:
@@ -111,21 +144,8 @@ Tavern runs three services sharing one Postgres account database:
   are RS256 JWTs. Refresh tokens are opaque and stored.
 - `account-server` at `account.wowemu.dev` — Browser login, game-client bnet
   login, account registration, management API, and the dashboard SPA.
-- `bgs-server` (BGS v1 WSS transport) — WebSocket RPC for the desktop app
-  and Agent-driven logins.
-
-Game clients log in over `/bnetserver/login/` with a `LoginForm` envelope,
-choosing a password-proof scheme based on their generation: Vanilla 1.13/1.14
-uses plaintext (`sha_pass_hash`); TBC/WotLK/Cata Classic use BnetSRP6v2.
-Every login mints an opaque service ticket stored in the database.
-
-The Battle.net desktop app (Phoenix) authenticates via BGS and exchanges its
-session JWT at the token-exchange endpoint for a DPLT platform token.
-
-The BGS v1 WSS transport is implemented by `bgs-server` (M17/M18):
-WebSocket upgrade with the `v1.rpc.battle.net` subprotocol, binary RPC
-framing, `ConnectionService.Connect`, and `AuthenticationService.Logon`
-(issuing a session key and login ticket). See [`docs/plan.md`](docs/plan.md).
+- `bgs-server` (BGS v1/v2 transport) — WebSocket RPC for the desktop app
+  and Agent-driven logins, plus raw TCP for 1.13.x game clients.
 
 ## For Developers
 
