@@ -73,6 +73,9 @@ def do_logon(ws: websocket.WebSocket, email: str, allow_queue: bool = True) -> s
     """Send Logon, return 'direct' or 'queued:N'."""
     lr = bgs_pb2.LogonRequest()
     lr.program = "WoW"
+    lr.platform = "Win"
+    lr.locale = "enUS"
+    lr.application_version = 31650
     lr.email = email
     lr.allow_logon_queue_notifications = allow_queue
     ws.send_binary(frame_message(make_header(0x0DECFC01, 1), lr.SerializeToString()))
