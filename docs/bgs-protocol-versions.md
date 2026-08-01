@@ -46,6 +46,7 @@ Source: RE routing table from `bna/2.50.6/16125/bgs-service-routing.md`.
 | CreateSession | 1 | 1 | `0x7B37D77040000001` |
 | RestoreSession | 2 | 2 | `0x7B37D77040000002` |
 | DestroySession | 3 | 3 | `0x7B37D77040000003` |
+
 ## New in v2
 
 - **`LogonRequest3`** adds `Compatibility` (u64) field.
@@ -94,3 +95,45 @@ WowPacketParser uses a `BattlenetChannel` enum (byte) mapped from
 `service_hash`. Both v1 and v2 embed the channel in the same Header
 proto field. Detection works by reading `service_hash` on the first
 non-ConnectionService frame and matching against known v1/v2 hashes.
+
+## BGS service surface — implementation status (2026-08-01)
+
+The 1.13.2 client's full BGS surface (verified against the client
+binary, `aurora-rpc-catalog.md`) and tavern's status. Double-checked
+2026-08-01 against the `bin/bgs-server` source.
+
+| Service (v1 hash) | Direction | Tavern status |
+|---|---|---|
+| ConnectionService `0x65446991` | bidir | Connect (1) done; Echo (3), KeepAlive (5), Encrypt (6), RequestDisconnect (7) not handled; Bind (2) skipped via `use_bindless_rpc`; ForceDisconnect (4) done (shutdown broadcast) |
+| AuthenticationServer `0x0DECFC01` | C->S | Logon, SSO, VerifyWebCredentials, GenerateWebCredentials, SelectGameAccount done; LogonUpdate (10) no-op |
+| AuthenticationClient `0x71240E35` | S->C | OnLogonComplete + OnLogonQueueUpdate (12) / OnLogonQueueEnd (13) done |
+| GameUtilities `0x3FC1274D` | bidir | ProcessClientRequest (1) with the 5 realm commands done; GetPlayerVariables (3) / GetAchievementsFile (9) no-op stubs; Register/UnregisterUtilities (11/12) done |
+| AccountService `0x62DA0891` | C->S | All methods (13, 25-37, 44) return EMPTY frames — the client expects valid protobuf |
+| **AccountNotify `0x54DFDA17`** | S->C | **NOT dispatched** (falls to "unknown service") — account-state pushes lost |
+| ChallengeNotify `0xBBDA171F` | S->C | logged only |
+| UserManagerService `0x3E19268A` | C->S | logged "known v1 (not implemented)" |
+| UserManagerNotify `0xBC872C22` | S->C | logged "known v1 (not implemented)" |
+| FriendsService `0xA3DDB1BD` | C->S | logged "known v1 (not implemented)" |
+| FriendsNotify `0x6F259A13` | S->C | logged "known v1 (not implemented)" |
+| PresenceService `0xFA0796FF` | C->S | logged "known v1 (not implemented)" |
+| PresenceListener `0x890AB85F` | S->C | logged "known v1 (not implemented)" |
+| ReportService `0x7CAF61C9` | C->S | logged "known v1 (not implemented)" |
+| Resources `0xECBE75BA` | C->S | logged "known v1 (not implemented)" |
+| ClubMembershipService `0x94B94786` | C->S | logged "known v1 (not implemented)" |
+| ClubMembershipListener `0x2B34597B` | S->C | logged only |
+| SessionService `0x7E9859A3` | C->S | done (v2 only) |
+
+**Priorities for a working login -> realm-list flow:**
+
+1. AccountService: return valid protobuf responses (Subscribe,
+   GetAccountState with the game account, GetLicenses) and dispatch
+   AccountNotify so `OnAccountStateUpdated` pushes reach the client.
+2. ConnectionService: respond to KeepAlive (client sends it
+   periodically, verified) and Echo.
+3. GameUtilities: decide whether 1.13.2 invokes GetPlayerVariables /
+   GetAchievementsFile (the client has the stubs; invocation in the
+   login flow is unverified).
+
+The boundary: `Command_RealmJoinRequest_v1` returns the realm address
+and join secret; the client then connects to the game server
+(tavern-game, not yet implemented).
