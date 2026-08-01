@@ -24,7 +24,7 @@ use tavern_bgs::service_hash;
 use tavern_bgs::{
     ConnectRequest, ConnectResponse, CreateSessionRequest, CreateSessionResponse,
     DestroySessionRequest, Header, LogonRequest, LogonResult, ProcessId, SessionId,
-    SessionVariables, VerifyWebCredentialsRequest, LogonQueueUpdateRequest,
+    SessionVariables, VerifyWebCredentialsRequest, LogonQueueUpdateRequest, LogonResponse3,
 };
 use tokio::net::TcpListener;
 use rand::RngCore as _;
@@ -664,7 +664,7 @@ async fn handle_verify_web_credentials(
     let verify_response = serialize_frame(&verify_resp_header, None)?;
     // Build the OnLogonComplete push frame.
     let on_complete_frame =
-        build_on_logon_complete(state, session, 0, Some(&session_key)).await?;
+        push_on_logon_complete(state, session, 0, Some(&session_key)).await?;
 
     if session.queued {
         // Store the OnLogonComplete frame in the queue entry.
@@ -883,6 +883,56 @@ async fn build_on_logon_complete(
     serialize_frame(&on_complete_header, Some(&result.encode_to_vec())).map_err(Into::into)
 }
 
+/// Build the v2 LogonResponse3 push frame.
+fn build_logon_response_v3(
+    session: &BgsSession,
+    error_code: u32,
+    session_key: Option<&[u8; 64]>,
+) -> LogonResponse3 {
+    let mut result = LogonResponse3 {
+        error_code: Some(error_code),
+        ping_timeout: Some(50),
+        region: Some(1),
+        account_flags: Some(0),
+        game_account_region: Some(1),
+        game_account_name: Some("WoW1".to_string()),
+        game_account_flags: Some(0),
+        logon_failures: Some(0),
+        ..Default::default()
+    };
+    if error_code == 0 {
+        if let Some(key) = session_key {
+            result.session_key = Some(key.to_vec());
+        }
+        result.battle_tag = session.battle_tag.clone();
+    }
+    result
+}
+
+/// Dispatch to the correct response builder based on protocol version.
+async fn push_on_logon_complete(
+    state: &Arc<BgsState>,
+    session: &BgsSession,
+    error_code: u32,
+    session_key: Option<&[u8; 64]>,
+) -> anyhow::Result<Bytes> {
+    if session.protocol_version == Some(2) {
+        let result = build_logon_response_v3(session, error_code, session_key);
+        let (lh, _, _) = queue_push_params(2);
+        let hdr = Header {
+            service_id: 1,
+            method_id: Some(1),
+            token: 0,
+            service_hash: Some(lh),
+            is_response: Some(false),
+            ..Default::default()
+        };
+        serialize_frame(&hdr, Some(&result.encode_to_vec())).map_err(Into::into)
+    } else {
+        build_on_logon_complete(state, session, error_code, session_key).await
+    }
+}
+
 // --- GameUtilitiesService (for 1.13.2 realm list) ---
 
 async fn handle_game_utilities(
@@ -1086,7 +1136,7 @@ async fn handle_restore_session(
             "session restored"
         );
         let on_complete =
-            build_on_logon_complete(state, session, 0, None).await?;
+            push_on_logon_complete(state, session, 0, None).await?;
         let resp = serialize_frame(
             &tavern_bgs::Header {
                 service_id: 1,

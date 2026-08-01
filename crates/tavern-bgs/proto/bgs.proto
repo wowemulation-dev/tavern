@@ -140,6 +140,7 @@ message LogonRequest {
   optional string device_id = 15;
   optional string phone_number = 16;
   optional string auth_platform = 17;
+  optional uint64 compatibility = 18;  // v2: LogonRequest3 Compatibility field
 }
 
 // VerifyWebCredentialsRequest carries the login ticket / WEB_TOKEN bytes
@@ -199,6 +200,25 @@ message LogonResult {
   optional bytes session_key = 9;
   optional bool restricted_mode = 10;
   optional string client_id = 11;
+}
+
+// LogonResponse3 — v2 OnLogonComplete replacement (AuthenticationListener method 1).
+// Minimal implementation: sends account/game account data, fills rest with defaults.
+message LogonResponse3 {
+  optional uint32 error_code = 1;
+  repeated EntityId game_account_id = 2;
+  optional string battle_tag = 3;
+  optional bytes session_key = 4;
+  optional uint32 ping_timeout = 5;
+  optional string given_name = 6;
+  optional string surname = 7;
+  optional uint32 account_id_v2 = 8;
+  optional uint32 region = 9;
+  optional uint64 account_flags = 10;
+  optional uint32 game_account_region = 11;
+  optional string game_account_name = 12;
+  optional uint64 game_account_flags = 13;
+  optional uint32 logon_failures = 14;
 }
 
 message GameAccountHandle {
