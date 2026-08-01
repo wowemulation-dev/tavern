@@ -62,6 +62,11 @@ def generate_sql(count: int) -> list[str]:
             f"VALUES ({account_id}, 1, 'exact')\n"
             f"ON CONFLICT (account_id, license_id) DO NOTHING;\n"
         )
+        # Enable authenticator on the first load-test account.
+        if i == 0:
+            stmts.append(
+                f"UPDATE accounts SET has_authenticator = TRUE WHERE id = {account_id};\n"
+            )
     return stmts
 
 

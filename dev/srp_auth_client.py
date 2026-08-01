@@ -440,15 +440,57 @@ def perform_handshake(
             body=login_body,
             headers={"Content-Type": "application/json;charset=utf-8"},
         )
-        login_resp = conn.getresponse().read().decode("utf-8")
+        login_response = conn.getresponse()
+        login_cookies = login_response.getheader("Set-Cookie") or ""
+        login_resp = login_response.read().decode("utf-8")
 
         if debug:
             print(f"[DEBUG] Login response: {login_resp}", file=sys.stderr)
+            if login_cookies:
+                print(f"[DEBUG] Set-Cookie: {login_cookies}", file=sys.stderr)
 
         login_result = json.loads(login_resp)
 
         # Check for authentication failure
         state = login_result.get("authentication_state", "")
+
+        # ---- Step 3b: Handle authenticator challenge ----
+        if state == "AUTHENTICATOR":
+            next_url = login_result.get("next_url", "")
+            if not next_url:
+                raise SrpAuthError(
+                    "Server requested authenticator but no next_url provided.",
+                    stage="authenticator",
+                )
+            auth_parsed = urllib.parse.urlparse(next_url)
+            auth_path = auth_parsed.path
+            if auth_parsed.query:
+                auth_path += "?" + auth_parsed.query
+
+            code = "12345678"
+            auth_body = json.dumps({
+                "version": "1.0",
+                "program_id": "WoW",
+                "platform_id": "Wn64",
+                "inputs": [
+                    {"input_id": "authenticator_input", "value": code},
+                    {"input_id": "remember_authenticator", "value": "true"},
+                ],
+            }).encode("utf-8")
+
+            auth_headers = {"Content-Type": "application/json;charset=utf-8"}
+            if login_cookies:
+                auth_headers["Cookie"] = login_cookies
+
+            if debug:
+                print(f"[DEBUG] POST {auth_path} (authenticator)", file=sys.stderr)
+            conn.request("POST", auth_path, body=auth_body, headers=auth_headers)
+            auth_resp = conn.getresponse().read().decode("utf-8")
+            if debug:
+                print(f"[DEBUG] Authenticator response: {auth_resp}", file=sys.stderr)
+            login_result = json.loads(auth_resp)
+            state = login_result.get("authentication_state", "")
+
         if state == "DONE" and "login_ticket" not in login_result:
             raise SrpAuthError(
                 f"Authentication failed. Server returned state={state}, "
