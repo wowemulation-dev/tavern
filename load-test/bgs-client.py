@@ -161,15 +161,20 @@ def run_restore(ws, sso_id_hex):
     else:
         print(f"  RestoreSession: fail ({hdr.status})")
 
+
 def run_character_list(ws):
     """After OnLogonComplete, send GameUtilities commands to reach character list."""
     gu_hash = 0x3FC1274D  # GAME_UTILITIES_V1
 
     # 1. RealmListTicketRequest
     req = bgs_pb2.ClientRequest()
-    req.attribute.extend([
-        bgs_pb2.Attribute(name="Command_RealmListTicketRequest_v1", value=bgs_pb2.Variant()),
-    ])
+    req.attribute.extend(
+        [
+            bgs_pb2.Attribute(
+                name="Command_RealmListTicketRequest_v1", value=bgs_pb2.Variant()
+            ),
+        ]
+    )
     ws.send_binary(frame_message(make_header(gu_hash, 1), req.SerializeToString()))
     data = ws.recv()
     hdr, body = parse_frame(data)
@@ -178,9 +183,13 @@ def run_character_list(ws):
 
     # 2. RealmListRequest
     req2 = bgs_pb2.ClientRequest()
-    req2.attribute.extend([
-        bgs_pb2.Attribute(name="Command_RealmListRequest_v1", value=bgs_pb2.Variant()),
-    ])
+    req2.attribute.extend(
+        [
+            bgs_pb2.Attribute(
+                name="Command_RealmListRequest_v1", value=bgs_pb2.Variant()
+            ),
+        ]
+    )
     ws.send_binary(frame_message(make_header(gu_hash, 1), req2.SerializeToString()))
     data = ws.recv()
     hdr, body = parse_frame(data)
@@ -189,9 +198,13 @@ def run_character_list(ws):
 
     # 3. LastCharPlayed
     req3 = bgs_pb2.ClientRequest()
-    req3.attribute.extend([
-        bgs_pb2.Attribute(name="Command_LastCharPlayedRequest_v1", value=bgs_pb2.Variant()),
-    ])
+    req3.attribute.extend(
+        [
+            bgs_pb2.Attribute(
+                name="Command_LastCharPlayedRequest_v1", value=bgs_pb2.Variant()
+            ),
+        ]
+    )
     ws.send_binary(frame_message(make_header(gu_hash, 1), req3.SerializeToString()))
     data = ws.recv()
     hdr, body = parse_frame(data)
@@ -200,9 +213,13 @@ def run_character_list(ws):
 
     # 4. CharacterListRequest
     req4 = bgs_pb2.ClientRequest()
-    req4.attribute.extend([
-        bgs_pb2.Attribute(name="Command_CharacterListRequest_v1", value=bgs_pb2.Variant()),
-    ])
+    req4.attribute.extend(
+        [
+            bgs_pb2.Attribute(
+                name="Command_CharacterListRequest_v1", value=bgs_pb2.Variant()
+            ),
+        ]
+    )
     ws.send_binary(frame_message(make_header(gu_hash, 1), req4.SerializeToString()))
     data = ws.recv()
     hdr, body = parse_frame(data)
@@ -213,10 +230,11 @@ def run_character_list(ws):
 def do_disconnect(ws):
     """Send a proper disconnect/logout frame."""
     try:
-        ws.send_binary(frame_message(make_header(0x65446991, 7), None))  # ConnectionService::RequestDisconnect
+        ws.send_binary(
+            frame_message(make_header(0x65446991, 7), None)
+        )  # ConnectionService::RequestDisconnect
     except Exception:
         pass
-
 
 
 def run(server, email, password, flow, sso_id=""):
