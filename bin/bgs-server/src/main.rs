@@ -305,10 +305,25 @@ async fn handle_connection_service(
     method_id: u32,
     body: Option<&[u8]>,
 ) -> anyhow::Result<Vec<Bytes>> {
-    if method_id != 1 || header.is_response.unwrap_or(false) {
+    if header.is_response.unwrap_or(false) {
         return Ok(Vec::new());
     }
 
+    match method_id {
+        1 => handle_connect(session, header, body).await,
+        3 => handle_echo(header, body),
+        5 => handle_keep_alive(header),
+        _ => Ok(Vec::new()),
+    }
+}
+
+// --- ConnectionService handlers ---
+
+async fn handle_connect(
+    session: &mut BgsSession,
+    header: &Header,
+    body: Option<&[u8]>,
+) -> anyhow::Result<Vec<Bytes>> {
     let req = if let Some(b) = body {
         ConnectRequest::decode(b)?
     } else {
@@ -341,10 +356,36 @@ async fn handle_connection_service(
         status: Some(0),
         ..Default::default()
     };
-
     let frame = serialize_frame(&resp_header, Some(&response.encode_to_vec()))?;
     info!(session_id = %session.id, "ConnectResponse");
+    Ok(vec![frame])
+}
 
+fn handle_echo(header: &Header, body: Option<&[u8]>) -> anyhow::Result<Vec<Bytes>> {
+    let resp_header = Header {
+        service_id: header.service_id,
+        method_id: header.method_id,
+        token: header.token,
+        service_hash: header.service_hash,
+        is_response: Some(true),
+        status: Some(0),
+        ..Default::default()
+    };
+    let frame = serialize_frame(&resp_header, body)?;
+    Ok(vec![frame])
+}
+
+fn handle_keep_alive(header: &Header) -> anyhow::Result<Vec<Bytes>> {
+    let resp_header = Header {
+        service_id: header.service_id,
+        method_id: header.method_id,
+        token: header.token,
+        service_hash: header.service_hash,
+        is_response: Some(true),
+        status: Some(0),
+        ..Default::default()
+    };
+    let frame = serialize_frame(&resp_header, None)?;
     Ok(vec![frame])
 }
 
