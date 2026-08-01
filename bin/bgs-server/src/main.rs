@@ -908,7 +908,7 @@ async fn handle_verify_web_credentials(
     if session.game_account_info.iter().any(|g| g.is_suspended) {
         warn!(session_id = %session.id, account_id, "account suspended — rejecting login");
         let kick_body = DisconnectNotification {
-            error_code: tavern_bgs::result_code::ERROR_SESSION_DISCONNECTED,
+            error_code: tavern_bgs::result_code::ERROR_GAME_ACCOUNT_SUSPENDED,
             reason: Some("account suspended".to_string()),
         };
         let kick_header = Header {
@@ -940,7 +940,7 @@ async fn handle_verify_web_credentials(
     if all_expired {
         warn!(session_id = %session.id, account_id, "game time expired — rejecting login");
         let kick_body = DisconnectNotification {
-            error_code: tavern_bgs::result_code::ERROR_SESSION_DISCONNECTED,
+            error_code: tavern_bgs::result_code::ERROR_GAME_ACCOUNT_NO_TIME,
             reason: Some("game time expired".to_string()),
         };
         let kick_header = Header {

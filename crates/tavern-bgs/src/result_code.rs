@@ -10,6 +10,10 @@
 pub const ERROR_OK: u32 = 0;
 /// Game account is banned.
 pub const ERROR_GAME_ACCOUNT_BANNED: u32 = 52;
+/// Game account has no remaining game time.
+pub const ERROR_GAME_ACCOUNT_NO_TIME: u32 = 30;
+/// Game account is suspended.
+pub const ERROR_GAME_ACCOUNT_SUSPENDED: u32 = 33;
 /// Another session logged in with the same account.
 pub const ERROR_SESSION_DUPLICATE: u32 = 60;
 /// Session was disconnected (general).
