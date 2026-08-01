@@ -49,6 +49,8 @@ pub struct AppState {
     /// Pending SRP challenges, keyed by nonce.
     pub challenges: dashmap::DashMap<String, PendingChallenge>,
     pub bnet_sessions: dashmap::DashMap<String, crate::bnet::BnetSrpSession>,
+    /// Pending authenticator logins: session_id → account_id.
+    pub pending_authenticators: dashmap::DashMap<String, i64>,
     /// Creation flow sessions, keyed by session UUID.
     pub creation_sessions: Mutex<HashMap<String, crate::creation::CreationState>>,
     /// SMTP configuration for outgoing mail.
@@ -96,6 +98,10 @@ pub fn router(state: std::sync::Arc<AppState>) -> Router {
         .route(
             "/client/login/external",
             post(client_login::post_client_login),
+        )
+        .route(
+            "/client/login/authenticator",
+            post(client_login::post_client_authenticator),
         )
         .route("/bnetserver/login/srp/", post(bnet::post_srp_challenge))
         .route("/bnetserver/gameAccounts/", post(bnet::post_game_accounts))
@@ -201,6 +207,7 @@ pub fn app_state(pool: sqlx::PgPool, signing_key_pem: String) -> std::sync::Arc<
         modulus_hex,
         challenges: dashmap::DashMap::new(),
         bnet_sessions: dashmap::DashMap::new(),
+        pending_authenticators: dashmap::DashMap::new(),
         creation_sessions: Mutex::new(HashMap::new()),
         smtp_host: "localhost".to_string(),
         smtp_port: 1025,
@@ -225,6 +232,7 @@ pub fn app_state_with_region(
         modulus_hex,
         challenges: dashmap::DashMap::new(),
         bnet_sessions: dashmap::DashMap::new(),
+        pending_authenticators: dashmap::DashMap::new(),
         creation_sessions: Mutex::new(HashMap::new()),
         smtp_host: "localhost".to_string(),
         smtp_port: 1025,

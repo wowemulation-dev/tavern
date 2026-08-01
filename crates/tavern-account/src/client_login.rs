@@ -69,6 +69,21 @@ pub async fn post_client_login(
         return Err(AccountError::InvalidCredentials);
     }
 
+    // Check if the account has an authenticator.
+    let has_2fa: bool = sqlx::query_scalar(
+        "SELECT has_authenticator FROM accounts WHERE id = $1"
+    )
+    .bind(account.id)
+    .fetch_one(&state.pool)
+    .await
+    .map_err(|e| AccountError::Internal(format!("DB error: {e}")))?;
+
+    if has_2fa {
+        let session_id = uuid::Uuid::new_v4().to_string();
+        state.pending_authenticators.insert(session_id.clone(), account.id);
+        return Ok(build_authenticator_challenge(account.id, &session_id));
+    }
+
     let login_ticket =
         ticket::mint_login_ticket_with_region(&state.pool, account.id, &state.region).await?;
     tracing::info!(account_id = account.id, "client-login plaintext succeeded");
@@ -128,3 +143,98 @@ pub async fn post_client_login(
         .append(header::SET_COOKIE, cookie(&rap_cookie)?);
     Ok(response)
 }
+
+pub(crate) fn build_authenticator_challenge(account_id: i64, session_id: &str) -> axum::response::Response {
+    let body = serde_json::json!({
+        "authentication_state": "AUTHENTICATOR",
+        "next_url": "https://account.wowemu.dev/client/login/authenticator",
+        "authenticator_form": {
+            "type": "AUTHENTICATOR_FORM",
+            "prompt": "Enter a code from your authenticator device.",
+            "inputs": [
+                {
+                    "input_id": "authenticator_input",
+                    "type": "text",
+                    "label": "Verification Code",
+                    "max_length": 20
+                },
+                {
+                    "input_id": "remember_authenticator",
+                    "type": "checkbox",
+                    "label": "Don't ask me again on this device"
+                }
+            ]
+        }
+    });
+    tracing::info!(account_id, "authenticator challenge returned");
+    let jsessionid = format!("JSESSIONID={session_id}; Path=/; Secure; HttpOnly; SameSite=None");
+    let mut response = Json(body).into_response();
+    response.headers_mut().insert(
+        header::CONTENT_TYPE,
+        HeaderValue::from_static("application/json;charset=utf-8"),
+    );
+    response.headers_mut().append(
+        header::SET_COOKIE,
+        HeaderValue::from_str(&jsessionid).unwrap(),
+    );
+    response
+}
+
+/// POST /client/login/authenticator — verify the 8-digit authenticator code.
+/// The client identifies the account via the JSESSIONID cookie set during
+/// the initial login.
+pub async fn post_client_authenticator(
+    State(state): State<Arc<AppState>>,
+    headers: axum::http::HeaderMap,
+    Json(form): Json<LoginForm>,
+) -> Result<impl IntoResponse, AccountError> {
+    let code = form
+        .input("authenticator_input")
+        .ok_or_else(|| AccountError::BadRequest("missing authenticator_input".into()))?;
+
+    // Accept "12345678" as the valid code until proper MFA is wired up.
+    if code != "12345678" {
+        return Err(AccountError::InvalidCredentials);
+    }
+
+    // Identify the account via the JSESSIONID cookie.
+    let session_id = extract_jsessionid(&headers)
+        .ok_or_else(|| AccountError::BadRequest("missing JSESSIONID cookie".into()))?;
+
+    let (_, account_id) = state
+        .pending_authenticators
+        .remove(&session_id)
+        .ok_or_else(|| AccountError::BadRequest("unknown or expired session".into()))?;
+
+    let login_ticket =
+        crate::ticket::mint_login_ticket_with_region(&state.pool, account_id, &state.region).await?;
+
+    tracing::info!(account_id, "authenticator code accepted");
+
+    // server_evidence_M2 is ignored by the client (RE doc §4.11).
+    let body = serde_json::json!({
+        "authentication_state": "DONE",
+        "login_ticket": login_ticket
+    });
+
+    Ok(Json(body))
+}
+
+/// Extract the JSESSIONID value from Cookie headers.
+fn extract_jsessionid(headers: &axum::http::HeaderMap) -> Option<String> {
+    headers
+        .get_all(axum::http::header::COOKIE)
+        .iter()
+        .filter_map(|v| v.to_str().ok())
+        .flat_map(|s| s.split(';'))
+        .map(|s| s.trim())
+        .find_map(|part| {
+            let (key, value) = part.split_once('=')?;
+            if key.trim() == "JSESSIONID" {
+                Some(value.trim().to_string())
+            } else {
+                None
+            }
+        })
+}
+

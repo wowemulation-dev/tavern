@@ -16,8 +16,11 @@ use std::sync::Arc;
 use axum::Json;
 use axum::extract::State;
 use axum::http::StatusCode;
+use axum::http::header;
+use axum::http::HeaderValue;
 use axum::response::IntoResponse;
 use num_bigint::BigInt;
+use super::client_login::build_authenticator_challenge;
 use tracing;
 
 use tavern_core::srp;
@@ -182,16 +185,32 @@ pub async fn post_login(
                 .await?;
         tracing::info!(account_id = pending.account_id, "bnet SRP login succeeded");
 
+        // Check if the account has an authenticator.
+        let has_2fa: bool = sqlx::query_scalar(
+            "SELECT has_authenticator FROM accounts WHERE id = $1"
+        )
+        .bind(pending.account_id)
+        .fetch_one(&state.pool)
+        .await
+        .map_err(|e| AccountError::Internal(format!("DB error: {e}")))?;
+
+        if has_2fa {
+            let sid = uuid::Uuid::new_v4().to_string();
+            state.pending_authenticators.insert(sid.clone(), pending.account_id);
+            return Ok(build_authenticator_challenge(pending.account_id, &sid));
+        }
+
         let result = LoginResult {
             authentication_state: "DONE".to_string(),
             server_evidence_m2: Some(server_evidence_m2),
             ..LoginResult::done(login_ticket)
         };
-        return Ok((
-            StatusCode::OK,
-            [("content-type", "application/json;charset=utf-8")],
-            Json(result),
-        ));
+        let mut response = Json(result).into_response();
+        response.headers_mut().insert(
+            header::CONTENT_TYPE,
+            HeaderValue::from_static("application/json;charset=utf-8"),
+        );
+        return Ok(response);
     }
 
     // Plaintext path (1.13/1.14 Vanilla): verify sha_pass_hash.
@@ -216,16 +235,33 @@ pub async fn post_login(
         return Err(AccountError::InvalidCredentials);
     }
 
+    // Check if the account has an authenticator.
+    let has_2fa: bool = sqlx::query_scalar(
+        "SELECT has_authenticator FROM accounts WHERE id = $1"
+    )
+    .bind(account.id)
+    .fetch_one(&state.pool)
+    .await
+    .map_err(|e| AccountError::Internal(format!("DB error: {e}")))?;
+
+    if has_2fa {
+        let sid = uuid::Uuid::new_v4().to_string();
+        state.pending_authenticators.insert(sid.clone(), account.id);
+        return Ok(build_authenticator_challenge(account.id, &sid));
+    }
+
+
     let login_ticket =
         ticket::mint_login_ticket_with_region(&state.pool, account.id, &state.region).await?;
     tracing::info!(account_id = account.id, "bnet plaintext login succeeded");
 
     let result = LoginResult::done(login_ticket);
-    Ok((
-        StatusCode::OK,
-        [("content-type", "application/json;charset=utf-8")],
-        Json(result),
-    ))
+    let mut response = Json(result).into_response();
+    response.headers_mut().insert(
+        header::CONTENT_TYPE,
+        HeaderValue::from_static("application/json;charset=utf-8"),
+    );
+    Ok(response)
 }
 
 /// `POST /bnetserver/gameAccounts/` — lists the account's game accounts.
