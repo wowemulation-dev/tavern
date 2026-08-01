@@ -1095,11 +1095,16 @@ async fn handle_restore_session(
         return Ok(Vec::new());
     };
 
-    let sso_id = sid
-        .instance_id
-        .as_deref()
-        .and_then(|s| hex::decode(s).ok())
-        .unwrap_or_default();
+    // v1: instance_id is hex-encoded. v2: instance_id is raw bytes.
+    let sso_id = if session.protocol_version == Some(2) {
+        sid.instance_id.as_deref().map(|s| s.as_bytes().to_vec()).unwrap_or_default()
+    } else {
+        sid
+            .instance_id
+            .as_deref()
+            .and_then(|s| hex::decode(s).ok())
+            .unwrap_or_default()
+    };
 
     {
         let active = state.active_logins.load(std::sync::atomic::Ordering::Acquire);
