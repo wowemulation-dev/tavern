@@ -52,6 +52,7 @@ pub struct BgsSession {
     pub _account_id: Option<u64>,
     pub battle_tag: Option<String>,
     pub game_accounts: Vec<tavern_bgs::GameAccountHandle>,
+    pub licenses: Vec<tavern_bgs::AccountLicense>,
     pub platform: Option<String>,
     pub locale: Option<String>,
     pub build: Option<i32>,
@@ -69,6 +70,7 @@ impl BgsSession {
             _account_id: None,
             battle_tag: None,
             game_accounts: Vec::new(),
+            licenses: Vec::new(),
             platform: None,
             locale: None,
             build: None,
@@ -769,12 +771,27 @@ async fn handle_verify_web_credentials(
     session.authenticated = true;
     session._account_id = Some(account_id as u64);
     kick_existing_session(state, account_id as u64, &session.id);
-    session.game_accounts.push(tavern_bgs::GameAccountHandle {
-        id: 1,
-        program: 0x576f57, // "WoW"
-        region: 1,
-    });
 
+    // Load game accounts from the database.
+    let ga_rows = tavern_db::game_accounts::find_by_account(&state.db, account_id).await?;
+    session.game_accounts = ga_rows
+        .into_iter()
+        .map(|r| tavern_bgs::GameAccountHandle {
+            id: r.id as u32,
+            program: 0x576f57, // "WoW"
+            region: r.region as u32,
+        })
+        .collect();
+
+    // Load account licenses from the database.
+    let lic_rows = tavern_db::account_licenses::find_by_account(&state.db, account_id).await?;
+    session.licenses = lic_rows
+        .into_iter()
+        .map(|r| tavern_bgs::AccountLicense {
+            id: r.license_id as u32,
+            expires: None,
+        })
+        .collect();
     // Build the NoData response for VerifyWebCredentials.
     let verify_resp_header = Header {
         service_id: header.service_id,
@@ -1214,14 +1231,18 @@ fn build_account_response(
         method_id::account::GET_ACCOUNT_STATE => {
             // GetAccountState
             let game_accounts = if session.game_accounts.is_empty() {
-                vec![first_ga]
+                vec![GameAccountHandle {
+                    id: 20001,
+                    program: 0x576f57,
+                    region: 1,
+                }]
             } else {
                 session.game_accounts.clone()
             };
             let resp = AccountState {
                 account_id: entity_id,
                 game_accounts,
-                licenses: Vec::new(),
+                licenses: session.licenses.clone(),
                 };
             Some(resp.encode_to_vec())
         }
@@ -1236,7 +1257,7 @@ fn build_account_response(
         method_id::account::GET_LICENSES => {
             // GetLicenses
             let resp = GameLicenseList {
-                licenses: Vec::new(),
+                licenses: session.licenses.clone(),
             };
             Some(resp.encode_to_vec())
         }

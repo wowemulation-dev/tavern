@@ -8,11 +8,13 @@
 //! arrive in a later milestone. Pool and migration helpers are in [`connect`]
 //! and [`run_migrations`].
 
+pub mod account_licenses;
 pub mod accounts;
 pub mod authorization_codes;
 pub mod bgs_sessions;
 pub mod credentials;
 pub mod device_authorizations;
+pub mod game_accounts;
 pub mod oauth_clients;
 pub mod refresh_tokens;
 pub mod service_tickets;
