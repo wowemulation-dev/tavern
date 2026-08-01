@@ -437,9 +437,25 @@ pub async fn get_communication_preferences(
     ))
 }
 
-pub async fn get_location_country_list() -> impl IntoResponse {
-    Json(CountryListResponse { countries: vec![] })
+pub async fn get_location_country_list(
+    State(state): State<Arc<crate::AppState>>,
+) -> impl IntoResponse {
+    let countries: Vec<serde_json::Value> = sqlx::query!(
+        r#"SELECT id, alpha3, name FROM countries ORDER BY name"#,
+    )
+    .fetch_all(&state.pool)
+    .await
+    .unwrap_or_default()
+    .into_iter()
+    .map(|r| serde_json::json!({
+        "id": r.id,
+        "countryCodeIsoAlpha3": r.alpha3,
+        "name": r.name,
+    }))
+    .collect();
+    Json(countries)
 }
+
 
 pub async fn get_location_url() -> impl IntoResponse {
     Json(serde_json::json!({ "url": "/" }))
