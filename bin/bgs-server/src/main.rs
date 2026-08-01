@@ -72,6 +72,8 @@ impl BgsSession {
 pub struct QueueEntry {
     push_tx: tokio::sync::mpsc::UnboundedSender<prost::bytes::Bytes>,
     on_logon_complete: Option<prost::bytes::Bytes>,
+    /// SSO token for RestoreSession dequeues (TODO: complete in dequeue_next).
+    #[allow(dead_code)]
     sso_id: Option<Vec<u8>>,
 }
 
