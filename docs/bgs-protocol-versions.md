@@ -104,12 +104,12 @@ binary, `aurora-rpc-catalog.md`) and tavern's status. Double-checked
 
 | Service (v1 hash) | Direction | Tavern status |
 |---|---|---|
-| ConnectionService `0x65446991` | bidir | Connect (1) done; Echo (3), KeepAlive (5), Encrypt (6), RequestDisconnect (7) not handled; Bind (2) skipped via `use_bindless_rpc`; ForceDisconnect (4) done (shutdown broadcast) |
+| ConnectionService `0x65446991` | bidir | Connect (1) done; Echo (3) done (echo back); KeepAlive (5) done (success response); Encrypt (6), RequestDisconnect (7) not handled; Bind (2) skipped via `use_bindless_rpc`; ForceDisconnect (4) done (shutdown broadcast) |
 | AuthenticationServer `0x0DECFC01` | C->S | Logon, SSO, VerifyWebCredentials, GenerateWebCredentials, SelectGameAccount done; LogonUpdate (10) no-op |
 | AuthenticationClient `0x71240E35` | S->C | OnLogonComplete + OnLogonQueueUpdate (12) / OnLogonQueueEnd (13) done |
 | GameUtilities `0x3FC1274D` | bidir | ProcessClientRequest (1) with the 5 realm commands done; GetPlayerVariables (3) / GetAchievementsFile (9) no-op stubs; Register/UnregisterUtilities (11/12) done |
-| AccountService `0x62DA0891` | C->S | All methods (13, 25-37, 44) return EMPTY frames — the client expects valid protobuf |
-| **AccountNotify `0x54DFDA17`** | S->C | **NOT dispatched** (falls to "unknown service") — account-state pushes lost |
+| AccountService `0x62DA0891` | C->S | All methods return valid protobuf responses (ResolveAccount, GetAccountState, GetGameAccountState, GetLicenses, etc.) |
+| AccountNotify `0x54DFDA17` | S->C | dispatched (logged) — server pushes OnAccountStateUpdated when subscribed |
 | ChallengeNotify `0xBBDA171F` | S->C | logged only |
 | UserManagerService `0x3E19268A` | C->S | logged "known v1 (not implemented)" |
 | UserManagerNotify `0xBC872C22` | S->C | logged "known v1 (not implemented)" |
@@ -125,11 +125,11 @@ binary, `aurora-rpc-catalog.md`) and tavern's status. Double-checked
 
 **Priorities for a working login -> realm-list flow:**
 
-1. AccountService: return valid protobuf responses (Subscribe,
+1. ~~AccountService: return valid protobuf responses (Subscribe,
    GetAccountState with the game account, GetLicenses) and dispatch
-   AccountNotify so `OnAccountStateUpdated` pushes reach the client.
-2. ConnectionService: respond to KeepAlive (client sends it
-   periodically, verified) and Echo.
+   AccountNotify so `OnAccountStateUpdated` pushes reach the client.~~ ✓ done
+2. ~~ConnectionService: respond to KeepAlive (client sends it
+   periodically, verified) and Echo.~~ ✓ done
 3. GameUtilities: decide whether 1.13.2 invokes GetPlayerVariables /
    GetAchievementsFile (the client has the stubs; invocation in the
    login flow is unverified).
