@@ -413,28 +413,10 @@ pub async fn get_classic_games(
 ) -> Result<Json<serde_json::Value>, AccountError> {
     let _account = load_account_protected(&state, &headers).await?;
 
-    // Classic games are catalog products that don't require licenses.
-    let classic_games: Vec<serde_json::Value> = sqlx::query!(
-        r#"SELECT product_id, name FROM catalog_products
-        WHERE program_id = 'WoW' AND product_id LIKE 'WoW/wow_classic%'
-        ORDER BY product_id"#,
-    )
-    .fetch_all(&state.pool)
-    .await
-    .map_err(|e| AccountError::Internal(format!("DB: {e}")))?
-    .into_iter()
-    .map(|r| serde_json::json!({
-        "localizedGameName": r.name,
-        "regionalGameFranchiseIconFilename": "world-of-warcraft.svg",
-        "supportArticleId": "13867",
-        "cdKeys": [],
-        "displayOrder": 1
-    }))
-    .collect();
-
-    Ok(Json(serde_json::json!({
-        "classicGames": classic_games
-    })))
+    // Classic games are legacy CD-key activations (Diablo II, Warcraft III).
+    // We don't store CD keys, so return empty. The real API format is:
+    // [{"localizedGameName":..., "cdKeys":[...], "displayOrder":...}]
+    Ok(Json(serde_json::json!({ "classicGames": [] })))
 }
 pub async fn get_env(State(_state): State<Arc<crate::AppState>>) -> impl IntoResponse {
     Json(EnvResponse {
