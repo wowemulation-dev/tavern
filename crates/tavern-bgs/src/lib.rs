@@ -3,6 +3,7 @@
 //! BGS WebSocket RPC transport — protobuf frame parsing and service routing.
 
 pub mod frame;
+pub mod method_id;
 pub mod service_hash;
 
 // Generated protobuf code.

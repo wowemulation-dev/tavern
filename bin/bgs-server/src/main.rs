@@ -21,6 +21,7 @@ use prost::Message as _;
 use prost::bytes::{Bytes, BytesMut};
 use rand::RngCore as _;
 use tavern_bgs::frame::{parse_frame, serialize_frame};
+use tavern_bgs::method_id;
 use tavern_bgs::service_hash;
 use tavern_bgs::{
     AccountState, ConnectRequest, ConnectResponse, CreateSessionRequest,
@@ -310,9 +311,9 @@ async fn handle_connection_service(
     }
 
     match method_id {
-        1 => handle_connect(session, header, body).await,
-        3 => handle_echo(header, body),
-        5 => handle_keep_alive(header),
+        method_id::connection::CONNECT => handle_connect(session, header, body).await,
+        method_id::connection::ECHO => handle_echo(header, body),
+        method_id::connection::KEEP_ALIVE => handle_keep_alive(header),
         _ => Ok(Vec::new()),
     }
 }
@@ -404,17 +405,24 @@ async fn handle_authentication_service(
 
     match method_id {
         // Logon (v1:1, v2:1) — lean request, returns NoData.
-        1 => handle_logon(state, session, header, body).await,
-        // VerifyWebCredentials / VerifyAuthToken (v1:7, v2:2).
-        2 | 7 => handle_verify_web_credentials(state, session, header, body).await,
-        // GenerateSSOToken / GenerateAuthToken (v1:5, v2:3).
-        3 | 5 => handle_generate_sso_token(state, session, header, body).await,
-        // GenerateWebCredentials (method 8) — WEB_TOKEN for launcher-login.
-        8 => handle_generate_web_credentials(state, session, header, body).await,
-        // SelectGameAccount (method 9) — client picks a game account.
-        9 => handle_select_game_account(state, session, header, body).await,
-        // LogonUpdate (method 10) — server pushes auth state updates.
-        10 => {
+        method_id::authentication::LOGON => handle_logon(state, session, header, body).await,
+        // VerifyWebCredentials (v1:7) / VerifyAuthToken (v2:2).
+        m @ (method_id::authentication::VERIFY_CREDENTIALS | 2) => {
+            let _ = m;
+            handle_verify_web_credentials(state, session, header, body).await
+        }
+        // GenerateSSOToken (v1:5) / GenerateAuthToken (v2:3).
+        m @ (method_id::authentication::GENERATE_TOKEN | 3) => {
+            let _ = m;
+            handle_generate_sso_token(state, session, header, body).await
+        }
+        method_id::authentication::GENERATE_WEB_CREDENTIALS => {
+            handle_generate_web_credentials(state, session, header, body).await
+        }
+        method_id::authentication::SELECT_GAME_ACCOUNT => {
+            handle_select_game_account(state, session, header, body).await
+        }
+        method_id::authentication::LOGON_UPDATE => {
             info!(session_id = %session.id, "LogonUpdate (no-op)");
             Ok(Vec::new())
         }
@@ -579,7 +587,7 @@ fn kick_existing_session(state: &Arc<BgsState>, account_id: u64, new_session_id:
             if let Some(tx) = state.push_channels.get(&old) {
                 let dc = Header {
                     service_id: 1,
-                    method_id: Some(4),
+                    method_id: Some(method_id::connection::FORCE_DISCONNECT),
                     token: 0,
                     service_hash: Some(tavern_bgs::service_hash::CONNECTION_SERVICE),
                     is_response: Some(false),
@@ -598,7 +606,7 @@ fn kick_existing_session(state: &Arc<BgsState>, account_id: u64, new_session_id:
 fn broadcast_boom(state: &Arc<BgsState>) {
     let hdr = Header {
         service_id: 1,
-        method_id: Some(4),
+        method_id: Some(method_id::connection::FORCE_DISCONNECT),
         token: 0,
         service_hash: Some(tavern_bgs::service_hash::CONNECTION_SERVICE),
         is_response: Some(false),
@@ -1063,21 +1071,21 @@ async fn handle_game_utilities(
 
     match method_id {
         // ProcessClientRequest (method 1) — realm list, realm join, etc.
-        1 => {
+        method_id::game_utilities::PROCESS_CLIENT_REQUEST => {
             let body = body.unwrap_or(&[]);
             game_utilities::handle_process_client_request(state, session, header, body).await
         }
         // Removed in 1.14.0:
-        3 => {
+        method_id::game_utilities::GET_PLAYER_VARIABLES => {
             info!(session_id = %session.id, "GetPlayerVariables (removed in 1.14.0)");
             Ok(Vec::new())
         }
-        9 => {
+        method_id::game_utilities::GET_ACHIEVEMENTS_FILE => {
             info!(session_id = %session.id, "GetAchievementsFile (removed in 1.14.0)");
             Ok(Vec::new())
         }
         // Added in 1.14.0:
-        11 => {
+        method_id::game_utilities::REGISTER_UTILITIES => {
             info!(session_id = %session.id, "RegisterUtilities");
             // Return a client_id string for instance routing.
             let client_id = uuid::Uuid::new_v4().to_string();
@@ -1102,7 +1110,7 @@ async fn handle_game_utilities(
             let frame = serialize_frame(&resp_header, Some(&response.encode_to_vec()))?;
             Ok(vec![frame])
         }
-        12 => {
+        method_id::game_utilities::UNREGISTER_UTILITIES => {
             info!(session_id = %session.id, "UnregisterUtilities");
             let resp_header = Header {
                 service_id: header.service_id,
@@ -1135,6 +1143,8 @@ async fn handle_game_utilities(
 
 // --- AccountService ---
 
+// --- AccountService ---
+
 async fn handle_account_service(
     state: &Arc<BgsState>,
     session: &mut BgsSession,
@@ -1147,17 +1157,17 @@ async fn handle_account_service(
     }
 
     let method_name = match method_id {
-        13 => "ResolveAccount",
-        25 => "Subscribe",
-        26 => "Unsubscribe",
-        30 => "GetAccountState",
-        31 => "GetGameAccountState",
-        32 => "GetLicenses",
-        33 => "GetGameTimeRemainingInfo",
-        34 => "GetGameSessionInfo",
-        35 => "GetCAISInfo",
-        37 => "GetAuthorizedData",
-        44 => "GetSignedAccountState",
+        method_id::account::RESOLVE_ACCOUNT => "ResolveAccount",
+        method_id::account::SUBSCRIBE => "Subscribe",
+        method_id::account::UNSUBSCRIBE => "Unsubscribe",
+        method_id::account::GET_ACCOUNT_STATE => "GetAccountState",
+        method_id::account::GET_GAME_ACCOUNT_STATE => "GetGameAccountState",
+        method_id::account::GET_LICENSES => "GetLicenses",
+        method_id::account::GET_GAME_TIME_REMAINING_INFO => "GetGameTimeRemainingInfo",
+        method_id::account::GET_GAME_SESSION_INFO => "GetGameSessionInfo",
+        method_id::account::GET_CAIS_INFO => "GetCAISInfo",
+        method_id::account::GET_AUTHORIZED_DATA => "GetAuthorizedData",
+        method_id::account::GET_SIGNED_ACCOUNT_STATE => "GetSignedAccountState",
         _ => "unknown",
     };
     info!(session_id = %session.id, method_id, method_name, "AccountService");
@@ -1194,14 +1204,14 @@ fn build_account_response(
     });
 
     match method_id {
-        13 => {
+        method_id::account::RESOLVE_ACCOUNT => {
             // ResolveAccount
             let resp = ResolveAccountResponse {
                 account: Some(first_ga),
                 };
             Some(resp.encode_to_vec())
         }
-        30 => {
+        method_id::account::GET_ACCOUNT_STATE => {
             // GetAccountState
             let game_accounts = if session.game_accounts.is_empty() {
                 vec![first_ga]
@@ -1215,7 +1225,7 @@ fn build_account_response(
                 };
             Some(resp.encode_to_vec())
         }
-        31 => {
+        method_id::account::GET_GAME_ACCOUNT_STATE => {
             // GetGameAccountState
             let resp = GameAccountState {
                 game_account: Some(first_ga),
@@ -1223,21 +1233,21 @@ fn build_account_response(
                 };
             Some(resp.encode_to_vec())
         }
-        32 => {
+        method_id::account::GET_LICENSES => {
             // GetLicenses
             let resp = GameLicenseList {
                 licenses: Vec::new(),
             };
             Some(resp.encode_to_vec())
         }
-        33 => {
+        method_id::account::GET_GAME_TIME_REMAINING_INFO => {
             // GetGameTimeRemainingInfo
             let resp = GameTimeRemainingInfo {
                 minutes: Some(0),
             };
             Some(resp.encode_to_vec())
         }
-        34 => {
+        method_id::account::GET_GAME_SESSION_INFO => {
             // GetGameSessionInfo
             let resp = GameSessionInfo {
                 session_count: Some(1),
@@ -1263,9 +1273,9 @@ async fn handle_session_service(
     }
 
     match method_id {
-        1 => handle_create_session(state, session, header, body).await,
-        2 => handle_restore_session(state, session, header, body).await,
-        3 => handle_destroy_session(state, session, header, body).await,
+        method_id::session::CREATE_SESSION => handle_create_session(state, session, header, body).await,
+        method_id::session::RESTORE_SESSION => handle_restore_session(state, session, header, body).await,
+        method_id::session::DESTROY_SESSION => handle_destroy_session(state, session, header, body).await,
         _ => {
             info!(session_id = %session.id, method_id, "unknown session method");
             Ok(Vec::new())
