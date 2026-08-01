@@ -168,25 +168,43 @@ async function renderGames(main) {
     html += '<p class="empty">No game accounts.</p>';
   }
   for (const g of items) {
-    html += kv(
-      g.name || g.handle,
-      g.expansion
-        ? '<span style="color:var(--text-secondary)">Expansion ' +
-            g.expansion +
-            "</span>"
-        : "",
-    );
+    const status = g.gameAccountStatus || "";
+    const region = g.gameAccountRegion || "";
+    const statusColor =
+      status === "Good"
+        ? "var(--success, #2ecc71)"
+        : status === "Trial"
+          ? "var(--warning, #f39c12)"
+          : "var(--error, #e74c3c)";
+    const sub =
+      g.accountSubscriptionView?.subscriptionStatus === "ACTIVE"
+        ? '<span style="color:var(--success, #2ecc71)">Subscription active</span>'
+        : '<span style="color:var(--text-secondary)">No subscription</span>';
+    html +=
+      '<div style="display:flex;align-items:center;gap:1rem;padding:0.75rem 0;border-bottom:1px solid var(--border,#333)">' +
+      "<div style='flex:1'><strong>" +
+      escapeHtml(g.gameAccountName || "") +
+      "</strong><br/><span style='color:var(--text-secondary);font-size:0.85rem'>" +
+      escapeHtml(g.localizedGameName || "") +
+      "</span></div><span style='color:var(--text-secondary);font-size:0.85rem'>" +
+      escapeHtml(region) +
+      "</span> <span style='color:" +
+      statusColor +
+      ";font-size:0.85rem'>" +
+      escapeHtml(status) +
+      "</span> <span style='font-size:0.85rem'>" +
+      sub +
+      "</span></div>";
   }
   html += "</div>";
 
   if (classic?.classicGames?.length > 0) {
     html += '<div class="section"><h2>Classic Games</h2>';
     for (const g of classic.classicGames) {
-      html += kv(g.name || g.handle || "Unknown", "");
+      html += kv(escapeHtml(g.localizedGameName || ""), "");
     }
     html += "</div>";
   }
-
   main.innerHTML = html;
 }
 

@@ -380,18 +380,23 @@ async fn sso_redirect(
 
     let mut resp = Redirect::to(ref_url).into_response();
     let headers = resp.headers_mut();
-    headers.append(
-        header::SET_COOKIE,
-        format!(
-            "SESSIONID={}; Path=/; Max-Age=1800; Secure; HttpOnly; SameSite=None",
-            crate::session::encode_session_id(session_id)
-        )
-        .parse()
-        .unwrap(),
+    crate::login::set_cookie(
+        headers,
+        "SESSIONID",
+        &crate::session::encode_session_id(session_id),
+        "/",
+        1800,
+        &state.cookie_domain,
     );
+    let insecure = std::env::var("INSECURE_COOKIES").is_ok_and(|v| v != "0");
+    let xsrf_attrs = if insecure {
+        "Path=/; HttpOnly; SameSite=Lax"
+    } else {
+        "Path=/; Secure; HttpOnly; SameSite=None"
+    };
     headers.append(
         header::SET_COOKIE,
-        format!("XSRF-TOKEN={xsrf_token}; Path=/; Secure")
+        format!("XSRF-TOKEN={xsrf_token}; {xsrf_attrs}")
             .parse()
             .unwrap(),
     );

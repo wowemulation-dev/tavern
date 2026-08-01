@@ -474,12 +474,18 @@ pub(crate) fn set_cookie(
     } else {
         format!("; Domain={domain}")
     };
-    let cookie = if max_age > 0 {
-        format!(
-            "{name}={value}; Path={path}{domain_part}; Max-Age={max_age}; Secure; HttpOnly; SameSite=None"
-        )
+    // Dev mode: omit Secure + SameSite=None so cookies work over plain HTTP
+    // (localhost). Production behind HTTPS keeps the full attributes.
+    let insecure = std::env::var("INSECURE_COOKIES").is_ok_and(|v| v != "0");
+    let (secure, samesite) = if insecure {
+        ("", "; SameSite=Lax")
     } else {
-        format!("{name}={value}; Path={path}{domain_part}; Secure; HttpOnly; SameSite=None")
+        ("; Secure", "; SameSite=None")
+    };
+    let cookie = if max_age > 0 {
+        format!("{name}={value}; Path={path}{domain_part}; Max-Age={max_age}{secure}; HttpOnly{samesite}")
+    } else {
+        format!("{name}={value}; Path={path}{domain_part}{secure}; HttpOnly{samesite}")
     };
     // SAFETY: cookie format is under our control, so parse should always work.
     headers.append(axum::http::header::SET_COOKIE, cookie.parse().unwrap());

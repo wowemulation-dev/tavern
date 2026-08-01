@@ -63,11 +63,24 @@ pub async fn oauth_callback(
     );
 
     // Build the response: redirect to / with cookies.
-    let session_cookie = format!(
-        "SESSIONID={}; Path=/; Max-Age=1800; Secure; HttpOnly; SameSite=None",
-        crate::session::encode_session_id(session_id)
-    );
-    let xsrf_cookie = format!("XSRF-TOKEN={xsrf_token}; Path=/; Secure");
+    let insecure = std::env::var("INSECURE_COOKIES").is_ok_and(|v| v != "0");
+    let (session_cookie, xsrf_cookie) = if insecure {
+        (
+            format!(
+                "SESSIONID={}; Path=/; Max-Age=1800; HttpOnly; SameSite=Lax",
+                crate::session::encode_session_id(session_id)
+            ),
+            format!("XSRF-TOKEN={xsrf_token}; Path=/; HttpOnly; SameSite=Lax"),
+        )
+    } else {
+        (
+            format!(
+                "SESSIONID={}; Path=/; Max-Age=1800; Secure; HttpOnly; SameSite=None",
+                crate::session::encode_session_id(session_id)
+            ),
+            format!("XSRF-TOKEN={xsrf_token}; Path=/; Secure; HttpOnly; SameSite=None"),
+        )
+    };
 
     let mut resp = Redirect::to("/").into_response();
     let headers = resp.headers_mut();
