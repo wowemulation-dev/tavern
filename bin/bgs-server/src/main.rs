@@ -23,9 +23,13 @@ use rand::RngCore as _;
 use tavern_bgs::frame::{parse_frame, serialize_frame};
 use tavern_bgs::service_hash;
 use tavern_bgs::{
-    ConnectRequest, ConnectResponse, CreateSessionRequest, CreateSessionResponse,
-    DestroySessionRequest, Header, LogonQueueUpdateRequest, DisconnectNotification, LogonRequest, LogonResponse3,
-    LogonResult, ProcessId, SessionId, SessionVariables, VerifyWebCredentialsRequest,
+    AccountState, ConnectRequest, ConnectResponse, CreateSessionRequest,
+    CreateSessionResponse, DestroySessionRequest, DisconnectNotification,
+    EntityId, GameAccountHandle, GameAccountState,
+    GameLicenseList, GameSessionInfo, GameTimeRemainingInfo, Header,
+    LogonQueueUpdateRequest, LogonRequest, LogonResponse3, LogonResult,
+    ProcessId, ResolveAccountResponse, SessionId,
+    SessionVariables, VerifyWebCredentialsRequest,
 };
 use tokio::net::TcpListener;
 use tracing::{info, warn};
@@ -1082,7 +1086,7 @@ async fn handle_game_utilities(
 // --- AccountService ---
 
 async fn handle_account_service(
-    _state: &Arc<BgsState>,
+    state: &Arc<BgsState>,
     session: &mut BgsSession,
     header: &Header,
     method_id: u32,
@@ -1117,8 +1121,83 @@ async fn handle_account_service(
         status: Some(0),
         ..Default::default()
     };
-    let frame = serialize_frame(&resp_header, None)?;
+
+    let body = build_account_response(state, session, method_id);
+    let frame = serialize_frame(&resp_header, body.as_deref())?;
     Ok(vec![frame])
+}
+
+fn build_account_response(
+    _state: &Arc<BgsState>,
+    session: &BgsSession,
+    method_id: u32,
+) -> Option<Vec<u8>> {
+    // Helper: first game account from session, or a stub
+    let first_ga = session.game_accounts.first().cloned().unwrap_or(GameAccountHandle {
+        id: 20001,
+        program: 0x576f57, // "WoW" as fixed32
+        region: 1,
+    });
+    let entity_id = session._account_id.map(|aid| EntityId {
+        high: 0,
+        low: aid,
+    });
+
+    match method_id {
+        13 => {
+            // ResolveAccount
+            let resp = ResolveAccountResponse {
+                account: Some(first_ga),
+                };
+            Some(resp.encode_to_vec())
+        }
+        30 => {
+            // GetAccountState
+            let game_accounts = if session.game_accounts.is_empty() {
+                vec![first_ga]
+            } else {
+                session.game_accounts.clone()
+            };
+            let resp = AccountState {
+                account_id: entity_id,
+                game_accounts,
+                licenses: Vec::new(),
+                };
+            Some(resp.encode_to_vec())
+        }
+        31 => {
+            // GetGameAccountState
+            let resp = GameAccountState {
+                game_account: Some(first_ga),
+                game_time_remaining: Some(0),
+                };
+            Some(resp.encode_to_vec())
+        }
+        32 => {
+            // GetLicenses
+            let resp = GameLicenseList {
+                licenses: Vec::new(),
+            };
+            Some(resp.encode_to_vec())
+        }
+        33 => {
+            // GetGameTimeRemainingInfo
+            let resp = GameTimeRemainingInfo {
+                minutes: Some(0),
+            };
+            Some(resp.encode_to_vec())
+        }
+        34 => {
+            // GetGameSessionInfo
+            let resp = GameSessionInfo {
+                session_count: Some(1),
+            };
+            Some(resp.encode_to_vec())
+        }
+        // Subscribe(25), Unsubscribe(26), GetCAISInfo(35),
+        // GetAuthorizedData(37), GetSignedAccountState(44): NoData
+        _ => None,
+    }
 }
 // --- SessionService ---
 

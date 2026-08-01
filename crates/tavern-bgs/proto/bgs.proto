@@ -232,9 +232,37 @@ message AccountLicense {
   optional uint64 expires = 2;
 }
 
+// --- AccountService response stubs ---
+// Fields are stubbed to the minimum the client checks.
+
+message ResolveAccountResponse {
+  optional GameAccountHandle account = 1;
+}
+
+message AccountState {
+  optional EntityId account_id = 1;
+  repeated GameAccountHandle game_accounts = 2;
+  repeated AccountLicense licenses = 3;
+}
+
+message GameAccountState {
+  optional GameAccountHandle game_account = 1;
+  optional uint64 game_time_remaining = 2;
+}
+
+message GameLicenseList {
+  repeated AccountLicense licenses = 1;
+}
+
+message GameTimeRemainingInfo {
+  optional uint64 minutes = 1;
+}
+
+message GameSessionInfo {
+  optional uint32 session_count = 1;
+}
+
 // --- GameUtilitiesService (from game_utilities_service.proto) ---
-//
-// Authoritative wire format from protobuf-decompiler extracts.
 
 message ClientRequest {
   repeated Attribute attribute = 1;
