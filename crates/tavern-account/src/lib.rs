@@ -149,9 +149,11 @@ pub fn router(state: std::sync::Arc<AppState>) -> Router {
             get(api::get_location_country_address_metadata),
         )
         .route(
-            "/api/communication-preferences",
-            get(api::get_communication_preferences),
+            "/api/location/country-age-of-adulthood-map",
+            get(api::get_country_age_of_adulthood_map),
         )
+        .route( "/api/age-verification", get(api::get_age_verification))
+        .route( "/api/parental-controls", get(api::get_parental_controls))
         // Commerce stubs.
         .route("/api/transactions", get(api::get_transactions))
         .route("/api/wallet", get(api::get_wallet))

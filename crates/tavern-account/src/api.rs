@@ -418,23 +418,49 @@ pub async fn get_classic_games(
     // [{"localizedGameName":..., "cdKeys":[...], "displayOrder":...}]
     Ok(Json(serde_json::json!({ "classicGames": [] })))
 }
-pub async fn get_env(State(_state): State<Arc<crate::AppState>>) -> impl IntoResponse {
-    Json(EnvResponse {
-        region: "US".to_string(),
-        locale: "enUS".to_string(),
-        env: "dev".to_string(),
-        metadata: serde_json::json!({"fieldMetadata": {}, "disableEditing": false}),
-    })
+pub async fn get_env() -> impl IntoResponse {
+    Json(serde_json::json!({
+        "region": "US",
+        "locale": "enUS",
+        "env": "dev",
+        "metadata": {"fieldMetadata": {}, "disableEditing": false},
+    }))
 }
 
 pub async fn get_communication_preferences(
     State(state): State<Arc<crate::AppState>>,
     headers: axum::http::HeaderMap,
 ) -> Result<Json<serde_json::Value>, AccountError> {
-    load_account_protected(&state, &headers).await?;
-    Ok(Json(
-        serde_json::json!({ "email_marketing": false, "sms_marketing": false }),
-    ))
+    let account = load_account_protected(&state, &headers).await?;
+
+    let prefs = sqlx::query!(
+        r#"SELECT * FROM communication_preferences WHERE account_id = $1"#,
+        account.id
+    )
+    .fetch_optional(&state.pool)
+    .await
+    .map_err(|e| AccountError::Internal(format!("DB: {e}")))?;
+
+    let resp = if let Some(p) = prefs {
+        serde_json::json!({
+            "receiveTargetedAds": p.receive_targeted_ads,
+            "receiveBlizzardOffers": p.receive_blizzard_offers,
+            "enableBlizzardPersonalizedProductRecommendations": p.enable_personalized_recommendations,
+            "limitedDescriptions": p.limited_descriptions,
+            "worldOfWarcraftCommunications": p.world_of_warcraft_communications,
+            "warcraftRumbleCommunications": p.warcraft_rumble_communications,
+            "diabloCommunications": p.diablo_communications,
+            "overwatchCommunications": p.overwatch_communications,
+            "hearthstoneCommunications": p.hearthstone_communications,
+            "callOfDutyCommunications": p.call_of_duty_communications,
+            "blizzardClassicsCommunications": p.blizzard_classics_communications,
+            "surveysCommunication": p.surveys_communication,
+            "xboxCommunications": p.xbox_communications,
+        })
+    } else {
+        serde_json::json!({})
+    };
+    Ok(Json(resp))
 }
 
 pub async fn get_location_country_list(
@@ -513,18 +539,63 @@ pub async fn get_time_gated_games() -> impl IntoResponse {
 
 pub async fn get_game_account_creation_rules() -> impl IntoResponse {
     Json(serde_json::json!({
-        "min_length": 2,
-        "max_length": 16,
-        "allowed_chars": "a-zA-Z0-9"
+        "metadata": {"fieldMetadata": {
+            "ptrCreation": {"readOnly": false, "hidden": false},
+            "gameAccountRegions": {"readOnly": false, "hidden": false},
+        }, "disableEditing": false},
+        "gameAccountRegions": ["KR", "US", "EU"],
     }))
 }
 
 pub async fn get_details_battletag_rules() -> impl IntoResponse {
+    // Real rules from Battle.net API capture.
     Json(serde_json::json!({
-        "min_length": 3,
-        "max_length": 24,
-        "allowed_chars": "a-zA-Z0-9"
+        "battleTagChangeType": "FREE",
+        "characterSetRules": [
+            {
+                "battleTagMinLength": 3,
+                "battleTagMaxLength": 12,
+                "battleTagCharacterValidationRegex": "^[\\d\\u0041-\\u005a\\u0061-\\u007a\\u00c0-\\u00d6\\u00d8-\\u00f6\\u00f8-\\u017e\\u0180-\\u0188\\u0190-\\u0198\\u01c0-\\u0217]+$",
+            },
+            {
+                "battleTagMinLength": 3,
+                "battleTagMaxLength": 12,
+                "battleTagCharacterValidationRegex": "^[\\d\\u0400-\\u04ff\\u0500-\\u052f]+$",
+            },
+        ],
+        "additionalCharacterSetName": "cyrillic",
     }))
+}
+
+pub async fn get_age_verification(
+    State(_state): State<Arc<crate::AppState>>,
+) -> impl IntoResponse {
+    Json(false)
+}
+
+pub async fn get_parental_controls() -> impl IntoResponse {
+    (axum::http::StatusCode::FORBIDDEN, "")
+}
+
+pub async fn get_country_age_of_adulthood_map(
+    State(state): State<Arc<crate::AppState>>,
+) -> impl IntoResponse {
+    let data: Vec<serde_json::Value> = sqlx::query!(
+        r#"SELECT ca.country_id, c.alpha3, ca.adulthood_age
+        FROM country_adulthood ca JOIN countries c ON c.id = ca.country_id
+        ORDER BY ca.country_id"#,
+    )
+    .fetch_all(&state.pool)
+    .await
+    .unwrap_or_default()
+    .into_iter()
+    .map(|r| serde_json::json!({
+        "countryId": r.country_id,
+        "countryCodeAlpha3": r.alpha3,
+        "adulthoodAge": r.adulthood_age,
+    }))
+    .collect();
+    Json(data)
 }
 
 pub async fn get_location_country_address_metadata() -> impl IntoResponse {
