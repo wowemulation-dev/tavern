@@ -228,17 +228,20 @@ def run_character_list(ws):
 
 
 def read_disconnect(ws):
-    """Try to read any server-initiated disconnect or Boom frame."""
+    """Try to read a server-initiated disconnect frame and show the reason."""
     try:
         ws.settimeout(1.0)
         data = ws.recv()
-        hdr, _ = parse_frame(data)
+        hdr, body = parse_frame(data)
         if hdr.service_hash == 0x65446991:
-            if hdr.method_id == 4:
-                print("  ForceDisconnect received (session kicked)")
-                return True
-            if hdr.method_id == 1:
-                print("  Boom received (server shutting down)")
+            if hdr.method_id == 4 and body:
+                dn = bgs_pb2.DisconnectNotification()
+                dn.ParseFromString(body)
+                code = dn.error_code
+                reason = dn.reason if dn.HasField("reason") else ""
+                codes = {57: "session duplicate", 86: "server shutdown"}
+                label = codes.get(code, f"code {code}")
+                print(f"  ForceDisconnect: {label}" + (f" ({reason})" if reason else ""))
                 return True
     except Exception:
         pass
