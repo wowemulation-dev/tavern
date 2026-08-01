@@ -1003,11 +1003,13 @@ async fn build_on_logon_complete(
         if let Some(key) = session_key {
             result.session_key = Some(key.to_vec());
         }
-        let gh = tavern_bgs::EntityId {
-            high: 0x576f57, // "WoW"
-            low: 1,
-        };
-        result.game_account_id.push(gh);
+        // Push game accounts from the session.
+        for ga in &session.game_accounts {
+            result.game_account_id.push(tavern_bgs::EntityId {
+                high: 0x576f57, // "WoW"
+                low: ga.id as u64,
+            });
+        }
         result.battle_tag = session.battle_tag.clone();
     }
 
