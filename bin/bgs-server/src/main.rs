@@ -75,6 +75,7 @@ impl BgsSession {
 pub struct QueueEntry {
     push_tx: tokio::sync::mpsc::UnboundedSender<prost::bytes::Bytes>,
     on_logon_complete: Option<prost::bytes::Bytes>,
+    protocol_version: u8,
     /// SSO token for RestoreSession dequeues (TODO: complete in dequeue_next).
     #[allow(dead_code)]
     sso_id: Option<Vec<u8>>,
@@ -441,6 +442,7 @@ async fn handle_logon(
                 q.push_back(QueueEntry {
                     push_tx,
                     on_logon_complete: None, sso_id: None,
+                    protocol_version: session.protocol_version.unwrap_or(1),
                 });
                 q.len()
             };
@@ -449,13 +451,12 @@ async fn handle_logon(
                 estimated_time: Some((position * 5) as u64),
                 eta_deviation_in_sec: Some(10),
             };
+            let (lh, um, _) = queue_push_params(session.protocol_version.unwrap_or(1));
             let push_header = Header {
                 service_id: 1,
-                method_id: Some(12),
+                method_id: Some(um),
                 token: header.token,
-                service_hash: Some(
-                    tavern_bgs::service_hash::AUTHENTICATION_CLIENT_V1,
-                ),
+                service_hash: Some(lh),
                 is_response: Some(false),
                 ..Default::default()
             };
@@ -506,9 +507,10 @@ fn dequeue_next(state: &Arc<BgsState>) {
         q.pop_front()
     };
     if let Some(entry) = entry {
+        let (_, _, em) = queue_push_params(entry.protocol_version);
         let end_header = Header {
             service_id: 1,
-            method_id: Some(13),
+            method_id: Some(em),
             token: 0,
             service_hash: Some(
                 tavern_bgs::service_hash::AUTHENTICATION_CLIENT_V1,
@@ -529,6 +531,14 @@ fn dequeue_next(state: &Arc<BgsState>) {
     }
 }
 
+fn queue_push_params(version: u8) -> (u32, u32, u32) {
+    if version == 2 {
+        (tavern_bgs::service_hash::AUTHENTICATION_LISTENER_V2, 2, 3)
+    } else {
+        (tavern_bgs::service_hash::AUTHENTICATION_CLIENT_V1, 12, 13)
+    }
+}
+
 fn spawn_queue_ticker(state: Arc<BgsState>) {
     tokio::spawn(async move {
         let mut tick = tokio::time::interval(std::time::Duration::from_secs(5));
@@ -541,15 +551,10 @@ fn spawn_queue_ticker(state: Arc<BgsState>) {
                     estimated_time: Some(((i + 1) * 5) as u64),
                     eta_deviation_in_sec: Some(10),
                 };
+                let (lh, um, _) = queue_push_params(entry.protocol_version);
                 let push_header = Header {
-                    service_id: 1,
-                    method_id: Some(12),
-                    token: 0,
-                    service_hash: Some(
-                        tavern_bgs::service_hash::AUTHENTICATION_CLIENT_V1,
-                    ),
-                    is_response: Some(false),
-                    ..Default::default()
+                    service_id: 1, method_id: Some(um), token: 0,
+                    service_hash: Some(lh), is_response: Some(false), ..Default::default()
                 };
                 if let Ok(frame) =
                     serialize_frame(&push_header, Some(&update.encode_to_vec()))
@@ -1052,11 +1057,12 @@ async fn handle_restore_session(
             let push_tx = state.push_channels.get(&session.id).map(|r| r.value().clone()).unwrap();
             let position = {
                 let mut q = state.login_queue.lock().unwrap();
-                q.push_back(QueueEntry { push_tx, on_logon_complete: None, sso_id: Some(sso_id.clone()) });
+                q.push_back(QueueEntry { push_tx, on_logon_complete: None, protocol_version: session.protocol_version.unwrap_or(1), sso_id: Some(sso_id.clone()) });
                 q.len()
             };
             let update = LogonQueueUpdateRequest { position: Some(position as u32), estimated_time: Some((position * 5) as u64), eta_deviation_in_sec: Some(10) };
-            let push_header = Header { service_id: 1, method_id: Some(12), token: 0, service_hash: Some(tavern_bgs::service_hash::AUTHENTICATION_CLIENT_V1), is_response: Some(false), ..Default::default() };
+            let (lh, um, _) = queue_push_params(session.protocol_version.unwrap_or(1));
+            let push_header = Header { service_id: 1, method_id: Some(um), token: 0, service_hash: Some(lh), is_response: Some(false), ..Default::default() };
             let frame = serialize_frame(&push_header, Some(&update.encode_to_vec()))?;
             let _ = state.push_channels.get(&session.id).map(|r| r.send(frame));
             session.queued = true;
