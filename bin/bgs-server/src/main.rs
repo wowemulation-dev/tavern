@@ -256,6 +256,15 @@ pub async fn dispatch_frame(
             );
             Ok(Vec::new())
         }
+        // AccountNotify — S→C listener for account state updates.
+        // The server pushes OnAccountStateUpdated when subscribed.
+        service_hash::ACCOUNT_NOTIFY_V1 => {
+            info!(
+                session_id = %session.id,
+                method_id, "AccountNotify (listener, ignoring)"
+            );
+            Ok(Vec::new())
+        }
         // Known v1 services — not yet implemented, log and ignore.
         //
         // 1.14.0 changes: PresenceService lost Ownership(5) and
