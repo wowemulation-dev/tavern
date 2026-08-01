@@ -24,7 +24,7 @@ use tavern_bgs::frame::{parse_frame, serialize_frame};
 use tavern_bgs::service_hash;
 use tavern_bgs::{
     ConnectRequest, ConnectResponse, CreateSessionRequest, CreateSessionResponse,
-    DestroySessionRequest, Header, LogonQueueUpdateRequest, LogonRequest, LogonResponse3,
+    DestroySessionRequest, Header, LogonQueueUpdateRequest, DisconnectNotification, LogonRequest, LogonResponse3,
     LogonResult, ProcessId, SessionId, SessionVariables, VerifyWebCredentialsRequest,
 };
 use tokio::net::TcpListener;
@@ -542,15 +542,19 @@ fn kick_existing_session(state: &Arc<BgsState>, account_id: u64, new_session_id:
 
 /// Broadcast Boom to all connected clients during graceful shutdown.
 fn broadcast_boom(state: &Arc<BgsState>) {
-    let boom = Header {
+    let hdr = Header {
         service_id: 1,
-        method_id: Some(1),
+        method_id: Some(4),
         token: 0,
         service_hash: Some(tavern_bgs::service_hash::CONNECTION_SERVICE),
         is_response: Some(false),
         ..Default::default()
     };
-    if let Ok(frame) = serialize_frame(&boom, None) {
+    let body = DisconnectNotification {
+        error_code: 86,
+        reason: Some("server shutting down".to_string()),
+    };
+    if let Ok(frame) = serialize_frame(&hdr, Some(&body.encode_to_vec())) {
         for entry in state.push_channels.iter() {
             let _ = entry.value().send(frame.clone());
         }
