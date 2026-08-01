@@ -615,9 +615,15 @@ fn kick_existing_session(state: &Arc<BgsState>, account_id: u64, new_session_id:
                     is_response: Some(false),
                     ..Default::default()
                 };
-                if let Ok(frame) = serialize_frame(&dc, None) {
+                let body = DisconnectNotification {
+                    error_code: tavern_bgs::result_code::ERROR_SESSION_DUPLICATE,
+                    reason: Some("logged in elsewhere".to_string()),
+                };
+                if let Ok(frame) = serialize_frame(&dc, Some(&body.encode_to_vec())) {
                     let _ = tx.send(frame);
-                if let Some(c) = KICKED_COUNTER.get() { c.add(1, &[]); }
+                    if let Some(c) = KICKED_COUNTER.get() {
+                        c.add(1, &[]);
+                    }
                 }
             }
         }
@@ -635,7 +641,7 @@ fn broadcast_boom(state: &Arc<BgsState>) {
         ..Default::default()
     };
     let body = DisconnectNotification {
-        error_code: 86,
+        error_code: tavern_bgs::result_code::ERROR_SERVER_SHUTTING_DOWN,
         reason: Some("server shutting down".to_string()),
     };
     if let Ok(frame) = serialize_frame(&hdr, Some(&body.encode_to_vec())) {
@@ -879,6 +885,76 @@ async fn handle_verify_web_credentials(
         };
         sc.add(1, &[opentelemetry::KeyValue::new("status", status)]);
     }
+
+    // Enforce account status: reject banned, suspended, or expired accounts.
+    if session.game_account_info.iter().any(|g| g.is_banned) {
+        warn!(session_id = %session.id, account_id, "account banned — rejecting login");
+        let kick_body = DisconnectNotification {
+            error_code: tavern_bgs::result_code::ERROR_GAME_ACCOUNT_BANNED,
+            reason: Some("account banned".to_string()),
+        };
+        let kick_header = Header {
+            service_id: 1,
+            method_id: Some(method_id::connection::FORCE_DISCONNECT),
+            token: 0,
+            service_hash: Some(tavern_bgs::service_hash::CONNECTION_SERVICE),
+            is_response: Some(false),
+            ..Default::default()
+        };
+        let kick_frame = serialize_frame(&kick_header, Some(&kick_body.encode_to_vec()))?;
+        return Ok(vec![kick_frame]);
+    }
+
+    if session.game_account_info.iter().any(|g| g.is_suspended) {
+        warn!(session_id = %session.id, account_id, "account suspended — rejecting login");
+        let kick_body = DisconnectNotification {
+            error_code: tavern_bgs::result_code::ERROR_SESSION_DISCONNECTED,
+            reason: Some("account suspended".to_string()),
+        };
+        let kick_header = Header {
+            service_id: 1,
+            method_id: Some(method_id::connection::FORCE_DISCONNECT),
+            token: 0,
+            service_hash: Some(tavern_bgs::service_hash::CONNECTION_SERVICE),
+            is_response: Some(false),
+            ..Default::default()
+        };
+        let kick_frame = serialize_frame(&kick_header, Some(&kick_body.encode_to_vec()))?;
+        return Ok(vec![kick_frame]);
+    }
+
+    // Check if ALL game accounts have expired (no active subscription).
+    let all_expired = !session.game_account_info.is_empty()
+        && session
+            .game_account_info
+            .iter()
+            .all(|g| {
+                g.game_time_expires.is_none_or(|exp| {
+                    let now = std::time::SystemTime::now()
+                        .duration_since(std::time::UNIX_EPOCH)
+                        .unwrap_or_default()
+                        .as_millis() as i64;
+                    exp < now
+                })
+            });
+    if all_expired {
+        warn!(session_id = %session.id, account_id, "game time expired — rejecting login");
+        let kick_body = DisconnectNotification {
+            error_code: tavern_bgs::result_code::ERROR_SESSION_DISCONNECTED,
+            reason: Some("game time expired".to_string()),
+        };
+        let kick_header = Header {
+            service_id: 1,
+            method_id: Some(method_id::connection::FORCE_DISCONNECT),
+            token: 0,
+            service_hash: Some(tavern_bgs::service_hash::CONNECTION_SERVICE),
+            is_response: Some(false),
+            ..Default::default()
+        };
+        let kick_frame = serialize_frame(&kick_header, Some(&kick_body.encode_to_vec()))?;
+        return Ok(vec![kick_frame]);
+    }
+
     // Build the NoData response for VerifyWebCredentials.
     let verify_resp_header = Header {
         service_id: header.service_id,

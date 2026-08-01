@@ -4,6 +4,7 @@
 
 pub mod frame;
 pub mod method_id;
+pub mod result_code;
 pub mod service_hash;
 
 // Generated protobuf code.
