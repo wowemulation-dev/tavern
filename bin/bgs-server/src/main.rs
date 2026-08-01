@@ -19,17 +19,16 @@ use axum::routing::get;
 use futures_util::{SinkExt, StreamExt};
 use prost::Message as _;
 use prost::bytes::{Bytes, BytesMut};
+use rand::RngCore as _;
 use tavern_bgs::frame::{parse_frame, serialize_frame};
 use tavern_bgs::service_hash;
 use tavern_bgs::{
     ConnectRequest, ConnectResponse, CreateSessionRequest, CreateSessionResponse,
-    DestroySessionRequest, Header, LogonRequest, LogonResult, ProcessId, SessionId,
-    SessionVariables, VerifyWebCredentialsRequest, LogonQueueUpdateRequest, LogonResponse3,
+    DestroySessionRequest, Header, LogonQueueUpdateRequest, LogonRequest, LogonResponse3,
+    LogonResult, ProcessId, SessionId, SessionVariables, VerifyWebCredentialsRequest,
 };
 use tokio::net::TcpListener;
-use rand::RngCore as _;
 use tracing::{info, warn};
-
 
 static AUTH_SUCCESS: std::sync::OnceLock<opentelemetry::metrics::Counter<u64>> =
     std::sync::OnceLock::new();
@@ -83,14 +82,13 @@ pub struct QueueEntry {
     sso_id: Option<Vec<u8>>,
 }
 
-
-
 pub struct BgsState {
     pub db: sqlx::PgPool,
     pub active_logins: std::sync::atomic::AtomicU64,
     pub max_logins: u64,
     pub login_queue: std::sync::Mutex<std::collections::VecDeque<QueueEntry>>,
-    pub push_channels: dashmap::DashMap<String, tokio::sync::mpsc::UnboundedSender<prost::bytes::Bytes>>,
+    pub push_channels:
+        dashmap::DashMap<String, tokio::sync::mpsc::UnboundedSender<prost::bytes::Bytes>>,
 }
 
 /// The WebSocket upgrade handler.
@@ -221,7 +219,9 @@ pub async fn dispatch_frame(
             handle_connection_service(state, session, header, method_id, body).await
         }
         // Authentication — v1 (game client) and v2 (desktop app).
-        service_hash::AUTHENTICATION_SERVER_V1 | service_hash::AUTHENTICATION_SERVICE | service_hash::AUTHENTICATION_SERVICE_V2 => {
+        service_hash::AUTHENTICATION_SERVER_V1
+        | service_hash::AUTHENTICATION_SERVICE
+        | service_hash::AUTHENTICATION_SERVICE_V2 => {
             handle_authentication_service(state, session, header, method_id, body).await
         }
         // GameUtilities — v1 (game client) and v2 (desktop app).
@@ -274,7 +274,6 @@ pub async fn dispatch_frame(
         }
     }
 }
-
 
 // --- ConnectionService ---
 
@@ -402,10 +401,7 @@ async fn handle_logon(
     }
 
     // Validate mandatory client metadata.
-    if req.application_version.is_none()
-        || req.platform.is_none()
-        || req.locale.is_none()
-    {
+    if req.application_version.is_none() || req.platform.is_none() || req.locale.is_none() {
         warn!(
             session_id = %session.id,
             "LogonRequest missing mandatory client metadata"
@@ -427,8 +423,17 @@ async fn handle_logon(
     // VerifyWebCredentials.
     if let Some(c) = BUILD_COUNTER.get() {
         let b = req.application_version.unwrap_or(0);
-        let p = req.platform.clone().unwrap_or_else(|| "unknown".to_string());
-        c.add(1, &[opentelemetry::KeyValue::new("build", b as i64), opentelemetry::KeyValue::new("platform", p)]);
+        let p = req
+            .platform
+            .clone()
+            .unwrap_or_else(|| "unknown".to_string());
+        c.add(
+            1,
+            &[
+                opentelemetry::KeyValue::new("build", b as i64),
+                opentelemetry::KeyValue::new("platform", p),
+            ],
+        );
     }
     session.platform = req.platform;
     session.locale = req.locale;
@@ -436,8 +441,9 @@ async fn handle_logon(
 
     // Queue check: if opted in and at capacity, push queue update and enqueue.
     let queued = if req.allow_logon_queue_notifications.unwrap_or(false) {
-        let active =
-            state.active_logins.load(std::sync::atomic::Ordering::Acquire);
+        let active = state
+            .active_logins
+            .load(std::sync::atomic::Ordering::Acquire);
         if active >= state.max_logins {
             let push_tx = state
                 .push_channels
@@ -448,7 +454,8 @@ async fn handle_logon(
                 let mut q = state.login_queue.lock().unwrap();
                 q.push_back(QueueEntry {
                     push_tx,
-                    on_logon_complete: None, sso_id: None,
+                    on_logon_complete: None,
+                    sso_id: None,
                     protocol_version: session.protocol_version.unwrap_or(1),
                 });
                 q.len()
@@ -467,13 +474,9 @@ async fn handle_logon(
                 is_response: Some(false),
                 ..Default::default()
             };
-            let frame =
-                serialize_frame(&push_header, Some(&update.encode_to_vec()))?;
+            let frame = serialize_frame(&push_header, Some(&update.encode_to_vec()))?;
             // Push queue update through the push channel (server push).
-            let _ = state
-                .push_channels
-                .get(&session.id)
-                .map(|r| r.send(frame));
+            let _ = state.push_channels.get(&session.id).map(|r| r.send(frame));
             info!(
                 session_id = %session.id,
                 position,
@@ -519,9 +522,7 @@ fn dequeue_next(state: &Arc<BgsState>) {
             service_id: 1,
             method_id: Some(em),
             token: 0,
-            service_hash: Some(
-                tavern_bgs::service_hash::AUTHENTICATION_CLIENT_V1,
-            ),
+            service_hash: Some(tavern_bgs::service_hash::AUTHENTICATION_CLIENT_V1),
             is_response: Some(false),
             ..Default::default()
         };
@@ -560,12 +561,14 @@ fn spawn_queue_ticker(state: Arc<BgsState>) {
                 };
                 let (lh, um, _) = queue_push_params(entry.protocol_version);
                 let push_header = Header {
-                    service_id: 1, method_id: Some(um), token: 0,
-                    service_hash: Some(lh), is_response: Some(false), ..Default::default()
+                    service_id: 1,
+                    method_id: Some(um),
+                    token: 0,
+                    service_hash: Some(lh),
+                    is_response: Some(false),
+                    ..Default::default()
                 };
-                if let Ok(frame) =
-                    serialize_frame(&push_header, Some(&update.encode_to_vec()))
-                {
+                if let Ok(frame) = serialize_frame(&push_header, Some(&update.encode_to_vec())) {
                     let _ = entry.push_tx.send(frame);
                 }
             }
@@ -670,8 +673,7 @@ async fn handle_verify_web_credentials(
     };
     let verify_response = serialize_frame(&verify_resp_header, None)?;
     // Build the OnLogonComplete push frame.
-    let on_complete_frame =
-        push_on_logon_complete(state, session, 0, Some(&session_key)).await?;
+    let on_complete_frame = push_on_logon_complete(state, session, 0, Some(&session_key)).await?;
 
     if session.queued {
         // Store the OnLogonComplete frame in the queue entry.
@@ -1104,38 +1106,71 @@ async fn handle_restore_session(
 
     // v1: instance_id is hex-encoded. v2: instance_id is raw bytes.
     let sso_id = if session.protocol_version == Some(2) {
-        sid.instance_id.as_deref().map(|s| s.as_bytes().to_vec()).unwrap_or_default()
+        sid.instance_id
+            .as_deref()
+            .map(|s| s.as_bytes().to_vec())
+            .unwrap_or_default()
     } else {
-        sid
-            .instance_id
+        sid.instance_id
             .as_deref()
             .and_then(|s| hex::decode(s).ok())
             .unwrap_or_default()
     };
 
     {
-        let active = state.active_logins.load(std::sync::atomic::Ordering::Acquire);
+        let active = state
+            .active_logins
+            .load(std::sync::atomic::Ordering::Acquire);
         if active >= state.max_logins {
-            let push_tx = state.push_channels.get(&session.id).map(|r| r.value().clone()).unwrap();
+            let push_tx = state
+                .push_channels
+                .get(&session.id)
+                .map(|r| r.value().clone())
+                .unwrap();
             let position = {
                 let mut q = state.login_queue.lock().unwrap();
-                q.push_back(QueueEntry { push_tx, on_logon_complete: None, protocol_version: session.protocol_version.unwrap_or(1), sso_id: Some(sso_id.clone()) });
+                q.push_back(QueueEntry {
+                    push_tx,
+                    on_logon_complete: None,
+                    protocol_version: session.protocol_version.unwrap_or(1),
+                    sso_id: Some(sso_id.clone()),
+                });
                 q.len()
             };
-            let update = LogonQueueUpdateRequest { position: Some(position as u32), estimated_time: Some((position * 5) as u64), eta_deviation_in_sec: Some(10) };
+            let update = LogonQueueUpdateRequest {
+                position: Some(position as u32),
+                estimated_time: Some((position * 5) as u64),
+                eta_deviation_in_sec: Some(10),
+            };
             let (lh, um, _) = queue_push_params(session.protocol_version.unwrap_or(1));
-            let push_header = Header { service_id: 1, method_id: Some(um), token: 0, service_hash: Some(lh), is_response: Some(false), ..Default::default() };
+            let push_header = Header {
+                service_id: 1,
+                method_id: Some(um),
+                token: 0,
+                service_hash: Some(lh),
+                is_response: Some(false),
+                ..Default::default()
+            };
             let frame = serialize_frame(&push_header, Some(&update.encode_to_vec()))?;
             let _ = state.push_channels.get(&session.id).map(|r| r.send(frame));
             session.queued = true;
-            let resp = serialize_frame(&tavern_bgs::Header { service_id: 1, method_id: Some(2), token: 0, service_hash: Some(tavern_bgs::service_hash::SESSION_SERVICE), is_response: Some(true), status: Some(0), ..Default::default() }, None)?;
+            let resp = serialize_frame(
+                &tavern_bgs::Header {
+                    service_id: 1,
+                    method_id: Some(2),
+                    token: 0,
+                    service_hash: Some(tavern_bgs::service_hash::SESSION_SERVICE),
+                    is_response: Some(true),
+                    status: Some(0),
+                    ..Default::default()
+                },
+                None,
+            )?;
             return Ok(vec![resp]);
         }
     }
 
-    if let Some(row) =
-        tavern_db::bgs_sessions::find_valid(&state.db, &sso_id).await?
-    {
+    if let Some(row) = tavern_db::bgs_sessions::find_valid(&state.db, &sso_id).await? {
         session.authenticated = true;
         session._account_id = Some(row.account_id as u64);
         session.battle_tag = Some(row.battle_tag);
@@ -1147,16 +1182,13 @@ async fn handle_restore_session(
             account_id = row.account_id,
             "session restored"
         );
-        let on_complete =
-            push_on_logon_complete(state, session, 0, None).await?;
+        let on_complete = push_on_logon_complete(state, session, 0, None).await?;
         let resp = serialize_frame(
             &tavern_bgs::Header {
                 service_id: 1,
                 method_id: Some(2),
                 token: 0,
-                service_hash: Some(
-                    tavern_bgs::service_hash::SESSION_SERVICE,
-                ),
+                service_hash: Some(tavern_bgs::service_hash::SESSION_SERVICE),
                 is_response: Some(true),
                 status: Some(0),
                 ..Default::default()
@@ -1246,100 +1278,103 @@ fn main() -> anyhow::Result<()> {
         .enable_all()
         .build()?
         .block_on(async {
-    tracing_subscriber::fmt()
-        .with_env_filter(
-            tracing_subscriber::EnvFilter::try_from_default_env()
-                .unwrap_or_else(|_| "bgs_server=info".into()),
-        )
-        .init();
+            tracing_subscriber::fmt()
+                .with_env_filter(
+                    tracing_subscriber::EnvFilter::try_from_default_env()
+                        .unwrap_or_else(|_| "bgs_server=info".into()),
+                )
+                .init();
 
-    let meter_provider = tavern_observability::init("bgs-server");
-    let bind_addr: SocketAddr = std::env::var("BIND_ADDR")
-        .unwrap_or_else(|_| "127.0.0.1:8119".to_string())
-        .parse()
-        .context("invalid BIND_ADDR")?;
+            let meter_provider = tavern_observability::init("bgs-server");
+            let bind_addr: SocketAddr = std::env::var("BIND_ADDR")
+                .unwrap_or_else(|_| "127.0.0.1:8119".to_string())
+                .parse()
+                .context("invalid BIND_ADDR")?;
 
-    let database_url = std::env::var("DATABASE_URL").context("DATABASE_URL not set")?;
-    let pool_cfg = tavern_db::PoolConfig::from_env();
-    let db = tavern_db::connect_with(&database_url, &pool_cfg).await?;
-    tavern_db::run_migrations(&db).await?;
+            let database_url = std::env::var("DATABASE_URL").context("DATABASE_URL not set")?;
+            let pool_cfg = tavern_db::PoolConfig::from_env();
+            let db = tavern_db::connect_with(&database_url, &pool_cfg).await?;
+            tavern_db::run_migrations(&db).await?;
 
-    tavern_observability::register_pool_gauge(db.clone());
-    let (health_router, health_state) =
-        tavern_observability::health_router(Some(db.clone()));
-    health_state.mark_started();
+            tavern_observability::register_pool_gauge(db.clone());
+            let (health_router, health_state) =
+                tavern_observability::health_router(Some(db.clone()));
+            health_state.mark_started();
 
-    let state = Arc::new(BgsState {
-        active_logins: std::sync::atomic::AtomicU64::new(0),
-        max_logins: std::env::var("MAX_BGS_LOGINS").ok().and_then(|v| v.parse().ok()).unwrap_or(5000),
-        login_queue: std::sync::Mutex::new(std::collections::VecDeque::new()),
-        push_channels: dashmap::DashMap::new(),
-        db,
-    });
-    spawn_queue_ticker(state.clone());
+            let state = Arc::new(BgsState {
+                active_logins: std::sync::atomic::AtomicU64::new(0),
+                max_logins: std::env::var("MAX_BGS_LOGINS")
+                    .ok()
+                    .and_then(|v| v.parse().ok())
+                    .unwrap_or(5000),
+                login_queue: std::sync::Mutex::new(std::collections::VecDeque::new()),
+                push_channels: dashmap::DashMap::new(),
+                db,
+            });
+            spawn_queue_ticker(state.clone());
 
-    // BGS metrics.
-    let q_state = state.clone();
-    let bgs_meter = opentelemetry::global::meter("tavern");
-    bgs_meter
-        .u64_observable_gauge("tavern.bgs.login_queue.length")
-        .with_unit("{client}")
-        .with_description("Clients waiting in the login queue")
-        .with_callback(move |obs| {
-            obs.observe(q_state.login_queue.lock().unwrap().len() as u64, &[]);
+            // BGS metrics.
+            let q_state = state.clone();
+            let bgs_meter = opentelemetry::global::meter("tavern");
+            bgs_meter
+                .u64_observable_gauge("tavern.bgs.login_queue.length")
+                .with_unit("{client}")
+                .with_description("Clients waiting in the login queue")
+                .with_callback(move |obs| {
+                    obs.observe(q_state.login_queue.lock().unwrap().len() as u64, &[]);
+                })
+                .build();
+            AUTH_SUCCESS.get_or_init(|| {
+                bgs_meter
+                    .u64_counter("tavern.bgs.auth.success")
+                    .with_unit("{login}")
+                    .with_description("Successful BGS logins")
+                    .build()
+            });
+            BUILD_COUNTER.get_or_init(|| {
+                bgs_meter
+                    .u64_counter("tavern.bgs.client.build")
+                    .with_unit("{client}")
+                    .with_description("Client connections by build and platform")
+                    .build()
+            });
+            AUTH_FAILURE.get_or_init(|| {
+                bgs_meter
+                    .u64_counter("tavern.bgs.auth.failure")
+                    .with_unit("{login}")
+                    .with_description("Failed BGS logins")
+                    .build()
+            });
+
+            let app = Router::new()
+                .route("/", get(ws_handler))
+                .with_state(state.clone())
+                .layer(axum::middleware::from_fn(
+                    tavern_observability::metrics_middleware,
+                ))
+                .merge(health_router);
+
+            info!(%bind_addr, "BGS WebSocket server starting");
+            let listener = TcpListener::bind(bind_addr).await?;
+
+            // Start raw TCP listener for WoW Classic 1.13.2 (port 1119).
+            let tcp_bind_addr: SocketAddr = std::env::var("TCP_BIND_ADDR")
+                .unwrap_or_else(|_| "127.0.0.1:1119".to_string())
+                .parse()
+                .context("invalid TCP_BIND_ADDR")?;
+            let tcp_state = state.clone();
+            tokio::spawn(async move {
+                if let Err(e) =
+                    tcp_transport::start_tcp_listener(&tcp_bind_addr.to_string(), tcp_state).await
+                {
+                    tracing::error!("TCP transport error: {e}");
+                }
+            });
+
+            axum::serve(listener, app).await?;
+
+            tavern_observability::shutdown(meter_provider);
+
+            Ok(())
         })
-        .build();
-    AUTH_SUCCESS.get_or_init(|| {
-        bgs_meter
-            .u64_counter("tavern.bgs.auth.success")
-            .with_unit("{login}")
-            .with_description("Successful BGS logins")
-            .build()
-    });
-    BUILD_COUNTER.get_or_init(|| {
-        bgs_meter
-            .u64_counter("tavern.bgs.client.build")
-            .with_unit("{client}")
-            .with_description("Client connections by build and platform")
-            .build()
-    });
-    AUTH_FAILURE.get_or_init(|| {
-        bgs_meter
-            .u64_counter("tavern.bgs.auth.failure")
-            .with_unit("{login}")
-            .with_description("Failed BGS logins")
-            .build()
-    });
-
-    let app = Router::new()
-        .route("/", get(ws_handler))
-        .with_state(state.clone())
-        .layer(axum::middleware::from_fn(
-            tavern_observability::metrics_middleware,
-        ))
-        .merge(health_router);
-
-    info!(%bind_addr, "BGS WebSocket server starting");
-    let listener = TcpListener::bind(bind_addr).await?;
-
-    // Start raw TCP listener for WoW Classic 1.13.2 (port 1119).
-    let tcp_bind_addr: SocketAddr = std::env::var("TCP_BIND_ADDR")
-        .unwrap_or_else(|_| "127.0.0.1:1119".to_string())
-        .parse()
-        .context("invalid TCP_BIND_ADDR")?;
-    let tcp_state = state.clone();
-    tokio::spawn(async move {
-        if let Err(e) =
-            tcp_transport::start_tcp_listener(&tcp_bind_addr.to_string(), tcp_state).await
-        {
-            tracing::error!("TCP transport error: {e}");
-        }
-    });
-
-    axum::serve(listener, app).await?;
-
-    tavern_observability::shutdown(meter_provider);
-
-    Ok(())
-    })
 }

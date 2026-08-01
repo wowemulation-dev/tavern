@@ -7,8 +7,8 @@
 //! additionally requires the database pool to acquire a connection, so the
 //! orchestrator stops routing traffic to a pod that lost its database.
 
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use axum::Router;
 use axum::extract::State;

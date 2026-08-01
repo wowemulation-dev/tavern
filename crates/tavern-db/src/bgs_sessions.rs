@@ -46,10 +46,7 @@ where
 }
 
 /// Look up a valid (non-expired) BGS session by SSO ID.
-pub async fn find_valid<'e, E>(
-    executor: E,
-    sso_id: &[u8],
-) -> Result<Option<BgsSessionRow>, DbError>
+pub async fn find_valid<'e, E>(executor: E, sso_id: &[u8]) -> Result<Option<BgsSessionRow>, DbError>
 where
     E: Executor<'e, Database = sqlx::Postgres>,
 {

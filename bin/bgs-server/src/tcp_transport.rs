@@ -133,8 +133,7 @@ async fn handle_tcp_connection(
                     match frames {
                         Ok(response_frames) => {
                             for frame_bytes in response_frames {
-                                let mut out =
-                                    Vec::with_capacity(2 + frame_bytes.len());
+                                let mut out = Vec::with_capacity(2 + frame_bytes.len());
                                 out.extend_from_slice(&opcode.to_be_bytes());
                                 out.extend_from_slice(&frame_bytes);
                                 if let Err(e) = stream.write_all(&out).await {
@@ -150,15 +149,13 @@ async fn handle_tcp_connection(
                 }
                 Ok(None) | Err(FrameError::Incomplete(..)) => {
                     let opcode_bytes = opcode.to_be_bytes();
-                    let mut restored =
-                        BytesMut::with_capacity(2 + read_buf.len());
+                    let mut restored = BytesMut::with_capacity(2 + read_buf.len());
                     restored.extend_from_slice(&opcode_bytes);
                     restored.unsplit(read_buf.split());
                     read_buf = restored;
                     break;
                 }
-                Err(FrameError::HeaderTooLarge(_))
-                | Err(FrameError::Decode(_)) => {
+                Err(FrameError::HeaderTooLarge(_)) | Err(FrameError::Decode(_)) => {
                     warn!(session_id, "Aurora frame parse error");
                     read_buf.clear();
                     break;

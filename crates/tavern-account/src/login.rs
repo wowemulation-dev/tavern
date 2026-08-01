@@ -238,14 +238,14 @@ pub async fn srp_challenge(
         .await?
         .ok_or(AccountError::NotFound)?;
 
-        let state_arc = state.clone();
-        let verifier = BigInt::from_bytes_be(num_bigint::Sign::Plus, &cred.srp_verifier);
-        let session = tokio::task::spawn_blocking(move || {
-            let mut rng = rand::thread_rng();
-            ServerSession::new(&state_arc.group, &verifier, &mut rng)
-        })
-        .await
-        .map_err(|e| AccountError::Internal(format!("SRP session creation panicked: {e}")))?;
+    let state_arc = state.clone();
+    let verifier = BigInt::from_bytes_be(num_bigint::Sign::Plus, &cred.srp_verifier);
+    let session = tokio::task::spawn_blocking(move || {
+        let mut rng = rand::thread_rng();
+        ServerSession::new(&state_arc.group, &verifier, &mut rng)
+    })
+    .await
+    .map_err(|e| AccountError::Internal(format!("SRP session creation panicked: {e}")))?;
 
     let public_b = session.public_b().clone();
 
@@ -419,8 +419,7 @@ async fn verify_srp_proof(state: &Arc<AppState>, form: &SrpProofForm) -> Result<
     let client_m1 = parse_hex_bigint(&form.client_evidence_m1)?;
 
     // Look up the pending challenge by CSRF token.
-    let pending =
-        state.challenges.remove(&form.csrftoken).map(|(_, v)| v);
+    let pending = state.challenges.remove(&form.csrftoken).map(|(_, v)| v);
 
     let mut pending = pending.ok_or(AccountError::ChallengeExpired)?;
     if pending.expires_at < Instant::now() {
@@ -429,14 +428,11 @@ async fn verify_srp_proof(state: &Arc<AppState>, form: &SrpProofForm) -> Result<
 
     let account_id = pending.account_id;
     let start = std::time::Instant::now();
-    tokio::task::spawn_blocking(move || {
-        pending.session.verify(&public_a, &client_m1)
-    })
-    .await
-    .map_err(|e| AccountError::Internal(format!("SRP verify panicked: {e}")))?
-    .ok_or(AccountError::InvalidCredentials)?;
+    tokio::task::spawn_blocking(move || pending.session.verify(&public_a, &client_m1))
+        .await
+        .map_err(|e| AccountError::Internal(format!("SRP verify panicked: {e}")))?
+        .ok_or(AccountError::InvalidCredentials)?;
     tavern_observability::record_srp_duration(start);
-
 
     tracing::info!(account_id, "SRP login succeeded");
     Ok(account_id)

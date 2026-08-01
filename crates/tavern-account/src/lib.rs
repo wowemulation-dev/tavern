@@ -26,10 +26,10 @@ pub mod session;
 pub mod ticket;
 pub mod ui;
 
-use std::sync::Arc;
-use std::time::Instant;
 use std::collections::HashMap;
+use std::sync::Arc;
 use std::sync::Mutex;
+use std::time::Instant;
 
 use axum::extract::{Query, State};
 use axum::http::StatusCode;
@@ -300,7 +300,6 @@ pub fn spawn_reaper(state: std::sync::Arc<AppState>) {
         }
     });
 }
-
 
 /// `GET /geoip` — region detection called by Phoenix desktop app and
 /// the bootstrapper. Returns the configured datacenter region and a

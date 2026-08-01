@@ -104,9 +104,7 @@ pub async fn post_srp_challenge(
     // Rate limit: reject if a non-expired session already exists.
     if let Some(existing) = state.bnet_sessions.get(&key) {
         if existing.expires_at > std::time::Instant::now() {
-            return Err(AccountError::BadRequest(
-                "login already in progress".into(),
-            ));
+            return Err(AccountError::BadRequest("login already in progress".into()));
         }
     }
 
@@ -119,7 +117,6 @@ pub async fn post_srp_challenge(
             expires_at: std::time::Instant::now() + std::time::Duration::from_secs(120),
         },
     );
-
 
     let challenge = SrpLoginChallenge {
         version: 2,
@@ -170,12 +167,10 @@ pub async fn post_login(
         let start = std::time::Instant::now();
         let pa = public_a.clone();
         let cm1 = client_m1.clone();
-        let s = tokio::task::spawn_blocking(move || {
-            pending.session.verify(&pa, &cm1)
-        })
-        .await
-        .map_err(|e| AccountError::Internal(format!("SRP verify panicked: {e}")))?
-        .ok_or(AccountError::InvalidCredentials)?;
+        let s = tokio::task::spawn_blocking(move || pending.session.verify(&pa, &cm1))
+            .await
+            .map_err(|e| AccountError::Internal(format!("SRP verify panicked: {e}")))?
+            .ok_or(AccountError::InvalidCredentials)?;
         tavern_observability::record_srp_duration(start);
 
         // Server evidence M2 (optional, for mutual authentication).

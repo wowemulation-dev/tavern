@@ -108,11 +108,21 @@ impl Config {
                 KEY_SMTP_PORT => smtp_port = Some(value.as_ref().to_owned()),
                 KEY_SMTP_FROM => smtp_from = Some(value.as_ref().to_owned()),
                 KEY_REGION => region = Some(value.as_ref().to_owned()),
-                KEY_DB_POOL_MAX_CONNECTIONS => db_pool_max_connections = Some(value.as_ref().to_owned()),
-                KEY_DB_POOL_MIN_CONNECTIONS => db_pool_min_connections = Some(value.as_ref().to_owned()),
-                KEY_DB_POOL_ACQUIRE_TIMEOUT_SECS => db_pool_acquire_timeout_secs = Some(value.as_ref().to_owned()),
-                KEY_DB_POOL_MAX_LIFETIME_SECS => db_pool_max_lifetime_secs = Some(value.as_ref().to_owned()),
-                KEY_DB_POOL_IDLE_TIMEOUT_SECS => db_pool_idle_timeout_secs = Some(value.as_ref().to_owned()),
+                KEY_DB_POOL_MAX_CONNECTIONS => {
+                    db_pool_max_connections = Some(value.as_ref().to_owned())
+                }
+                KEY_DB_POOL_MIN_CONNECTIONS => {
+                    db_pool_min_connections = Some(value.as_ref().to_owned())
+                }
+                KEY_DB_POOL_ACQUIRE_TIMEOUT_SECS => {
+                    db_pool_acquire_timeout_secs = Some(value.as_ref().to_owned())
+                }
+                KEY_DB_POOL_MAX_LIFETIME_SECS => {
+                    db_pool_max_lifetime_secs = Some(value.as_ref().to_owned())
+                }
+                KEY_DB_POOL_IDLE_TIMEOUT_SECS => {
+                    db_pool_idle_timeout_secs = Some(value.as_ref().to_owned())
+                }
                 _ => {}
             }
         }

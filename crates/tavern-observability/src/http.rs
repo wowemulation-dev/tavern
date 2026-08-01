@@ -27,11 +27,17 @@ pub async fn metrics_middleware(req: Request, next: Next) -> Response {
     let elapsed = start.elapsed().as_secs_f64();
     let status = resp.status().as_u16();
 
-    let method_attr = [KeyValue::new("http.request.method", method.as_str().to_string())];
+    let method_attr = [KeyValue::new(
+        "http.request.method",
+        method.as_str().to_string(),
+    )];
+    instruments.http_requests_total.add(
+        1,
+        &[KeyValue::new("http.response.status_code", status as i64)],
+    );
     instruments
-        .http_requests_total
-        .add(1, &[KeyValue::new("http.response.status_code", status as i64)]);
-    instruments.http_request_duration.record(elapsed, &method_attr);
+        .http_request_duration
+        .record(elapsed, &method_attr);
 
     resp
 }

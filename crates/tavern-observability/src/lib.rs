@@ -17,14 +17,14 @@ use std::sync::Arc;
 use opentelemetry::global;
 use opentelemetry::metrics::{Counter, Histogram};
 use opentelemetry_otlp::MetricExporter;
-use opentelemetry_sdk::metrics::SdkMeterProvider;
 use opentelemetry_sdk::Resource;
+use opentelemetry_sdk::metrics::SdkMeterProvider;
 
 mod health;
 mod http;
 mod pool;
 
-pub use health::{health_router, HealthState};
+pub use health::{HealthState, health_router};
 pub use http::metrics_middleware;
 pub use pool::register_pool_gauge;
 
@@ -49,7 +49,8 @@ pub fn instruments() -> Option<&'static Arc<Instruments>> {
 /// Record an SRP proof-verification duration from a start instant.
 pub fn record_srp_duration(start: std::time::Instant) {
     if let Some(i) = instruments() {
-        i.srp_verify_duration.record(start.elapsed().as_secs_f64(), &[]);
+        i.srp_verify_duration
+            .record(start.elapsed().as_secs_f64(), &[]);
     }
 }
 

@@ -1310,10 +1310,9 @@ async fn resolve_client_auth(
     let client = if let Some(cached) = state.client_cache.get(&client_id) {
         cached
     } else {
-        let db_client =
-            tavern_db::oauth_clients::find_by_id(&state.pool, &client_id)
-                .await?
-                .ok_or_else(|| OAuthError::invalid_client("unknown client_id"))?;
+        let db_client = tavern_db::oauth_clients::find_by_id(&state.pool, &client_id)
+            .await?
+            .ok_or_else(|| OAuthError::invalid_client("unknown client_id"))?;
         state.client_cache.insert(client_id, db_client.clone());
         db_client
     };
