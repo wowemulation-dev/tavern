@@ -74,9 +74,10 @@
             <div id="error" class="form-error hidden"></div>
         </div>
 
+        <!-- prettier-ignore-start -->
         <script>
             // --- SRP6a client module (inline) ---
-            srp6a_js | safe;
+            {{ srp6a_js | safe }}
         </script>
         <script>
             // --- Form helpers ---
@@ -239,5 +240,6 @@
                     }
                 });
         </script>
+        <!-- prettier-ignore-end -->
     </body>
 </html>
