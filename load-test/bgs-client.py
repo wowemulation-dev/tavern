@@ -161,6 +161,63 @@ def run_restore(ws, sso_id_hex):
     else:
         print(f"  RestoreSession: fail ({hdr.status})")
 
+def run_character_list(ws):
+    """After OnLogonComplete, send GameUtilities commands to reach character list."""
+    gu_hash = 0x3FC1274D  # GAME_UTILITIES_V1
+
+    # 1. RealmListTicketRequest
+    req = bgs_pb2.ClientRequest()
+    req.attribute.extend([
+        bgs_pb2.Attribute(name="Command_RealmListTicketRequest_v1", value=bgs_pb2.Variant()),
+    ])
+    ws.send_binary(frame_message(make_header(gu_hash, 1), req.SerializeToString()))
+    data = ws.recv()
+    hdr, body = parse_frame(data)
+    if hdr.is_response:
+        print("  RealmListTicket: ok")
+
+    # 2. RealmListRequest
+    req2 = bgs_pb2.ClientRequest()
+    req2.attribute.extend([
+        bgs_pb2.Attribute(name="Command_RealmListRequest_v1", value=bgs_pb2.Variant()),
+    ])
+    ws.send_binary(frame_message(make_header(gu_hash, 1), req2.SerializeToString()))
+    data = ws.recv()
+    hdr, body = parse_frame(data)
+    if hdr.is_response:
+        print("  RealmList: ok")
+
+    # 3. LastCharPlayed
+    req3 = bgs_pb2.ClientRequest()
+    req3.attribute.extend([
+        bgs_pb2.Attribute(name="Command_LastCharPlayedRequest_v1", value=bgs_pb2.Variant()),
+    ])
+    ws.send_binary(frame_message(make_header(gu_hash, 1), req3.SerializeToString()))
+    data = ws.recv()
+    hdr, body = parse_frame(data)
+    if hdr.is_response:
+        print("  LastCharPlayed: ok")
+
+    # 4. CharacterListRequest
+    req4 = bgs_pb2.ClientRequest()
+    req4.attribute.extend([
+        bgs_pb2.Attribute(name="Command_CharacterListRequest_v1", value=bgs_pb2.Variant()),
+    ])
+    ws.send_binary(frame_message(make_header(gu_hash, 1), req4.SerializeToString()))
+    data = ws.recv()
+    hdr, body = parse_frame(data)
+    if hdr.is_response:
+        print("  CharacterList: ok")
+
+
+def do_disconnect(ws):
+    """Send a proper disconnect/logout frame."""
+    try:
+        ws.send_binary(frame_message(make_header(0x65446991, 7), None))  # ConnectionService::RequestDisconnect
+    except Exception:
+        pass
+
+
 
 def run(server, email, password, flow, sso_id=""):
     ws = websocket.create_connection(
@@ -184,11 +241,11 @@ def run(server, email, password, flow, sso_id=""):
             f"ConnectResponse: server_id={cr_resp.server_id.label if cr_resp.HasField('server_id') else '?'}"
         )
 
-    if flow in ("logon", "full"):
-        ticket = "BTEST-1" if flow == "full" else None
+    if flow in ("logon", "full", "character"):
+        ticket = "BTEST-1" if flow != "logon" else None
         sso = run_logon(ws, email, ticket)
 
-        if flow == "full" and sso:
+        if flow in ("full", "character") and sso:
             ws.close()
             ws2 = websocket.create_connection(
                 server, subprotocols=["v1.rpc.battle.net"], timeout=30
@@ -201,10 +258,14 @@ def run(server, email, password, flow, sso_id=""):
             )
             parse_frame(ws2.recv())
             run_restore(ws2, sso.hex())
+            if flow == "character":
+                run_character_list(ws2)
+            do_disconnect(ws2)
             ws2.close()
     elif flow == "restore":
         run_restore(ws, sso_id)
 
+    do_disconnect(ws)
     ws.close()
     print("Done")
 
@@ -221,8 +282,8 @@ def main():
         "--flow",
         "-f",
         default="logon",
-        choices=["logon", "full", "restore"],
-        help="logon=Connect+Logon only, full=full auth+SSOT+Restore, restore=RestoreSession",
+        choices=["logon", "full", "restore", "character"],
+        help="logon=Connect+Logon, full=full auth+SSOT+Restore, restore=RestoreSession, character=full auth+reach character screen",
     )
     p.add_argument("--sso-id", default="", help="SSO token hex for --flow restore")
     args = p.parse_args()
