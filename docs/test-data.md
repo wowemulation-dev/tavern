@@ -17,7 +17,7 @@ FROM generate_series(1, 50);
 SQL
 
 # Seed load-test accounts (required for SRP load testing)
-python3 load-test/seed-loadtest-accounts.py --count 200 | \
+uv run python load-test/seed-loadtest-accounts.py --count 200 | \
   podman exec -i tavern-db psql -U tavern -d tavern
 ```
 
@@ -57,20 +57,20 @@ DATABASE_URL=postgres://tavern:tavern@localhost:5432/tavern \
   cargo run -p oauth-server &
 
 # BGS transport test
-python3 load-test/bgs-client.py --flow logon
+uv run python load-test/bgs-client.py --flow logon
 
 # BGS full auth cycle
-python3 load-test/bgs-client.py --flow full
+uv run python load-test/bgs-client.py --flow full
 
 # BGS session restore
-python3 load-test/bgs-client.py --flow restore --sso-id <HEX>
+uv run python load-test/bgs-client.py --flow restore --sso-id <HEX>
 
 # BGS queue test
 MAX_BGS_LOGINS=1 QUEUE_CLIENTS=3 QUEUE_HOLD_SECS=3 \
-  python3 load-test/bgs-queue-test.py
+  uv run python load-test/bgs-queue-test.py
 
 # BGS benchmark
-MAX_BGS_LOGINS=5000 python3 load-test/bgs-queue-test.py \
+MAX_BGS_LOGINS=5000 uv run python load-test/bgs-queue-test.py \
   --count 200 --concurrency 50 --hold-secs 0
 
 # SRP login test
@@ -78,6 +78,6 @@ python3 dev/srp_auth_client.py --server http://127.0.0.1:8081 \
   --email test@example.com --password password
 
 # SRP load test
-LOADTEST_ACCOUNTS=200 python3 load-test/login-harness.py \
+LOADTEST_ACCOUNTS=200 uv run python load-test/login-harness.py \
   --server http://127.0.0.1:8081 --concurrency 25,50,100 --count 200
 ```

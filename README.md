@@ -141,6 +141,8 @@ Prerequisites are installed with mise:
 
 ```bash
 mise install
+# Python test tools additionally need uv
+uv sync --directory load-test
 ```
 
 #### Dev database (Postgres 16 in podman)
