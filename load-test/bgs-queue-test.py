@@ -119,7 +119,6 @@ def hold_slot(ws: websocket.WebSocket, email: str, hold_secs: int) -> str:
 
 
 def main():
-    import threading
 
     parser = argparse.ArgumentParser(
         prog="bgs-queue-test",
@@ -148,7 +147,6 @@ def main():
     )
     args = parser.parse_args()
 
-    SERVER = args.server
     total = args.count
     hold_secs = args.hold_secs
 

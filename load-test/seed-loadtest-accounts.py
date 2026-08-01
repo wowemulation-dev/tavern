@@ -6,7 +6,7 @@
 # existing test-accounts.sql seed.
 #
 # Usage:
-#   python3 load-test/seed-loadtest-accounts.py --count 50 | podman exec -i tavern-db psql -U tavern -d tavern
+#   python3 load-test/seed-loadtest-accounts.py --count 50 | podman exec -i tavern-db psql -U tavern -d tavern  # noqa: E501
 
 import argparse
 import os
@@ -42,7 +42,7 @@ def generate_sql(count: int) -> list[str]:
             f"ON CONFLICT (email) DO UPDATE SET id = {account_id};\n"
         )
         stmts.append(
-            f"INSERT INTO credentials (account_id, srp_salt, srp_verifier, srp_iterations, srp_version)\n"
+            f"INSERT INTO credentials (account_id, srp_salt, srp_verifier, srp_iterations, srp_version)\n"  # noqa: E501
             f"VALUES ({account_id},\n"
             f"  decode('{FIXED_SALT.hex()}','hex'),\n"
             f"  decode('{verifier}','hex'),\n"

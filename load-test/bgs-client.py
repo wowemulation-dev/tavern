@@ -12,9 +12,9 @@
 #   python3 load-test/bgs-client.py --server ws://localhost:8119 --email test@example.com
 
 import argparse
+import os
 import struct
 import sys
-import os
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "bgs_proto"))
 import bgs_pb2  # noqa: E402
@@ -281,7 +281,7 @@ def run(server, email, password, flow, sso_id=""):
             f"ConnectResponse: server_id={cr_resp.server_id.label if cr_resp.HasField('server_id') else '?'}"
         )
 
-    if flow in ("logon", "full", "character"):
+    if flow in ("logon", "full", "character"):  # noqa: E501
         ticket = "BTEST-1" if flow != "logon" else None
         sso = run_logon(ws, email, ticket)
 
@@ -323,10 +323,10 @@ def main():
         "-f",
         default="logon",
         choices=["logon", "full", "restore", "character"],
-        help="logon=Connect+Logon, full=full auth+SSOT+Restore, restore=RestoreSession, character=full auth+reach character screen",
+        help="logon=Logon only, full=auth+SSOT+Restore, restore=RestoreSession, character=full flow",
     )
     p.add_argument("--sso-id", default="", help="SSO token hex for --flow restore")
-    args = p.parse_args()
+    args = p.parse_args()  # noqa: E501
     run(args.server, args.email, args.password, args.flow, args.sso_id)
 
 
