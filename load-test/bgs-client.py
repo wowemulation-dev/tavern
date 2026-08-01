@@ -228,14 +228,18 @@ def run_character_list(ws):
 
 
 def read_disconnect(ws):
-    """Try to read any server-initiated disconnect frame."""
+    """Try to read any server-initiated disconnect or Boom frame."""
     try:
         ws.settimeout(1.0)
         data = ws.recv()
         hdr, _ = parse_frame(data)
-        if hdr.method_id == 4 and hdr.service_hash == 0x65446991:
-            print("  ForceDisconnect received (session kicked)")
-            return True
+        if hdr.service_hash == 0x65446991:
+            if hdr.method_id == 4:
+                print("  ForceDisconnect received (session kicked)")
+                return True
+            if hdr.method_id == 1:
+                print("  Boom received (server shutting down)")
+                return True
     except Exception:
         pass
     finally:
