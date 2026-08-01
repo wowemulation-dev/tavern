@@ -63,13 +63,37 @@ pub async fn handle_process_client_request(
         "Command_RealmListTicketRequest_v1" => {
             handle_realm_list_ticket_request(sid, header, &request)
         }
-        "Command_RealmListRequest_v1" => handle_realm_list_request(sid, header, &request),
+        "Command_RealmListRequest_v1" => {
+            handle_realm_list_request(sid, header, &request)
+        }
         "Command_LastCharPlayedRequest_v1" => {
-            info!(session_id = %sid, "LastCharPlayed — returning empty response");
+            info!(session_id = %sid, "LastCharPlayed — returning empty");
             Ok(vec![build_empty_response(header)?])
         }
         "Command_RealmJoinRequest_v1" => {
-            info!(session_id = %sid, "RealmJoin — not implemented, returning empty");
+            info!(session_id = %sid, "RealmJoin — returning stub");
+            let response = ClientResponse {
+                attribute: vec![
+                    Attribute {
+                        name: "Param_ServerAddresses".to_string(),
+                        value: Variant {
+                            blob_value: Some(b"{\"addresses\":[]}".to_vec()),
+                            ..Default::default()
+                        },
+                    },
+                    Attribute {
+                        name: "Param_JoinSecret".to_string(),
+                        value: Variant {
+                            blob_value: Some(vec![0u8; 32]),
+                            ..Default::default()
+                        },
+                    },
+                ],
+            };
+            build_response(header, &response)
+        }
+        "Command_CharacterListRequest_v1" => {
+            info!(session_id = %sid, "CharacterList — returning empty");
             Ok(vec![build_empty_response(header)?])
         }
         _ => {
@@ -178,14 +202,35 @@ fn handle_realm_list_request(
     blob.extend_from_slice(&len_prefix);
     blob.extend_from_slice(&compressed);
 
+    // Build Param_CharacterCountList (empty stub).
+    let count_json = serde_json::json!({"counts": []});
+    let count_payload = format!("JSONRealmCharacterCountList:{}", count_json);
+    let count_uncompressed = count_payload.as_bytes();
+    let mut count_encoder = ZlibEncoder::new(Vec::new(), Compression::default());
+    std::io::Write::write_all(&mut count_encoder, count_uncompressed)?;
+    let count_compressed = count_encoder.finish()?;
+    let count_len_prefix = (count_uncompressed.len() as u32).to_le_bytes();
+    let mut count_blob = Vec::with_capacity(4 + count_compressed.len());
+    count_blob.extend_from_slice(&count_len_prefix);
+    count_blob.extend_from_slice(&count_compressed);
+
     let response = ClientResponse {
-        attribute: vec![Attribute {
-            name: "Param_RealmList".to_string(),
-            value: Variant {
-                blob_value: Some(blob),
-                ..Default::default()
+        attribute: vec![
+            Attribute {
+                name: "Param_RealmList".to_string(),
+                value: Variant {
+                    blob_value: Some(blob),
+                    ..Default::default()
+                },
             },
-        }],
+            Attribute {
+                name: "Param_CharacterCountList".to_string(),
+                value: Variant {
+                    blob_value: Some(count_blob),
+                    ..Default::default()
+                },
+            },
+        ],
     };
 
     build_response(header, &response)
@@ -249,14 +294,13 @@ mod tests {
     fn zlib_round_trip() {
         let payload = "JSONRealmListUpdates:{\"test\":true}";
         let uncompressed = payload.as_bytes();
-
         let mut encoder = ZlibEncoder::new(Vec::new(), Compression::default());
         std::io::Write::write_all(&mut encoder, uncompressed).unwrap();
         let compressed = encoder.finish().unwrap();
-
         let mut decoder = flate2::read::ZlibDecoder::new(&compressed[..]);
         let mut decompressed = String::new();
         std::io::Read::read_to_string(&mut decoder, &mut decompressed).unwrap();
         assert_eq!(decompressed, payload);
     }
 }
+
