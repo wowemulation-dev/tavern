@@ -274,21 +274,58 @@ pub async fn get_privacy(
     State(state): State<Arc<crate::AppState>>,
     headers: axum::http::HeaderMap,
 ) -> Result<Json<serde_json::Value>, AccountError> {
-    load_account_protected(&state, &headers).await?;
-    Ok(Json(serde_json::json!({
-        "marketing_emails": false,
-        "third_party_data_sharing": false,
-        "personalized_recommendations": false,
-    })))
+    let account = load_account_protected(&state, &headers).await?;
+
+    let prefs = sqlx::query!(
+        r#"SELECT * FROM privacy_settings WHERE account_id = $1"#,
+        account.id
+    )
+    .fetch_optional(&state.pool)
+    .await
+    .map_err(|e| AccountError::Internal(format!("DB: {e}")))?;
+
+    let resp = if let Some(p) = prefs {
+        serde_json::json!({
+            "sharingOptOutInProgress": false,
+            "metadata": {"fieldMetadata": {}, "disableEditing": false},
+            "enableTextChat": p.enable_text_chat,
+            "enablePrivateTextChat": p.enable_private_text_chat,
+            "onlyAllowFriendWhispers": p.only_allow_friend_whispers,
+            "enableVoiceChat": p.enable_voice_chat,
+            "enableVoiceChatSpeak": p.enable_voice_chat_speak,
+            "enableFriendsManagement": p.enable_friends_management,
+            "enableGroups": p.enable_groups,
+            "enableRealId": p.enable_real_id,
+            "enableFriendsOfFriends": p.enable_friends_of_friends,
+            "enableParentalControl": p.enable_parental_control,
+            "enableForceMute": p.enable_force_mute,
+            "enableThirdPartySharing": p.enable_third_party_sharing,
+            "hasSms": p.has_sms,
+        })
+    } else {
+        serde_json::json!({})
+    };
+    Ok(Json(resp))
 }
 
 pub async fn get_privacy_profile(
     State(state): State<Arc<crate::AppState>>,
     headers: axum::http::HeaderMap,
 ) -> Result<Json<serde_json::Value>, AccountError> {
-    load_account_protected(&state, &headers).await?;
+    let account = load_account_protected(&state, &headers).await?;
+
+    let visibility = sqlx::query_scalar!(
+        r#"SELECT profile_visibility FROM privacy_settings WHERE account_id = $1"#,
+        account.id
+    )
+    .fetch_optional(&state.pool)
+    .await
+    .map_err(|e| AccountError::Internal(format!("DB: {e}")))?
+    .unwrap_or_else(|| "FRIENDS".to_string());
+
     Ok(Json(serde_json::json!({
-        "is_public": false,
+        "profileVisibility": visibility,
+        "metadata": {"fieldMetadata": {}, "disableEditing": false},
     })))
 }
 
