@@ -277,3 +277,15 @@ WHERE account_id = 1008;
 
 -- Trial: 1007 has license but no game_time_expires (zero time).
 
+-- Account region assignments (1=US, 2=EU, 3=KR, 4=TW, 5=CN).
+-- Classic Titan is limited to CN-region accounts only.
+UPDATE accounts SET region = 1 WHERE id = 1001;  -- test: US
+UPDATE accounts SET region = 2 WHERE id = 1002;  -- admin: EU
+UPDATE accounts SET region = 1 WHERE id = 1003;  -- player: US
+UPDATE accounts SET region = 3 WHERE id = 1004;  -- minimal: KR
+UPDATE accounts SET region = 1 WHERE id = 1005;  -- suspended: US
+UPDATE accounts SET region = 2 WHERE id = 1006;  -- expired: EU
+UPDATE accounts SET region = 5 WHERE id = 1007;  -- trial: CN
+UPDATE accounts SET region = 1 WHERE id = 1008;  -- banned: US
+UPDATE accounts SET region = 4 WHERE id = 1009;  -- classic-only: TW
+UPDATE accounts SET region = 2 WHERE id = 1010;  -- legacy: EU

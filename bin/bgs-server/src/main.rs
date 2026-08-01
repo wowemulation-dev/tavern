@@ -43,6 +43,12 @@ static BUILD_COUNTER: std::sync::OnceLock<opentelemetry::metrics::Counter<u64>> 
     std::sync::OnceLock::new();
 static KICKED_COUNTER: std::sync::OnceLock<opentelemetry::metrics::Counter<u64>> =
     std::sync::OnceLock::new();
+static LICENSE_COUNTER: std::sync::OnceLock<opentelemetry::metrics::Counter<u64>> =
+    std::sync::OnceLock::new();
+static GAME_TIME_HISTOGRAM: std::sync::OnceLock<opentelemetry::metrics::Histogram<f64>> =
+    std::sync::OnceLock::new();
+static STATUS_COUNTER: std::sync::OnceLock<opentelemetry::metrics::Counter<u64>> =
+    std::sync::OnceLock::new();
 /// Per-game-account state loaded from the database at auth time.
 #[derive(Debug, Clone)]
 pub struct GameAccountInfo {
@@ -820,6 +826,59 @@ async fn handle_verify_web_credentials(
             expires: None,
         })
         .collect();
+
+    // Record license metrics.
+    if let Some(lc) = LICENSE_COUNTER.get() {
+        for lic in &session.licenses {
+            lc.add(1, &[opentelemetry::KeyValue::new("license_id", lic.id as i64)]);
+        }
+    }
+
+    // Record game time histogram.
+    if let Some(gt) = GAME_TIME_HISTOGRAM.get() {
+        if let Some(first) = session.game_account_info.first() {
+            if let Some(expires) = first.game_time_expires {
+                let now_ms = std::time::SystemTime::now()
+                    .duration_since(std::time::UNIX_EPOCH)
+                    .unwrap_or_default()
+                    .as_millis() as i64;
+                let remaining_min = ((expires - now_ms).max(0) / 60_000) as f64;
+                gt.record(remaining_min, &[]);
+            }
+        }
+    }
+
+    // Record account status metric.
+    if let Some(sc) = STATUS_COUNTER.get() {
+        let status = if session
+            .game_account_info
+            .iter()
+            .any(|g| g.is_banned)
+        {
+            "banned"
+        } else if session
+            .game_account_info
+            .iter()
+            .any(|g| g.is_suspended)
+        {
+            "suspended"
+        } else if session
+            .game_account_info
+            .iter()
+            .any(|g| g.game_time_expires.is_some_and(|exp| {
+                let now = std::time::SystemTime::now()
+                    .duration_since(std::time::UNIX_EPOCH)
+                    .unwrap_or_default()
+                    .as_millis() as i64;
+                exp < now
+            }))
+        {
+            "expired"
+        } else {
+            "ok"
+        };
+        sc.add(1, &[opentelemetry::KeyValue::new("status", status)]);
+    }
     // Build the NoData response for VerifyWebCredentials.
     let verify_resp_header = Header {
         service_id: header.service_id,
@@ -1621,6 +1680,27 @@ fn main() -> anyhow::Result<()> {
                     .u64_counter("tavern.bgs.auth.failure")
                     .with_unit("{login}")
                     .with_description("Failed BGS logins")
+                    .build()
+            });
+            LICENSE_COUNTER.get_or_init(|| {
+                bgs_meter
+                    .u64_counter("tavern.bgs.license.count")
+                    .with_unit("{license}")
+                    .with_description("Licenses granted at login")
+                    .build()
+            });
+            GAME_TIME_HISTOGRAM.get_or_init(|| {
+                bgs_meter
+                    .f64_histogram("tavern.bgs.game_time.remaining_minutes")
+                    .with_unit("min")
+                    .with_description("Remaining game time at login")
+                    .build()
+            });
+            STATUS_COUNTER.get_or_init(|| {
+                bgs_meter
+                    .u64_counter("tavern.bgs.account.status")
+                    .with_unit("{account}")
+                    .with_description("Account status at login (ok, suspended, banned, expired)")
                     .build()
             });
 
