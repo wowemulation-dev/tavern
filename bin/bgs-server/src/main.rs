@@ -35,6 +35,8 @@ static AUTH_SUCCESS: std::sync::OnceLock<opentelemetry::metrics::Counter<u64>> =
     std::sync::OnceLock::new();
 static AUTH_FAILURE: std::sync::OnceLock<opentelemetry::metrics::Counter<u64>> =
     std::sync::OnceLock::new();
+static BUILD_COUNTER: std::sync::OnceLock<opentelemetry::metrics::Counter<u64>> =
+    std::sync::OnceLock::new();
 /// Per-client BGS session state.
 #[derive(Debug)]
 pub struct BgsSession {
@@ -423,6 +425,11 @@ async fn handle_logon(
 
     // Store the logon metadata in the session for later use by
     // VerifyWebCredentials.
+    if let Some(c) = BUILD_COUNTER.get() {
+        let b = req.application_version.unwrap_or(0);
+        let p = req.platform.clone().unwrap_or_else(|| "unknown".to_string());
+        c.add(1, &[opentelemetry::KeyValue::new("build", b as i64), opentelemetry::KeyValue::new("platform", p)]);
+    }
     session.platform = req.platform;
     session.locale = req.locale;
     session.build = req.application_version;
@@ -1287,6 +1294,13 @@ fn main() -> anyhow::Result<()> {
             .u64_counter("tavern.bgs.auth.success")
             .with_unit("{login}")
             .with_description("Successful BGS logins")
+            .build()
+    });
+    BUILD_COUNTER.get_or_init(|| {
+        bgs_meter
+            .u64_counter("tavern.bgs.client.build")
+            .with_unit("{client}")
+            .with_description("Client connections by build and platform")
             .build()
     });
     AUTH_FAILURE.get_or_init(|| {
