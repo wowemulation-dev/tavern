@@ -20,14 +20,32 @@ Both protocol versions use protobuf framing with a `Header` containing
 
 ## Auth Command IDs
 
-| Function | v1 method_id | v2 method_id | v2 name |
-|---|---|---|---|
-| Logon | 1 | 9 | `LogonRequest3` |
-| VerifyWebCredentials | 7 | 2 | `ProofResponse` |
-| GenerateSSOToken | 5 | 8 | `GenerateSingleSignOnTokenRequest2` |
-| RestoreSession | 2 (SessionService) | 10 | `SingleSignOnRequest3` |
-| OnLogonComplete | 5 (Listener) | 0 | `LogonResponse3` |
+Source: RE routing table from `bna/2.50.6/16125/bgs-service-routing.md`.
 
+### AuthenticationService (client → server)
+
+| Function | v1 ID | v2 ID | v2 Routing Key |
+|---|---|---|---|
+| Logon | 1 | 1 | `0xC02F8216C0000001` |
+| VerifyWebCredentials / VerifyAuthToken | 7 | 2 | `0xC02F8216C0000002` |
+| GenerateSSOToken / GenerateAuthToken | 5 | 3 | `0xC02F8216C0000003` |
+
+### AuthenticationListener (server → client)
+
+| Function | v1 ID | v2 ID | v2 Routing Key |
+|---|---|---|---|
+| OnLogonComplete | 5 | 1 | `0x9DA8116BC0000001` |
+| OnLogonQueueUpdate | 12 | 2 | `0x9DA8116BC0000002` |
+| OnLogonQueueEnd | 13 | 3 | `0x9DA8116BC0000003` |
+| OnExternalChallenge | — | 4 | `0x9DA8116BC0000004` |
+
+### SessionService (client → server)
+
+| Function | v1 ID | v2 ID | v2 Routing Key |
+|---|---|---|---|
+| CreateSession | 1 | 1 | `0x7B37D77040000001` |
+| RestoreSession | 2 | 2 | `0x7B37D77040000002` |
+| DestroySession | 3 | 3 | `0x7B37D77040000003` |
 ## New in v2
 
 - **`LogonRequest3`** adds `Compatibility` (u64) field.
