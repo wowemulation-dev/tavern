@@ -57,6 +57,11 @@ def generate_sql(count: int) -> list[str]:
             f"VALUES ({account_id}, '{i}#1')\n"
             f"ON CONFLICT (account_id, name) DO NOTHING;\n"
         )
+        stmts.append(
+            f"INSERT INTO account_licenses (account_id, license_id, level)\n"
+            f"VALUES ({account_id}, 1, 'exact')\n"
+            f"ON CONFLICT (account_id, license_id) DO NOTHING;\n"
+        )
     return stmts
 
 

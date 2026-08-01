@@ -39,6 +39,13 @@ Service tickets bridge the web SRP login to BGS `VerifyWebCredentials`.
 The BGS test client uses `BTEST-{N}` format tickets (account 1001).
 Seed 50 fresh tickets before running BGS auth tests.
 
+## Licenses
+
+The `account_licenses` table stores game license grants (e.g. WoW = 1,
+WoW Classic = 2). `GetLicenses` and `GetAccountState` return these.
+`docs/test-accounts.sql` seeds licenses for accounts 1001–1010.
+`seed-loadtest-accounts.py` seeds license 1 (WoW) for load-test accounts.
+
 ## Load-Test Accounts
 
 `load-test/seed-loadtest-accounts.py --count N` generates accounts

@@ -205,3 +205,11 @@ INSERT INTO game_accounts (account_id, name)
 VALUES (1010, '1010#1')
 ON CONFLICT (account_id, name) DO NOTHING;
 
+-- Account licenses (required for GetLicenses / GetAccountState).
+-- License IDs: 1 = WoW, 2 = WoW Classic (approximate; the real enum is larger).
+INSERT INTO account_licenses (account_id, license_id, level)
+SELECT a.id, lic.id, 'exact'
+FROM accounts a, (VALUES (1), (2)) AS lic(id)
+WHERE a.id BETWEEN 1001 AND 1010
+ON CONFLICT (account_id, license_id) DO NOTHING;
+
