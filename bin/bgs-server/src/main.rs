@@ -43,6 +43,18 @@ static BUILD_COUNTER: std::sync::OnceLock<opentelemetry::metrics::Counter<u64>> 
     std::sync::OnceLock::new();
 static KICKED_COUNTER: std::sync::OnceLock<opentelemetry::metrics::Counter<u64>> =
     std::sync::OnceLock::new();
+/// Per-game-account state loaded from the database at auth time.
+#[derive(Debug, Clone)]
+pub struct GameAccountInfo {
+    pub id: i64,
+    pub name: String,
+    pub region: i16,
+    pub is_suspended: bool,
+    pub is_banned: bool,
+    pub suspension_expires: Option<i64>,
+    pub game_time_expires: Option<i64>,
+}
+
 /// Per-client BGS session state.
 #[derive(Debug)]
 pub struct BgsSession {
@@ -52,6 +64,7 @@ pub struct BgsSession {
     pub _account_id: Option<u64>,
     pub battle_tag: Option<String>,
     pub game_accounts: Vec<tavern_bgs::GameAccountHandle>,
+    pub game_account_info: Vec<GameAccountInfo>,
     pub licenses: Vec<tavern_bgs::AccountLicense>,
     pub platform: Option<String>,
     pub locale: Option<String>,
@@ -70,6 +83,7 @@ impl BgsSession {
             _account_id: None,
             battle_tag: None,
             game_accounts: Vec::new(),
+            game_account_info: Vec::new(),
             licenses: Vec::new(),
             platform: None,
             locale: None,
@@ -774,12 +788,26 @@ async fn handle_verify_web_credentials(
 
     // Load game accounts from the database.
     let ga_rows = tavern_db::game_accounts::find_by_account(&state.db, account_id).await?;
+
     session.game_accounts = ga_rows
-        .into_iter()
+        .iter()
         .map(|r| tavern_bgs::GameAccountHandle {
             id: r.id as u32,
             program: 0x576f57, // "WoW"
             region: r.region as u32,
+        })
+        .collect();
+
+    session.game_account_info = ga_rows
+        .iter()
+        .map(|r| GameAccountInfo {
+            id: r.id,
+            name: r.name.clone(),
+            region: r.region,
+            is_suspended: r.is_suspended,
+            is_banned: r.is_banned,
+            suspension_expires: r.suspension_expires.map(|t| t.timestamp_millis()),
+            game_time_expires: r.game_time_expires.map(|t| t.timestamp_millis()),
         })
         .collect();
 
@@ -1254,9 +1282,20 @@ fn build_account_response(
         }
         method_id::account::GET_GAME_ACCOUNT_STATE => {
             // GetGameAccountState
+            let gi = session.game_account_info.first();
+            let game_time_remaining = gi
+                .and_then(|g| g.game_time_expires)
+                .map(|expires_ms| {
+                    let now_ms = std::time::SystemTime::now()
+                        .duration_since(std::time::UNIX_EPOCH)
+                        .unwrap_or_default()
+                        .as_millis() as i64;
+                    ((expires_ms - now_ms) / 60_000).max(0) as u64
+                })
+                .unwrap_or(0);
             let resp = GameAccountState {
                 game_account: Some(first_ga),
-                game_time_remaining: Some(0),
+                game_time_remaining: Some(game_time_remaining),
                 };
             Some(resp.encode_to_vec())
         }
@@ -1269,8 +1308,20 @@ fn build_account_response(
         }
         method_id::account::GET_GAME_TIME_REMAINING_INFO => {
             // GetGameTimeRemainingInfo
+            let minutes = session
+                .game_account_info
+                .first()
+                .and_then(|g| g.game_time_expires)
+                .map(|expires_ms| {
+                    let now_ms = std::time::SystemTime::now()
+                        .duration_since(std::time::UNIX_EPOCH)
+                        .unwrap_or_default()
+                        .as_millis() as i64;
+                    ((expires_ms - now_ms) / 60_000).max(0) as u64
+                })
+                .unwrap_or(0);
             let resp = GameTimeRemainingInfo {
-                minutes: Some(0),
+                minutes: Some(minutes),
             };
             Some(resp.encode_to_vec())
         }

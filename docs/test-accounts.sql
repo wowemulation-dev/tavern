@@ -206,10 +206,74 @@ VALUES (1010, '1010#1')
 ON CONFLICT (account_id, name) DO NOTHING;
 
 -- Account licenses (required for GetLicenses / GetAccountState).
--- License IDs: 1 = WoW, 2 = WoW Classic (approximate; the real enum is larger).
+-- License IDs from the Blizzard product catalog (cascette-py catalog WoW).
+-- 1106089 = WoW retail (current), 813186 = Dragonflight, 179712 = Shadowlands.
+--
+-- Scenarios:
+--   1001 test          — full retail + active sub
+--   1002 admin         — full retail + active sub
+--   1003 player        — Dragonflight only + active sub
+--   1004 minimal       — no licenses (should still log in)
+--   1005 suspended     — Shadowlands + suspended
+--   1006 expired       — Shadowlands + expired game time
+--   1007 trial         — retail license + trial flag (no game time)
+--   1008 banned         — Dragonflight + account banned
+--   1009 classic_only   — no retail license, base game only
+--   1010 legacy         — Shadowlands license, future renewal
+
+-- Full retail: 1001 (test), 1002 (admin)
 INSERT INTO account_licenses (account_id, license_id, level)
-SELECT a.id, lic.id, 'exact'
-FROM accounts a, (VALUES (1), (2)) AS lic(id)
-WHERE a.id BETWEEN 1001 AND 1010
+SELECT a.id, lic, 'exact'
+FROM accounts a, (VALUES (1106089), (813186), (179712)) AS l(lic)
+WHERE a.id IN (1001, 1002)
 ON CONFLICT (account_id, license_id) DO NOTHING;
+
+-- Dragonflight only: 1003 (player)
+INSERT INTO account_licenses (account_id, license_id, level)
+VALUES (1003, 813186, 'exact')
+ON CONFLICT (account_id, license_id) DO NOTHING;
+
+-- Shadowlands only: 1005 (suspended)
+INSERT INTO account_licenses (account_id, license_id, level)
+VALUES (1005, 179712, 'exact')
+ON CONFLICT (account_id, license_id) DO NOTHING;
+
+-- Shadowlands + future renewal: 1010 (legacy)
+INSERT INTO account_licenses (account_id, license_id, level)
+VALUES (1010, 179712, 'exact')
+ON CONFLICT (account_id, license_id) DO NOTHING;
+
+-- Retail + trial flag: 1007 (trial — no game time)
+INSERT INTO account_licenses (account_id, license_id, level)
+VALUES (1007, 1106089, 'trial')
+ON CONFLICT (account_id, license_id) DO NOTHING;
+
+-- Dragonflight + banned: 1008
+INSERT INTO account_licenses (account_id, license_id, level)
+VALUES (1008, 813186, 'exact')
+ON CONFLICT (account_id, license_id) DO NOTHING;
+
+-- Classic-only (base game, no retail license): 1009
+-- No license rows — the base WoW game account grants Classic access.
+
+-- Minimal (no licenses): 1004 — intentionally empty.
+
+-- Game account suspension / game-time scenarios.
+-- Active sub: game_time_expires 180 days from now.
+UPDATE game_accounts SET game_time_expires = NOW() + interval '180 days'
+WHERE account_id IN (1001, 1002, 1003, 1009);
+
+-- Suspended: 1005. Suspension expires in 7 days.
+UPDATE game_accounts SET is_suspended = TRUE, suspension_expires = NOW() + interval '7 days'
+WHERE account_id = 1005;
+
+-- Expired: 1006 (game time expired 1 day ago).
+UPDATE game_accounts SET game_time_expires = NOW() - interval '1 day'
+WHERE account_id = 1006;
+
+-- Banned: 1008 (permanent).
+UPDATE game_accounts SET is_banned = TRUE
+WHERE account_id = 1008;
+
+-- Trial: 1007 has license but no game_time_expires (zero time).
 
