@@ -89,6 +89,8 @@ pub struct BgsState {
     pub login_queue: std::sync::Mutex<std::collections::VecDeque<QueueEntry>>,
     pub push_channels:
         dashmap::DashMap<String, tokio::sync::mpsc::UnboundedSender<prost::bytes::Bytes>>,
+    /// active_accounts: account_id → session_id. Enforces one session per account.
+    pub active_accounts: dashmap::DashMap<u64, String>,
 }
 
 /// The WebSocket upgrade handler.
@@ -179,6 +181,10 @@ async fn handle_connection(ws: WebSocket, state: Arc<BgsState>) {
     }
 
     state.push_channels.remove(&session_id);
+    // Remove from active_accounts if this was the active session for an account.
+    if let Some(aid) = session._account_id {
+        state.active_accounts.remove_if(&aid, |_, sid| sid == &session_id);
+    }
     state
         .active_logins
         .fetch_sub(1, std::sync::atomic::Ordering::AcqRel);
@@ -510,6 +516,27 @@ async fn handle_logon(
     Ok(vec![frame])
 }
 
+/// If an existing session exists for this account, push a disconnect frame.
+fn kick_existing_session(state: &Arc<BgsState>, account_id: u64, new_session_id: &str) {
+    if let Some(old) = state.active_accounts.insert(account_id, new_session_id.to_string()) {
+        if old != new_session_id {
+            if let Some(tx) = state.push_channels.get(&old) {
+                let dc = Header {
+                    service_id: 1,
+                    method_id: Some(4),
+                    token: 0,
+                    service_hash: Some(tavern_bgs::service_hash::CONNECTION_SERVICE),
+                    is_response: Some(false),
+                    ..Default::default()
+                };
+                if let Ok(frame) = serialize_frame(&dc, None) {
+                    let _ = tx.send(frame);
+                }
+            }
+        }
+    }
+}
+
 /// Dequeue the next client and push `LogonQueueEnd` when a slot opens.
 fn dequeue_next(state: &Arc<BgsState>) {
     let entry = {
@@ -655,6 +682,7 @@ async fn handle_verify_web_credentials(
 
     session.authenticated = true;
     session._account_id = Some(account_id as u64);
+    kick_existing_session(state, account_id as u64, &session.id);
     session.game_accounts.push(tavern_bgs::GameAccountHandle {
         id: 1,
         program: 0x576f57, // "WoW"
@@ -1173,6 +1201,7 @@ async fn handle_restore_session(
     if let Some(row) = tavern_db::bgs_sessions::find_valid(&state.db, &sso_id).await? {
         session.authenticated = true;
         session._account_id = Some(row.account_id as u64);
+        kick_existing_session(state, row.account_id as u64, &session.id);
         session.battle_tag = Some(row.battle_tag);
         session.build = row.build;
         session.platform = row.platform;
@@ -1309,6 +1338,7 @@ fn main() -> anyhow::Result<()> {
                     .unwrap_or(5000),
                 login_queue: std::sync::Mutex::new(std::collections::VecDeque::new()),
                 push_channels: dashmap::DashMap::new(),
+                active_accounts: dashmap::DashMap::new(),
                 db,
             });
             spawn_queue_ticker(state.clone());
