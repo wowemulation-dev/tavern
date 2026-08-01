@@ -36,6 +36,8 @@ static AUTH_FAILURE: std::sync::OnceLock<opentelemetry::metrics::Counter<u64>> =
     std::sync::OnceLock::new();
 static BUILD_COUNTER: std::sync::OnceLock<opentelemetry::metrics::Counter<u64>> =
     std::sync::OnceLock::new();
+static KICKED_COUNTER: std::sync::OnceLock<opentelemetry::metrics::Counter<u64>> =
+    std::sync::OnceLock::new();
 /// Per-client BGS session state.
 #[derive(Debug)]
 pub struct BgsSession {
@@ -531,6 +533,7 @@ fn kick_existing_session(state: &Arc<BgsState>, account_id: u64, new_session_id:
                 };
                 if let Ok(frame) = serialize_frame(&dc, None) {
                     let _ = tx.send(frame);
+                if let Some(c) = KICKED_COUNTER.get() { c.add(1, &[]); }
                 }
             }
         }
@@ -1367,6 +1370,13 @@ fn main() -> anyhow::Result<()> {
                     .with_unit("{client}")
                     .with_description("Client connections by build and platform")
                     .build()
+    });
+    KICKED_COUNTER.get_or_init(|| {
+        bgs_meter
+            .u64_counter("tavern.bgs.session.kicked")
+            .with_unit("{session}")
+            .with_description("Sessions kicked due to concurrent login")
+            .build()
             });
             AUTH_FAILURE.get_or_init(|| {
                 bgs_meter

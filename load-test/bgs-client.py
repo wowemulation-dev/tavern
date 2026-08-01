@@ -227,6 +227,21 @@ def run_character_list(ws):
         print("  CharacterList: ok")
 
 
+def read_disconnect(ws):
+    """Try to read any server-initiated disconnect frame."""
+    try:
+        ws.settimeout(1.0)
+        data = ws.recv()
+        hdr, _ = parse_frame(data)
+        if hdr.method_id == 4 and hdr.service_hash == 0x65446991:
+            print("  ForceDisconnect received (session kicked)")
+            return True
+    except Exception:
+        pass
+    finally:
+        ws.settimeout(30)
+    return False
+
 def do_disconnect(ws):
     """Send a proper disconnect/logout frame."""
     try:
