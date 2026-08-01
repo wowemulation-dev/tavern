@@ -25,6 +25,7 @@ affiliated with, Blizzard Entertainment.
 br> `oauth-server`, `account-server`, and `bgs-server`. The protocol surface
 br> (browser login, game-client login, OAuth/OIDC, BGS v1/v2 transport, desktop
 br> app SSO) is functional. See [`docs/plan.md`](docs/plan.md).
+
 ## Supported Client Builds
 
 Tavern's preservation target is the set of World of Warcraft Classic client
@@ -134,8 +135,10 @@ account database.
 ### Out of Scope
 
 - Game world, realm emulation, and gameplay systems
+xPm
 - Any client version Blizzard currently serves, or any build above the
   supported cutoffs
+
 ## How It Works
 
 Tavern runs three services sharing one Postgres account database:
