@@ -1037,7 +1037,11 @@ fn build_logon_response_v3(
         region: Some(1),
         account_flags: Some(0),
         game_account_region: Some(1),
-        game_account_name: Some("WoW1".to_string()),
+        game_account_name: session
+            .game_accounts
+            .first()
+            .map(|_| "WoW1".to_string())
+            .or_else(|| Some("WoW1".to_string())),
         game_account_flags: Some(0),
         logon_failures: Some(0),
         ..Default::default()
