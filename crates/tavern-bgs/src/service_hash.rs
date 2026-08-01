@@ -87,6 +87,15 @@ pub const ACCOUNT_LISTENER: u32 = 0x98F9BD46;
 pub const SESSION_SERVICE: u32 = 0x7E9859A3;
 pub const SESSION_LISTENER: u32 = 0xBC27D188;
 
+// ---- BGS v2 (1.14.0 / 2.5.1 game client) ----
+
+/// `bnet.protocol.authentication.v2.client.AuthenticationService`
+pub const AUTHENTICATION_SERVICE_V2: u32 = 0xC02F8216;
+/// `bnet.protocol.authentication.v2.client.AuthenticationListener`
+pub const AUTHENTICATION_LISTENER_V2: u32 = 0x9DA8116B;
+/// `bnet.protocol.session.v2.client.SessionService`
+pub const SESSION_SERVICE_V2: u32 = 0x7B37D770;
+
 #[cfg(test)]
 mod tests {
     use super::*;

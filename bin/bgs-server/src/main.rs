@@ -48,6 +48,8 @@ pub struct BgsSession {
     pub locale: Option<String>,
     pub build: Option<i32>,
     pub queued: bool,
+    /// BGS protocol version: 1 = v1 (1.13.2), 2 = v2 (1.14.0). None = not yet detected.
+    pub protocol_version: Option<u8>,
 }
 
 impl BgsSession {
@@ -63,6 +65,7 @@ impl BgsSession {
             locale: None,
             build: None,
             queued: false,
+            protocol_version: None,
         }
     }
 }
@@ -197,13 +200,25 @@ pub async fn dispatch_frame(
     let service_hash = header.service_hash.unwrap_or(0);
     let method_id = header.method_id.unwrap_or(0);
 
+    // Protocol version detection: v2 uses different service hashes.
+    if session.protocol_version.is_none() {
+        if service_hash == service_hash::AUTHENTICATION_SERVICE_V2
+            || service_hash == service_hash::AUTHENTICATION_LISTENER_V2
+            || service_hash == service_hash::SESSION_SERVICE_V2
+        {
+            session.protocol_version = Some(2);
+        } else if service_hash == service_hash::AUTHENTICATION_SERVER_V1 {
+            session.protocol_version = Some(1);
+        }
+    }
+
     match service_hash {
         // ConnectionService — same hash in v1 and v2.
         service_hash::CONNECTION_SERVICE => {
             handle_connection_service(state, session, header, method_id, body).await
         }
         // Authentication — v1 (game client) and v2 (desktop app).
-        service_hash::AUTHENTICATION_SERVER_V1 | service_hash::AUTHENTICATION_SERVICE => {
+        service_hash::AUTHENTICATION_SERVER_V1 | service_hash::AUTHENTICATION_SERVICE | service_hash::AUTHENTICATION_SERVICE_V2 => {
             handle_authentication_service(state, session, header, method_id, body).await
         }
         // GameUtilities — v1 (game client) and v2 (desktop app).
@@ -215,7 +230,7 @@ pub async fn dispatch_frame(
             handle_account_service(state, session, header, method_id, body).await
         }
         // SessionService — v2 only (desktop app).
-        service_hash::SESSION_SERVICE => {
+        service_hash::SESSION_SERVICE | service_hash::SESSION_SERVICE_V2 => {
             handle_session_service(state, session, header, method_id, body).await
         }
         // ChallengeNotify — S→C listener, no C→S messages expected.
