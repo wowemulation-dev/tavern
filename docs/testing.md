@@ -97,8 +97,8 @@ INSECURE_COOKIES=1 DATABASE_URL=postgres://tavern:tavern@localhost:5432/tavern \
 
 # Terminal 2 — OAuth/OIDC provider
 DATABASE_URL=postgres://tavern:tavern@localhost:5432/tavern \
-  BIND_ADDR=127.0.0.1:8081 ./target/debug/oauth-server &
-
+  BIND_ADDR=127.0.0.1:8081 ISSUER_URL=http://127.0.0.1:8081 \
+  ./target/debug/oauth-server &
 # Terminal 3 — BGS transport
 DATABASE_URL=postgres://tavern:tavern@localhost:5432/tavern \
   ./target/debug/bgs-server &
@@ -175,21 +175,39 @@ Static endpoints (no auth, DB-backed): `country-list`,
 
 ## 5. OAuth / OIDC
 
-With `oauth-server` on 8081:
+With `oauth-server` on 8081. **The `ISSUER_URL` must match `BIND_ADDR`**
+— oauth2c and other OAuth clients validate the discovery document's
+`issuer` against the URL they queried. The default issuer is
+`http://localhost:8080` (the account-server port); pointing oauth2c at
+8081 while the issuer says 8080 makes the discovery self-inconsistent
+and oauth2c fails with `failed to parse error response`:
 
 ```bash
-# Discovery document
-curl -sf http://127.0.0.1:8081/.well-known/openid-configuration | python3 -m json.tool
+# Discovery document (issuer must read http://127.0.0.1:8081)
+curl -sf http://127.0.0.1:8081/.well-known/openid-configuration \
+  | python3 -c "import sys,json; d=json.load(sys.stdin); print(d['issuer'])"
 
-# Client credentials with Basic auth (validated against oauth2c)
+# Client credentials via oauth2c (Phoenix client from migration 0005)
+oauth2c http://127.0.0.1:8081 \
+  --client-id a7f9b73e4e9c4e01a9c8056cddabff71 \
+  --client-secret 2Lu0QbF5FLrQoLmIDjcPjojlEu4zirF2 \
+  --grant-type client_credentials --auth-method client_secret_basic
+
+# Equivalent raw token request
 curl -sf -X POST http://127.0.0.1:8081/token \
-  -u "<client_id>:<client_secret>" \
+  -u "a7f9b73e4e9c4e01a9c8056cddabff71:2Lu0QbF5FLrQoLmIDjcPjojlEu4zirF2" \
   -d "grant_type=client_credentials"
 ```
 
+The seeded clients' redirect URIs are production URLs (account.battle.net,
+battlenet:// scheme). For a local `authorization_code` + PKCE run with
+oauth2c, register a test client whose redirect URI points at oauth2c's
+callback (default `http://localhost:9876/callback`) and pass
+`--redirect-url` + `--pkce`.
+
 Seeded OAuth clients are in `docs/test-accounts.sql` (migration 0003 seeds
-the Phoenix desktop client). See `docs/oauth-oidc-implementation.md` §Validation
-for the oauth2c matrix.
+the Phoenix desktop client). See `docs/oauth-oidc-implementation.md`
+§Validation for the oauth2c matrix.
 
 The browser flow connects the two servers: the web login mints a ticket
 (`ST`), redirects to `oauth-server` `/authorize`, which validates the ticket

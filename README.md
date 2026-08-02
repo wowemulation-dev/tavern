@@ -207,13 +207,13 @@ DATABASE_URL=postgres://tavern:tavern@localhost:5432/tavern \
 Run the servers:
 
 ```bash
-# OAuth provider (oauth.wowemu.dev)
+# OAuth provider (oauth.wowemu.dev) — issuer must match BIND_ADDR
 DATABASE_URL=postgres://tavern:tavern@localhost:5432/tavern \
+  BIND_ADDR=127.0.0.1:8081 ISSUER_URL=http://127.0.0.1:8081 \
   cargo run -p oauth-server
 
-# Account service (account.wowemu.dev)
-DATABASE_URL=postgres://tavern:tavern@localhost:5432/tavern \
-  BIND_ADDR=127.0.0.1:8081 \
+# Account service (account.wowemu.dev) — INSECURE_COOKIES for local HTTP
+INSECURE_COOKIES=1 DATABASE_URL=postgres://tavern:tavern@localhost:5432/tavern \
   cargo run -p account-server
 
 # BGS transport (default 127.0.0.1:8119; no database needed)
