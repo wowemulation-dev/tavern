@@ -579,10 +579,20 @@ pub async fn get_games_and_subs(
 ) -> Result<Json<serde_json::Value>, AccountError> {
     let account = load_account_protected(&state, &headers).await?;
 
-    // Query game accounts with status and subscription data.
+    // Query game accounts with status and subscription data, plus their
+    // per-game-account license grants and the account-level (fallback)
+    // grants.
     let ga_rows = sqlx::query!(
-        r#"SELECT id, name, region, is_suspended, is_banned, game_time_expires
-        FROM game_accounts WHERE account_id = $1 ORDER BY id"#,
+        r#"SELECT ga.id, ga.name, ga.region, ga.is_suspended, ga.is_banned,
+        ga.game_time_expires,
+        ARRAY_AGG(al.license_id) FILTER (WHERE al.game_account_id = ga.id) AS ga_license_ids,
+        (SELECT COUNT(*) FROM account_licenses a2
+         WHERE a2.account_id = ga.account_id AND a2.game_account_id IS NULL) > 0 AS has_account_licenses
+        FROM game_accounts ga
+        LEFT JOIN account_licenses al ON al.game_account_id = ga.id
+        WHERE ga.account_id = $1
+        GROUP BY ga.id ORDER BY ga.id"#,
+
         account.id
     )
     .fetch_all(&state.pool)
@@ -600,7 +610,13 @@ pub async fn get_games_and_subs(
             let has_game_time = r.game_time_expires
                 .map(|t| t.timestamp_millis() > now_ms / 1000 * 1000)
                 .unwrap_or(false);
-            let status = if r.is_banned || r.is_suspended {
+            // Status mirrors the real surface: Inactive for banned/
+            // suspended or license-less accounts (neither per-game-account
+            // nor account-level grants), Trial with licenses but no active
+            // game time, Good with active game time.
+            let ga_lics = r.ga_license_ids.as_deref().unwrap_or(&[]);
+            let has_licenses = !ga_lics.is_empty() || r.has_account_licenses.unwrap_or(false);
+            let status = if r.is_banned || r.is_suspended || !has_licenses {
                 "Inactive"
             } else if !has_game_time {
                 "Trial"

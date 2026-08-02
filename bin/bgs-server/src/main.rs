@@ -74,6 +74,7 @@ pub struct BgsSession {
     pub game_accounts: Vec<tavern_bgs::GameAccountHandle>,
     pub game_account_info: Vec<GameAccountInfo>,
     pub licenses: Vec<tavern_bgs::AccountLicense>,
+    pub per_game_account_licenses: std::collections::HashMap<i64, Vec<tavern_bgs::AccountLicense>>,
     pub platform: Option<String>,
     pub locale: Option<String>,
     pub build: Option<i32>,
@@ -92,6 +93,7 @@ impl BgsSession {
             game_accounts: Vec::new(),
             game_account_info: Vec::new(),
             licenses: Vec::new(),
+            per_game_account_licenses: std::collections::HashMap::new(),
             platform: None,
             locale: None,
             build: None,
@@ -833,15 +835,27 @@ async fn handle_verify_web_credentials(
         })
         .collect();
 
-    // Load account licenses from the database.
+    // Load licenses: account-level grants plus per-game-account grants.
     let lic_rows = tavern_db::account_licenses::find_by_account(&state.db, account_id).await?;
+    let mut per_game: std::collections::HashMap<i64, Vec<tavern_bgs::AccountLicense>> =
+        std::collections::HashMap::new();
     session.licenses = lic_rows
         .into_iter()
-        .map(|r| tavern_bgs::AccountLicense {
-            id: r.license_id as u32,
-            expires: None,
+        .filter_map(|r| {
+            let lic = tavern_bgs::AccountLicense {
+                id: r.license_id as u32,
+                expires: None,
+            };
+            match r.game_account_id {
+                Some(ga_id) => {
+                    per_game.entry(ga_id).or_default().push(lic);
+                    None // game-account grants do not appear in the account list
+                }
+                None => Some(lic),
+            }
         })
         .collect();
+    session.per_game_account_licenses = per_game;
 
     // Record license metrics.
     if let Some(lc) = LICENSE_COUNTER.get() {
@@ -1395,6 +1409,18 @@ fn build_account_response(
         region: 1,
     });
 
+    // Resolve the license list for a game account: per-account grants
+    // (migration 0022) take precedence; otherwise fall back to the
+    // account-level licenses.
+    let licenses_for = |ga_id: i64| -> Vec<tavern_bgs::AccountLicense> {
+        session
+            .per_game_account_licenses
+            .get(&ga_id)
+            .cloned()
+            .filter(|l| !l.is_empty())
+            .unwrap_or_else(|| session.licenses.clone())
+    };
+
     match method_id {
         method_id::account::RESOLVE_ACCOUNT => {
             // ResolveAccountResponse { AccountId id = 12 }
@@ -1416,9 +1442,8 @@ fn build_account_response(
             };
 
             // Per-game-account GameLevelInfo: each game account carries its
-            // own name, program, and licenses. Today licenses are account-
-            // scoped; when game-account binding lands (migration 0022) this
-            // becomes the per-account license subset.
+            // own licenses (migration 0022) or falls back to the account-
+            // level grants.
             let game_level_info: Vec<GameLevelInfo> = session
                 .game_account_info
                 .iter()
@@ -1429,7 +1454,7 @@ fn build_account_response(
                     is_beta: None,
                     name: Some(g.name.clone()),
                     program: Some(0x576f57),
-                    licenses: session.licenses.clone(),
+                    licenses: licenses_for(g.id),
                     realm_permissions: None,
                 })
                 .collect();
@@ -1504,7 +1529,7 @@ fn build_account_response(
                     is_beta: None,
                     name: Some(g.name.clone()),
                     program: Some(0x576f57),
-                    licenses: session.licenses.clone(),
+                    licenses: licenses_for(g.id),
                     realm_permissions: None,
                 }),
                 game_time_info: Some(GameTimeInfo {

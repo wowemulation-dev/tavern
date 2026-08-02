@@ -226,32 +226,32 @@ INSERT INTO account_licenses (account_id, license_id, level)
 SELECT a.id, lic, 'exact'
 FROM accounts a, (VALUES (1106089), (813186), (179712)) AS l(lic)
 WHERE a.id IN (1001, 1002)
-ON CONFLICT (account_id, license_id) DO NOTHING;
+ON CONFLICT (account_id, license_id) WHERE game_account_id IS NULL DO NOTHING;
 
 -- Dragonflight only: 1003 (player)
 INSERT INTO account_licenses (account_id, license_id, level)
 VALUES (1003, 813186, 'exact')
-ON CONFLICT (account_id, license_id) DO NOTHING;
+ON CONFLICT (account_id, license_id) WHERE game_account_id IS NULL DO NOTHING;
 
 -- Shadowlands only: 1005 (suspended)
 INSERT INTO account_licenses (account_id, license_id, level)
 VALUES (1005, 179712, 'exact')
-ON CONFLICT (account_id, license_id) DO NOTHING;
+ON CONFLICT (account_id, license_id) WHERE game_account_id IS NULL DO NOTHING;
 
 -- Shadowlands + future renewal: 1010 (legacy)
 INSERT INTO account_licenses (account_id, license_id, level)
 VALUES (1010, 179712, 'exact')
-ON CONFLICT (account_id, license_id) DO NOTHING;
+ON CONFLICT (account_id, license_id) WHERE game_account_id IS NULL DO NOTHING;
 
 -- Retail + trial flag: 1007 (trial — no game time)
 INSERT INTO account_licenses (account_id, license_id, level)
 VALUES (1007, 1106089, 'trial')
-ON CONFLICT (account_id, license_id) DO NOTHING;
+ON CONFLICT (account_id, license_id) WHERE game_account_id IS NULL DO NOTHING;
 
 -- Dragonflight + banned: 1008
 INSERT INTO account_licenses (account_id, license_id, level)
 VALUES (1008, 813186, 'exact')
-ON CONFLICT (account_id, license_id) DO NOTHING;
+ON CONFLICT (account_id, license_id) WHERE game_account_id IS NULL DO NOTHING;
 
 -- Classic-only (base game, no retail license): 1009
 -- No license rows — the base WoW game account grants Classic access.

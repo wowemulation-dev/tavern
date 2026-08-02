@@ -173,8 +173,8 @@ def select_first_game_account(ws, game_account_ids):
     The client shows a selection popup when a Battle.net account has
     multiple game accounts with active licenses (AccountState
     game_level_info.licenses). Tavern's seed data models legacy
-    sub-accounts (DSRMAC/DSRBO-style names), so the test client must
-    pick one to continue. LogonResult.game_account_id carries the
+    sub-accounts (legacy pre-Battle.net names like WoW1/WoW2), so the test
+    client must pick one to continue. LogonResult.game_account_id carries the
     offered list; the selection is AuthenticationServer::SelectGameAccount
     (method 9). Names come from AccountService GetAccountState (method 30),
     mirroring how the real client populates the popup."""
