@@ -28,11 +28,11 @@ podman ps --filter name=tavern-db --format "{{.Names}} {{.Status}}"
 ```bash
 DATABASE_URL=postgres://tavern:tavern@localhost:5432/tavern \
   cargo sqlx migrate run --source crates/tavern-db/migrations
-This applies all migrations (currently 22): accounts, oauth, credentials,
+This applies all migrations (currently 23): accounts, oauth, credentials,
 game accounts, bgs sessions, catalog (licenses/products/rules), countries,
 privacy settings, account connections, communication preferences, locales,
-email-verification tokens, countries alpha-2, and game-account license
-binding.
+email-verification tokens, countries alpha-2, game-account license
+binding, and mandatory birth dates.
 ### 1.2 Seed Data
 
 ```bash
@@ -88,14 +88,17 @@ curl -sf http://127.0.0.1:1080/api/messages | python3 -c \
 
 ## 2. Reference Accounts
 
-| Email | Password | Account ID | Notes |
-| `test@example.com` | `password` | 1001 | Full retail licenses, active sub |
-| `admin@bnet.local` | `123456` | 1002 | Full retail, EU region |
-| `player@example.org` | `Correct Horse Battery Staple` | 1003 | Dragonflight only |
-| `empty@example.com` | (see sql) | 1007 | Retail license, trial (no game time) |
-| `numeric@example.com` | (see sql) | 1008 | Banned game account |
+| Email | Password | Account ID | Country | Notes |
+|---|---|---|---|---|
+| `test@example.com` | `password` | 1001 | USA | Full retail licenses, active sub, US region |
+| `admin@bnet.local` | `123456` | 1002 | DEU | Full retail, EU region, authenticator |
+| `player@example.org` | `Correct Horse Battery Staple` | 1003 | USA | Dragonflight only, active sub |
+| `empty@example.com` | (see sql) | 1007 | CHN | Retail license, trial (no game time), CN region |
+| `numeric@example.com` | (see sql) | 1008 | USA | Banned game account |
 
 All use fixed salt (32 zero bytes) and 15000 PBKDF2 iterations for SRP v2.
+Each seed account carries a consistent country, region, locale, first/last
+name, and a birth date over the minimum age (all adult).
 
 ## 3. Start the Servers
 

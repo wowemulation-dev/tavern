@@ -6,8 +6,8 @@
 --
 
 -- 'test@example.com' (password: 'password')
-INSERT INTO accounts (id, email, country_code, battletag)
-VALUES (1001, 'test@example.com', 'THA', 'Tester#1001')
+INSERT INTO accounts (id, email, country_code, battletag, first_name, last_name, birth_date)
+VALUES (1001, 'test@example.com', 'USA', 'Tester#1001', 'Test', 'User', '1988-03-14')
 ON CONFLICT (email) DO UPDATE SET id = 1001;
 
 INSERT INTO credentials (account_id, srp_salt, srp_verifier, srp_iterations, srp_version, sha_pass_hash)
@@ -26,8 +26,8 @@ VALUES (1001, '1001#1')
 ON CONFLICT (account_id, name) DO NOTHING;
 
 -- 'admin@bnet.local' (password: '123456')
-INSERT INTO accounts (id, email, country_code, battletag)
-VALUES (1002, 'admin@bnet.local', 'THA', 'Tester#1002')
+INSERT INTO accounts (id, email, country_code, battletag, first_name, last_name, birth_date)
+VALUES (1002, 'admin@bnet.local', 'DEU', 'Tester#1002', 'Admin', 'Benetz', '1990-06-21')
 ON CONFLICT (email) DO UPDATE SET id = 1002;
 
 INSERT INTO credentials (account_id, srp_salt, srp_verifier, srp_iterations, srp_version, sha_pass_hash)
@@ -46,8 +46,8 @@ VALUES (1002, '1002#1')
 ON CONFLICT (account_id, name) DO NOTHING;
 
 -- 'player@example.org' (password: 'Correct Horse Battery Staple')
-INSERT INTO accounts (id, email, country_code, battletag)
-VALUES (1003, 'player@example.org', 'THA', 'Tester#1003')
+INSERT INTO accounts (id, email, country_code, battletag, first_name, last_name, birth_date)
+VALUES (1003, 'player@example.org', 'USA', 'Tester#1003', 'Player', 'One', '1991-11-02')
 ON CONFLICT (email) DO UPDATE SET id = 1003;
 
 INSERT INTO credentials (account_id, srp_salt, srp_verifier, srp_iterations, srp_version, sha_pass_hash)
@@ -66,8 +66,8 @@ VALUES (1003, '1003#1')
 ON CONFLICT (account_id, name) DO NOTHING;
 
 -- 'user@example.com' (password: 'MixedCasePassword')
-INSERT INTO accounts (id, email, country_code, battletag)
-VALUES (1004, 'user@example.com', 'THA', 'Tester#1004')
+INSERT INTO accounts (id, email, country_code, battletag, first_name, last_name, birth_date)
+VALUES (1004, 'user@example.com', 'KOR', 'Tester#1004', 'Min', 'Kim', '1992-01-15')
 ON CONFLICT (email) DO UPDATE SET id = 1004;
 
 INSERT INTO credentials (account_id, srp_salt, srp_verifier, srp_iterations, srp_version, sha_pass_hash)
@@ -86,8 +86,8 @@ VALUES (1004, '1004#1')
 ON CONFLICT (account_id, name) DO NOTHING;
 
 -- 'guest@bnet.local' (password: 'p@ssw0rd!#$%^&*()')
-INSERT INTO accounts (id, email, country_code, battletag)
-VALUES (1005, 'guest@bnet.local', 'THA', 'Tester#1005')
+INSERT INTO accounts (id, email, country_code, battletag, first_name, last_name, birth_date)
+VALUES (1005, 'guest@bnet.local', 'USA', 'Tester#1005', 'Guest', 'Suspended', '1985-09-30')
 ON CONFLICT (email) DO UPDATE SET id = 1005;
 
 INSERT INTO credentials (account_id, srp_salt, srp_verifier, srp_iterations, srp_version, sha_pass_hash)
@@ -106,8 +106,8 @@ VALUES (1005, '1005#1')
 ON CONFLICT (account_id, name) DO NOTHING;
 
 -- 'a@b.cd' (password: 'x')
-INSERT INTO accounts (id, email, country_code, battletag)
-VALUES (1006, 'a@b.cd', 'THA', 'Tester#1006')
+INSERT INTO accounts (id, email, country_code, battletag, first_name, last_name, birth_date)
+VALUES (1006, 'a@b.cd', 'GBR', 'Tester#1006', 'Expired', 'User', '1993-04-11')
 ON CONFLICT (email) DO UPDATE SET id = 1006;
 
 INSERT INTO credentials (account_id, srp_salt, srp_verifier, srp_iterations, srp_version, sha_pass_hash)
@@ -126,8 +126,8 @@ VALUES (1006, '1006#1')
 ON CONFLICT (account_id, name) DO NOTHING;
 
 -- 'empty@example.com' (password: '')
-INSERT INTO accounts (id, email, country_code, battletag)
-VALUES (1007, 'empty@example.com', 'THA', 'Tester#1007')
+INSERT INTO accounts (id, email, country_code, battletag, first_name, last_name, birth_date)
+VALUES (1007, 'empty@example.com', 'CHN', 'Tester#1007', 'Trial', 'User', '1994-07-19')
 ON CONFLICT (email) DO UPDATE SET id = 1007;
 
 INSERT INTO credentials (account_id, srp_salt, srp_verifier, srp_iterations, srp_version, sha_pass_hash)
@@ -146,8 +146,8 @@ VALUES (1007, '1007#1')
 ON CONFLICT (account_id, name) DO NOTHING;
 
 -- 'numeric@example.com' (password: '01234567890123456789')
-INSERT INTO accounts (id, email, country_code, battletag)
-VALUES (1008, 'numeric@example.com', 'THA', 'Tester#1008')
+INSERT INTO accounts (id, email, country_code, battletag, first_name, last_name, birth_date)
+VALUES (1008, 'numeric@example.com', 'USA', 'Tester#1008', 'Numeric', 'Banned', '1987-12-05')
 ON CONFLICT (email) DO UPDATE SET id = 1008;
 
 INSERT INTO credentials (account_id, srp_salt, srp_verifier, srp_iterations, srp_version, sha_pass_hash)
@@ -166,8 +166,8 @@ VALUES (1008, '1008#1')
 ON CONFLICT (account_id, name) DO NOTHING;
 
 -- 'utf8@example.com' (password: 'üñîçøé')
-INSERT INTO accounts (id, email, country_code, battletag)
-VALUES (1009, 'utf8@example.com', 'THA', 'Tester#1009')
+INSERT INTO accounts (id, email, country_code, battletag, first_name, last_name, birth_date)
+VALUES (1009, 'utf8@example.com', 'TWN', 'Tester#1009', 'Classic', 'User', '1995-02-23')
 ON CONFLICT (email) DO UPDATE SET id = 1009;
 
 INSERT INTO credentials (account_id, srp_salt, srp_verifier, srp_iterations, srp_version, sha_pass_hash)
@@ -186,8 +186,8 @@ VALUES (1009, '1009#1')
 ON CONFLICT (account_id, name) DO NOTHING;
 
 -- 'longpass@example.com' (password: 'QQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQ')
-INSERT INTO accounts (id, email, country_code, battletag)
-VALUES (1010, 'longpass@example.com', 'THA', 'Tester#1010')
+INSERT INTO accounts (id, email, country_code, battletag, first_name, last_name, birth_date)
+VALUES (1010, 'longpass@example.com', 'DEU', 'Tester#1010', 'Legacy', 'User', '1986-08-17')
 ON CONFLICT (email) DO UPDATE SET id = 1010;
 
 INSERT INTO credentials (account_id, srp_salt, srp_verifier, srp_iterations, srp_version, sha_pass_hash)
@@ -278,7 +278,14 @@ WHERE account_id = 1008;
 -- Trial: 1007 has license but no game_time_expires (zero time).
 
 -- Account region assignments (1=US, 2=EU, 3=KR, 4=TW, 5=CN).
--- Classic Titan is limited to CN-region accounts only.
+-- Account locale per country (mirrors locale::country_to_locale).
+UPDATE accounts SET locale = 'enUS' WHERE id IN (1001, 1003, 1005, 1008);  -- USA
+UPDATE accounts SET locale = 'deDE' WHERE id IN (1002, 1010);              -- DEU
+UPDATE accounts SET locale = 'koKR' WHERE id = 1004;                        -- KOR
+UPDATE accounts SET locale = 'enGB' WHERE id = 1006;                        -- GBR
+UPDATE accounts SET locale = 'zhCN' WHERE id = 1007;                        -- CHN
+UPDATE accounts SET locale = 'zhTW' WHERE id = 1009;                        -- TWN
+
 UPDATE accounts SET region = 1 WHERE id = 1001;  -- test: US
 UPDATE accounts SET region = 2 WHERE id = 1002;  -- admin: EU
 UPDATE accounts SET region = 1 WHERE id = 1003;  -- player: US
