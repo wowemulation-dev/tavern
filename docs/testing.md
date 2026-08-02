@@ -1,0 +1,289 @@
+# Testing Tavern End to End
+
+This document is the full verified process for testing Tavern: from a fresh
+database through the web interface and simulated game-client interactions.
+
+## 0. Prerequisites
+
+- `podman` (Postgres 16 container)
+- `cargo` / `mise` (Rust toolchain, edition 2024)
+- `uv` (Python tooling for load-test scripts)
+- `playwright-cli` (browser automation, optional but recommended for UI tests)
+
+## 1. Fresh Database
+
+The `dev/db.sh` wrapper manages a Postgres 16 container named `tavern-db` on
+`127.0.0.1:5432`.
+
+```bash
+# Reset: down, delete volume, up (a fresh empty database)
+bash dev/db.sh reset
+
+# Verify the container is up
+podman ps --filter name=tavern-db --format "{{.Names}} {{.Status}}"
+```
+
+### 1.1 Migrations
+
+```bash
+DATABASE_URL=postgres://tavern:tavern@localhost:5432/tavern \
+  cargo sqlx migrate run --source crates/tavern-db/migrations
+```
+
+This applies all migrations (currently 18): accounts, oauth, credentials,
+game accounts, bgs sessions, catalog (licenses/products/rules), countries,
+privacy settings, account connections, communication preferences.
+
+### 1.2 Seed Data
+
+```bash
+# Reference accounts (1001-1010) with credentials, game accounts, licenses,
+# regions, suspension/game-time scenarios, and authenticator flags.
+podman exec -i tavern-db psql -U tavern -d tavern < docs/test-accounts.sql
+
+# BGS service tickets (required for VerifyWebCredentials)
+podman exec tavern-db psql -U tavern -d tavern << 'SQL'
+INSERT INTO service_tickets (st, account_id, region, expires_at)
+SELECT 'BTEST-' || generate_series, 1001, 1, NOW() + interval '24 hours'
+FROM generate_series(1, 50);
+SQL
+
+# Optional: load-test accounts lt{0..N-1}@loadtest.local (password: loadtest)
+uv run python load-test/seed-loadtest-accounts.py --count 200 | \
+  podman exec -i tavern-db psql -U tavern -d tavern
+```
+
+Verify the catalog:
+
+```bash
+podman exec tavern-db psql -U tavern -d tavern -c \
+  "SELECT license_id, description FROM catalog_licenses ORDER BY license_id;"
+```
+
+Expected: 3 production retail licenses (`179712` Shadowlands, `813186`
+Dragonflight, `1106089` The War Within) plus 4 base products in
+`catalog_products` (WoW/retail and the three Classic variants).
+
+## 2. Reference Accounts
+
+| Email | Password | Account ID | Notes |
+|---|---|---|---|
+| `test@example.com` | `password` | 1001 | Full retail licenses, active sub |
+| `admin@bnet.local` | `123456` | 1002 | Full retail, EU region |
+| `player@example.org` | `Correct Horse Battery Staple` | 1003 | Dragonflight only |
+| `empty@example.com` | (see sql) | 1007 | Retail license, trial (no game time) |
+| `numeric@example.com` | (see sql) | 1008 | Banned game account |
+
+All use fixed salt (32 zero bytes) and 15000 PBKDF2 iterations for SRP v2.
+
+## 3. Start the Servers
+
+Three binaries share the account database. Ports:
+
+| Service | Port | Env |
+|---|---|---|
+| `account-server` | 8080 | `DATABASE_URL`, `INSECURE_COOKIES` |
+| `oauth-server` | 8081 | `DATABASE_URL`, `BIND_ADDR=127.0.0.1:8081` |
+| `bgs-server` | 8119 (WS), 1119 (TCP) | `DATABASE_URL` |
+
+**Important:** for local testing over plain HTTP, start `account-server` with
+`INSECURE_COOKIES=1`. Without it, the SESSIONID/XSRF cookies carry the
+`Secure` attribute and the browser drops them, breaking web login.
+
+```bash
+# Terminal 1 — account web + management API + login UI
+INSECURE_COOKIES=1 DATABASE_URL=postgres://tavern:tavern@localhost:5432/tavern \
+  ./target/debug/account-server &
+
+# Terminal 2 — OAuth/OIDC provider
+DATABASE_URL=postgres://tavern:tavern@localhost:5432/tavern \
+  BIND_ADDR=127.0.0.1:8081 ./target/debug/oauth-server &
+
+# Terminal 3 — BGS transport
+DATABASE_URL=postgres://tavern:tavern@localhost:5432/tavern \
+  ./target/debug/bgs-server &
+```
+
+Build first if the binaries are stale:
+
+```bash
+DATABASE_URL=postgres://tavern:tavern@localhost:5432/tavern \
+  cargo build -p account-server -p oauth-server -p bgs-server
+```
+
+## 4. Account Web Interface
+
+### 4.1 Headless API smoke test
+
+```bash
+# Static endpoint (no auth)
+curl -sf http://localhost:8080/api/location/country-list \
+  | python3 -c "import sys,json; print(f'{len(json.load(sys.stdin))} countries')"
+# Expected: 244 countries
+
+# Account endpoint (X-Account-Id header works without a session for GET /api/user)
+curl -sf http://localhost:8080/api/user -H "X-Account-Id: 1001"
+```
+
+### 4.2 Full browser login (playwright-cli)
+
+```bash
+playwright-cli open --headed http://localhost:8080/login/en/
+playwright-cli snapshot                      # shows Email/Phone field
+playwright-cli fill e7 "test@example.com" --submit
+playwright-cli snapshot                      # shows Welcome Back + Password field
+playwright-cli fill f1e8 "password" --submit
+# Redirects to /overview with "Tester#1001" in the header
+```
+
+The SRP login requires the Askama template expression
+`{{ srp6a_js|safe }}` to render the client-side SRP library. If the login
+silently returns to the password page, check the rendered page for the
+literal text `srp6a_js | safe;` (broken template) instead of the JavaScript.
+
+### 4.3 Verify the pages
+
+| Page | Nav link | Expects |
+|---|---|---|
+| Overview | Overview | Account details, security status |
+| Games & Subs | Games & Subs | Game account `1001#1`, World of Warcraft, US, Good, Subscription active |
+| Security | Security | Authenticator/security fields |
+| Account Details | Account Details | Profile fields |
+| Privacy | Privacy | Communication settings (marketing off, etc.) |
+
+```bash
+playwright-cli snapshot   # inspect rendered DOM after clicking each nav link
+```
+
+### 4.4 API endpoints behind the session
+
+The authenticated SPA calls these (each requires the `XSRF-TOKEN` cookie
+and `X-XSRF-TOKEN` header, which the SPA's `api()` wrapper sets
+automatically):
+
+- `GET /api/games-and-subs` — game accounts + subscriptions
+- `GET /api/classic-games` — legacy CD-key titles
+- `GET /api/overview` — security status + account summary
+- `GET /api/user` — account identity
+- `GET /api/privacy` / `GET /api/privacy/profile` — privacy settings
+- `GET /api/communication-preferences` — comm preferences
+- `GET /api/security` — authenticator, SMS, active logins
+
+Static endpoints (no auth, DB-backed): `country-list`,
+`country-age-of-adulthood-map`, `details/battletag/rules`,
+`game-account/creation/rules`.
+
+## 5. OAuth / OIDC
+
+With `oauth-server` on 8081:
+
+```bash
+# Discovery document
+curl -sf http://127.0.0.1:8081/.well-known/openid-configuration | python3 -m json.tool
+
+# Client credentials with Basic auth (validated against oauth2c)
+curl -sf -X POST http://127.0.0.1:8081/token \
+  -u "<client_id>:<client_secret>" \
+  -d "grant_type=client_credentials"
+```
+
+Seeded OAuth clients are in `docs/test-accounts.sql` (migration 0003 seeds
+the Phoenix desktop client). See `docs/oauth-oidc-implementation.md` §Validation
+for the oauth2c matrix.
+
+The browser flow connects the two servers: the web login mints a ticket
+(`ST`), redirects to `oauth-server` `/authorize`, which validates the ticket
+and issues an authorization code; the callback at `account-server`
+`/callback/oauth2/code/account-settings` exchanges it for a management
+session (SESSIONID + XSRF-TOKEN cookies).
+
+## 6. Simulated Game-Client Interactions
+
+### 6.1 SRP web login (dev script)
+
+```bash
+python3 dev/srp_auth_client.py --server http://127.0.0.1:8080 \
+  --email test@example.com --password password
+# Expected: Authentication successful, login ticket US-<hex>-1001
+```
+
+### 6.2 BGS transport (load-test clients)
+
+All under `load-test/`, run via `uv`:
+
+```bash
+cd load-test
+
+# Logon only: Connect + Logon
+uv run python bgs-client.py --flow logon
+
+# Full auth: Connect + Logon + VerifyWebCredentials + SSO + RestoreSession
+uv run python bgs-client.py --flow full
+
+# Restore a session with a prior SSO token
+uv run python bgs-client.py --flow restore --sso-id <HEX>
+
+# Character flow: full auth + realm list + character list
+uv run python bgs-client.py --flow character
+
+# Queue test: MAX_BGS_LOGINS=1, one client holds the slot
+MAX_BGS_LOGINS=1 QUEUE_CLIENTS=3 QUEUE_HOLD_SECS=3 \
+  uv run python bgs-queue-test.py
+
+# Benchmark: 200 clients, 50 concurrent
+MAX_BGS_LOGINS=5000 uv run python bgs-queue-test.py \
+  --count 200 --concurrency 50 --hold-secs 0
+```
+
+The BGS client detects `ForceDisconnect` frames (banned/suspended/expired
+accounts) and prints the `bgs.protocol.Result` code with a human-readable
+label instead of crashing.
+
+### 6.3 Login enforcement scenarios
+
+Seed accounts cover unhappy paths (see `docs/test-accounts.sql`):
+
+| Scenario | Account | ForceDisconnect code |
+|---|---|---|
+| Banned | `numeric@example.com` (1008) | 52 ERROR_GAME_ACCOUNT_BANNED |
+| Suspended | `guest@bnet.local` (1005) | 33 ERROR_GAME_ACCOUNT_SUSPENDED |
+| Expired game time | `a@b.cd` (1006) | 30 ERROR_GAME_ACCOUNT_NO_TIME |
+
+To exercise these with `bgs-client.py`, point the `BTEST-1` ticket at the
+account in question:
+
+```bash
+podman exec tavern-db psql -U tavern -d tavern -c \
+  "DELETE FROM service_tickets WHERE st='BTEST-1'; \
+   INSERT INTO service_tickets (st, account_id, region, expires_at) \
+   VALUES ('BTEST-1', 1008, 1, NOW() + interval '24 hours');"
+uv run python bgs-client.py --flow full
+# Expect: ForceDisconnect: banned (account banned)
+```
+
+### 6.4 Authenticator (2FA)
+
+Account `1002` (`admin@bnet.local`) has `has_authenticator = TRUE`. The
+login returns `AUTHENTICATOR` state; the test clients submit the placeholder
+code `12345678`:
+
+```bash
+python3 dev/srp_auth_client.py --server http://127.0.0.1:8080 \
+  --email admin@bnet.local --password 123456
+```
+
+## 7. QA Gates
+
+```bash
+# Lint
+cargo clippy --workspace --all-targets -- -D warnings
+
+# Tests (requires the DB running and seeded)
+DATABASE_URL=postgres://tavern:tavern@localhost:5432/tavern \
+  cargo test --workspace
+
+# Python lint
+ruff check --config load-test/pyproject.toml dev/*.py load-test/*.py
+```
+
+All three must pass with zero failures before committing.

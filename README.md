@@ -254,6 +254,7 @@ For implementation details, see the documentation:
 - [Protocol Overview](docs/protocol-overview.md)
 - [OAuth / OIDC Implementation](docs/oauth-oidc-implementation.md)
 - [SRP6a Implementation](docs/srp.md)
+- [Testing End to End](docs/testing.md)
 
 ## License
 

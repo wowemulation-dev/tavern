@@ -1,5 +1,8 @@
 # Test Data
 
+> Full walkthrough of the testing process (fresh DB, web UI, OAuth,
+> simulated clients): [Testing End to End](testing.md).
+
 ## Quick Start
 
 ```bash
