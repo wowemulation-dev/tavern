@@ -128,6 +128,15 @@ pub fn router(state: std::sync::Arc<AppState>) -> Router {
         .route("/api/security/password", post(security::change_password))
         .route("/api/privacy", get(api::get_privacy))
         .route("/api/privacy/profile", get(api::get_privacy_profile))
+        .route("/api/privacy/data", get(api::get_privacy_data).put(api::put_privacy_data))
+        .route("/api/privacy/social", get(api::get_privacy_social).put(api::put_privacy_social))
+        .route("/api/communication-preferences", get(api::get_communication_preferences))
+        .route(
+            "/api/communication-preferences/supported-locales",
+            get(api::get_communication_supported_locales),
+        )
+        .route("/api/email/confirm", post(api::post_email_confirm))
+        .route("/api/rum", get(api::get_rum))
         .route("/api/passkeys", get(api::get_passkeys))
         .route("/api/approvals", get(api::get_approvals))
         .route(

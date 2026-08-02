@@ -329,6 +329,173 @@ pub async fn get_privacy_profile(
     })))
 }
 
+/// GET /api/privacy/data — third-party data sharing flag.
+pub async fn get_privacy_data(
+    State(state): State<Arc<crate::AppState>>,
+    headers: axum::http::HeaderMap,
+) -> Result<Json<serde_json::Value>, AccountError> {
+    let account = load_account_protected(&state, &headers).await?;
+    let sharing: bool = sqlx::query_scalar!(
+        r#"SELECT enable_third_party_sharing FROM privacy_settings WHERE account_id = $1"#,
+        account.id
+    )
+    .fetch_optional(&state.pool)
+    .await
+    .map_err(|e| AccountError::Internal(format!("DB: {e}")))?
+    .unwrap_or(false);
+    Ok(Json(serde_json::json!({ "thirdPartySharing": sharing })))
+}
+
+/// PUT /api/privacy/data — update third-party data sharing.
+pub async fn put_privacy_data(
+    State(state): State<Arc<crate::AppState>>,
+    headers: axum::http::HeaderMap,
+    Json(body): Json<serde_json::Value>,
+) -> Result<impl IntoResponse, AccountError> {
+    let account = load_account_protected(&state, &headers).await?;
+    let sharing = body["thirdPartySharing"].as_bool().unwrap_or(false);
+    sqlx::query!(
+        r#"INSERT INTO privacy_settings (account_id, enable_third_party_sharing)
+        VALUES ($1, $2)
+        ON CONFLICT (account_id) DO UPDATE SET enable_third_party_sharing = $2"#,
+        account.id,
+        sharing,
+    )
+    .execute(&state.pool)
+    .await
+    .map_err(|e| AccountError::Internal(format!("DB: {e}")))?;
+    Ok(StatusCode::OK)
+}
+
+/// GET /api/privacy/social — chat/voice/real-id settings.
+pub async fn get_privacy_social(
+    State(state): State<Arc<crate::AppState>>,
+    headers: axum::http::HeaderMap,
+) -> Result<Json<serde_json::Value>, AccountError> {
+    let account = load_account_protected(&state, &headers).await?;
+    let p = sqlx::query!(
+        r#"SELECT enable_text_chat, enable_private_text_chat, only_allow_friend_whispers,
+        enable_voice_chat, enable_voice_chat_speak, enable_friends_management,
+        enable_groups, enable_real_id, enable_friends_of_friends, show_real_id
+        FROM privacy_settings WHERE account_id = $1"#,
+        account.id,
+    )
+    .fetch_optional(&state.pool)
+    .await
+    .map_err(|e| AccountError::Internal(format!("DB: {e}")))?;
+    let resp = if let Some(p) = p {
+        serde_json::json!({
+            "enableTextChat": p.enable_text_chat,
+            "enableVoiceChat": p.enable_voice_chat,
+            "enableVoiceChatSpeak": p.enable_voice_chat_speak,
+            "enableFriendsManagement": p.enable_friends_management,
+            "enableFriendsOfFriends": p.enable_friends_of_friends,
+            "enableRealId": p.enable_real_id,
+            "showRealId": p.show_real_id,
+            "enableGroups": p.enable_groups,
+            "onlyAllowFriendWhispers": p.only_allow_friend_whispers,
+            "enablePrivateTextChat": p.enable_private_text_chat,
+        })
+    } else {
+        serde_json::json!({})
+    };
+    Ok(Json(resp))
+}
+
+/// PUT /api/privacy/social — update chat/voice/real-id settings.
+pub async fn put_privacy_social(
+    State(state): State<Arc<crate::AppState>>,
+    headers: axum::http::HeaderMap,
+    Json(body): Json<serde_json::Value>,
+) -> Result<impl IntoResponse, AccountError> {
+    let account = load_account_protected(&state, &headers).await?;
+    sqlx::query!(
+        r#"INSERT INTO privacy_settings (account_id, enable_text_chat, enable_voice_chat,
+        enable_voice_chat_speak, enable_friends_management, enable_friends_of_friends,
+        enable_real_id, show_real_id, enable_groups, only_allow_friend_whispers,
+        enable_private_text_chat)
+        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
+        ON CONFLICT (account_id) DO UPDATE SET
+          enable_text_chat = $2, enable_voice_chat = $3, enable_voice_chat_speak = $4,
+          enable_friends_management = $5, enable_friends_of_friends = $6,
+          enable_real_id = $7, show_real_id = $8, enable_groups = $9,
+          only_allow_friend_whispers = $10, enable_private_text_chat = $11"#,
+        account.id,
+        body["enableTextChat"].as_bool().unwrap_or(true),
+        body["enableVoiceChat"].as_bool().unwrap_or(false),
+        body["enableVoiceChatSpeak"].as_bool().unwrap_or(false),
+        body["enableFriendsManagement"].as_bool().unwrap_or(true),
+        body["enableFriendsOfFriends"].as_bool().unwrap_or(false),
+        body["enableRealId"].as_bool().unwrap_or(true),
+        body["showRealId"].as_bool().unwrap_or(true),
+        body["enableGroups"].as_bool().unwrap_or(true),
+        body["onlyAllowFriendWhispers"].as_bool().unwrap_or(true),
+        body["enablePrivateTextChat"].as_bool().unwrap_or(true),
+    )
+    .execute(&state.pool)
+    .await
+    .map_err(|e| AccountError::Internal(format!("DB: {e}")))?;
+    Ok(StatusCode::OK)
+}
+
+/// GET /api/communication-preferences/supported-locales — public.
+pub async fn get_communication_supported_locales(
+    State(state): State<Arc<crate::AppState>>,
+) -> impl IntoResponse {
+    let locales: Vec<String> = sqlx::query_scalar!(
+        r#"SELECT locale FROM supported_locales ORDER BY sort_order"#,
+    )
+    .fetch_all(&state.pool)
+    .await
+    .unwrap_or_default();
+    Json(locales)
+}
+
+/// POST /api/email/confirm — confirm the account email with a token.
+pub async fn post_email_confirm(
+    State(state): State<Arc<crate::AppState>>,
+    headers: axum::http::HeaderMap,
+    Json(body): Json<serde_json::Value>,
+) -> Result<impl IntoResponse, AccountError> {
+    let account = load_account_protected(&state, &headers).await?;
+    let token = body["token"]
+        .as_str()
+        .ok_or_else(|| AccountError::BadRequest("missing token".into()))?;
+    let row = sqlx::query!(
+        r#"SELECT account_id, expires_at FROM email_confirm_tokens
+        WHERE token = $1 AND account_id = $2"#,
+        token,
+        account.id,
+    )
+    .fetch_optional(&state.pool)
+    .await
+    .map_err(|e| AccountError::Internal(format!("DB: {e}")))?;
+    let row = row.ok_or(AccountError::BadRequest("invalid or expired token".into()))?;
+    if row.expires_at < chrono::Utc::now() {
+        return Err(AccountError::BadRequest("token expired".into()));
+    }
+    sqlx::query!(
+        r#"UPDATE accounts SET email_verified = TRUE WHERE id = $1"#,
+        account.id,
+    )
+    .execute(&state.pool)
+    .await
+    .map_err(|e| AccountError::Internal(format!("DB: {e}")))?;
+    sqlx::query!(
+        r#"DELETE FROM email_confirm_tokens WHERE token = $1"#,
+        token,
+    )
+    .execute(&state.pool)
+    .await
+    .map_err(|e| AccountError::Internal(format!("DB: {e}")))?;
+    Ok(StatusCode::OK)
+}
+
+/// GET /api/rum — Real User Monitoring telemetry (public beacon).
+pub async fn get_rum() -> impl IntoResponse {
+    Json(serde_json::json!({ "enabled": false }))
+}
+
 pub async fn get_overview(
     State(state): State<Arc<crate::AppState>>,
     headers: axum::http::HeaderMap,
