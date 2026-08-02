@@ -28,10 +28,11 @@ podman ps --filter name=tavern-db --format "{{.Names}} {{.Status}}"
 ```bash
 DATABASE_URL=postgres://tavern:tavern@localhost:5432/tavern \
   cargo sqlx migrate run --source crates/tavern-db/migrations
-This applies all migrations (currently 20): accounts, oauth, credentials,
+This applies all migrations (currently 22): accounts, oauth, credentials,
 game accounts, bgs sessions, catalog (licenses/products/rules), countries,
-privacy settings, account connections, communication preferences, locales
-and email-verification tokens.
+privacy settings, account connections, communication preferences, locales,
+email-verification tokens, countries alpha-2, and game-account license
+binding.
 ### 1.2 Seed Data
 
 ```bash
@@ -328,8 +329,7 @@ cd load-test
 # Logon only: Connect + Logon
 uv run python bgs-client.py --flow logon
 
-# Full auth: Connect + Logon + VerifyWebCredentials + SSO + RestoreSession
-# Full auth: Connect + Logon + VerifyWebCredentials + SSO + RestoreSession.
+# Full auth: Connect + Logon + VerifyWebCredentials + account state + SSO.
 # Tickets are single-use — mint a fresh one per run.
 uv run python bgs-client.py --flow full --ticket "$(bash ../dev/ticket.sh 1001)"
 
@@ -337,8 +337,10 @@ uv run python bgs-client.py --flow full --ticket "$(bash ../dev/ticket.sh 1001)"
 uv run python bgs-client.py --flow restore --sso-id <HEX>
 
 # Character flow: full auth + realm list + character list
-# When multiple game accounts are offered, the client selects the first
-# (mirrors the real client's SelectGameAccount popup).
+# The client replays the real login gate: GetAccountState (30) +
+# GetGameAccountState (31) for the selected game account. The real
+# 1.13.2 client never sends SelectGameAccount — selection is local and
+# the realm join carries it.
 uv run python bgs-client.py --flow character --ticket "$(bash ../dev/ticket.sh 1001)"
 
 # Queue test: restart bgs-server with MAX_BGS_LOGINS=1, then
