@@ -76,7 +76,6 @@ pub struct BgsSession {
     pub locale: Option<String>,
     pub build: Option<i32>,
     pub queued: bool,
-    /// BGS protocol version: 1 = v1 (1.13.2), 2 = v2 (1.14.0). None = not yet detected.
     pub protocol_version: Option<u8>,
 }
 
@@ -214,9 +213,18 @@ async fn handle_connection(ws: WebSocket, state: Arc<BgsState>) {
     if let Some(aid) = session._account_id {
         state.active_accounts.remove_if(&aid, |_, sid| sid == &session_id);
     }
+    // Decrement the active login counter. Use a saturating decrement so an
+    // uncounted connection (e.g. a restore-session or queued connection that
+    // never incremented) cannot wrap the counter to u64::MAX and wedge the
+    // login queue.
     state
         .active_logins
-        .fetch_sub(1, std::sync::atomic::Ordering::AcqRel);
+        .fetch_update(
+            std::sync::atomic::Ordering::AcqRel,
+            std::sync::atomic::Ordering::Acquire,
+            |v| Some(v.saturating_sub(1)),
+        )
+        .unwrap_or_default();
     dequeue_next(&state);
     info!(session_id, "BGS connection ended");
 }

@@ -289,3 +289,6 @@ UPDATE accounts SET region = 5 WHERE id = 1007;  -- trial: CN
 UPDATE accounts SET region = 1 WHERE id = 1008;  -- banned: US
 UPDATE accounts SET region = 4 WHERE id = 1009;  -- classic-only: TW
 UPDATE accounts SET region = 2 WHERE id = 1010;  -- legacy: EU
+
+-- Authenticator (2FA) on admin@bnet.local for the 2FA login flow.
+UPDATE accounts SET has_authenticator = TRUE WHERE id = 1002;

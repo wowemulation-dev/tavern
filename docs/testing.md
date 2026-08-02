@@ -226,10 +226,10 @@ uv run python bgs-client.py --flow restore --sso-id <HEX>
 # Character flow: full auth + realm list + character list
 uv run python bgs-client.py --flow character
 
-# Queue test: MAX_BGS_LOGINS=1, one client holds the slot
-MAX_BGS_LOGINS=1 QUEUE_CLIENTS=3 QUEUE_HOLD_SECS=3 \
-  uv run python bgs-queue-test.py
-
+# Queue test: restart bgs-server with MAX_BGS_LOGINS=1, then
+# run 3 clients with the first holding the slot for 3s
+MAX_BGS_LOGINS=1 uv run python bgs-queue-test.py \
+  --count 3 --hold-secs 3
 # Benchmark: 200 clients, 50 concurrent
 MAX_BGS_LOGINS=5000 uv run python bgs-queue-test.py \
   --count 200 --concurrency 50 --hold-secs 0
