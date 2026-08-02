@@ -63,6 +63,10 @@ pub struct AppState {
     pub region: String,
     /// Cookie domain for SSO cookies (empty for localhost, "wowemu.dev" for deployment).
     pub cookie_domain: String,
+    /// Public base URL for links this server emits (welcome email, authenticator
+    /// next_url). Defaults to the local dev URL; override with ACCOUNT_BASE_URL
+    /// in deployments.
+    pub base_url: String,
 }
 
 /// A pending SRP challenge awaiting the client's proof.
@@ -217,6 +221,8 @@ pub fn app_state(pool: sqlx::PgPool, signing_key_pem: String) -> std::sync::Arc<
         signing_key_pem,
         region: "US".to_string(),
         cookie_domain: String::new(),
+        base_url: std::env::var("ACCOUNT_BASE_URL")
+            .unwrap_or_else(|_| "http://localhost:8080".to_string()),
     })
 }
 
@@ -242,6 +248,8 @@ pub fn app_state_with_region(
         signing_key_pem,
         region: region.to_string(),
         cookie_domain: String::new(),
+        base_url: std::env::var("ACCOUNT_BASE_URL")
+            .unwrap_or_else(|_| "http://localhost:8080".to_string()),
     })
 }
 

@@ -79,11 +79,16 @@ pub fn oauth_state_with_region(
     let keypair = jwt::Keypair::from_pkcs8_pem("tavern-1", signing_key_pem)?;
     let signing_keys = SigningKeys::single(keypair);
     let jwks_json = serde_json::to_value(signing_keys.jwks()).unwrap();
+    // The account web/login UI. For a local install the account-server runs
+    // on 8080 while the oauth-server is on 8081; override with
+    // ACCOUNT_SERVER_URL when they differ.
+    let account_server_url = std::env::var("ACCOUNT_SERVER_URL")
+        .unwrap_or_else(|_| "http://localhost:8080".to_string());
     Ok(Arc::new(OAuthState {
         pool,
         issuer,
         signing_keys,
-        account_server_url: "http://localhost:8081".to_string(),
+        account_server_url,
         region: region.to_string(),
         jwks_json,
         client_cache: moka::sync::Cache::builder()

@@ -81,7 +81,7 @@ pub async fn post_client_login(
     if has_2fa {
         let session_id = uuid::Uuid::new_v4().to_string();
         state.pending_authenticators.insert(session_id.clone(), account.id);
-        return Ok(build_authenticator_challenge(account.id, &session_id));
+        return Ok(build_authenticator_challenge(account.id, &session_id, &state.base_url));
     }
 
     let login_ticket =
@@ -144,10 +144,14 @@ pub async fn post_client_login(
     Ok(response)
 }
 
-pub(crate) fn build_authenticator_challenge(account_id: i64, session_id: &str) -> axum::response::Response {
+pub(crate) fn build_authenticator_challenge(
+    account_id: i64,
+    session_id: &str,
+    base_url: &str,
+) -> axum::response::Response {
     let body = serde_json::json!({
         "authentication_state": "AUTHENTICATOR",
-        "next_url": "https://account.wowemu.dev/client/login/authenticator",
+        "next_url": format!("{base_url}/client/login/authenticator"),
         "authenticator_form": {
             "type": "AUTHENTICATOR_FORM",
             "prompt": "Enter a code from your authenticator device.",

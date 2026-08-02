@@ -669,7 +669,7 @@ pub async fn step_set_password(
     let smtp_port = state.smtp_port;
     let smtp_from = state.smtp_from.clone();
     let email_addr = email.clone();
-    let account_server_url = "http://localhost:8081".to_string();
+    let base_url = state.base_url.clone();
     let locale =
         crate::locale::country_to_locale(creation.country.as_deref().unwrap_or("USA")).to_string();
 
@@ -691,7 +691,7 @@ pub async fn step_set_password(
             &smtp_from,
             &email_addr,
             account_id,
-            &account_server_url,
+            &base_url,
             &locale,
         )
         .await

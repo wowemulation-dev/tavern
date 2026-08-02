@@ -197,7 +197,7 @@ pub async fn post_login(
         if has_2fa {
             let sid = uuid::Uuid::new_v4().to_string();
             state.pending_authenticators.insert(sid.clone(), pending.account_id);
-            return Ok(build_authenticator_challenge(pending.account_id, &sid));
+            return Ok(build_authenticator_challenge(pending.account_id, &sid, &state.base_url));
         }
 
         let result = LoginResult {
@@ -247,7 +247,7 @@ pub async fn post_login(
     if has_2fa {
         let sid = uuid::Uuid::new_v4().to_string();
         state.pending_authenticators.insert(sid.clone(), account.id);
-        return Ok(build_authenticator_challenge(account.id, &sid));
+        return Ok(build_authenticator_challenge(account.id, &sid, &state.base_url));
     }
 
 
