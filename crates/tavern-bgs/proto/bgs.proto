@@ -178,6 +178,13 @@ message SelectGameAccountRequest {
   required EntityId game_account_id = 1;
 }
 
+// GameAccountSelectedRequest — pushed on AuthenticationListener after
+// SelectGameAccount, notifying the client the selection was applied.
+message GameAccountSelectedRequest {
+  required uint32 result = 1;
+  optional EntityId game_account_id = 2;
+}
+
 // LogonResult — BGS v1 wire format (WoW Classic 1.13.2 / 1.14.0).
 //
 // Fields 1-10 are identical across both 1.13.2 and 1.14.0.
@@ -223,7 +230,7 @@ message LogonResponse3 {
 
 message GameAccountHandle {
   required fixed32 id = 1;
-  required uint32 program = 2;
+  required fixed32 program = 2;
   required uint32 region = 3;
 }
 
@@ -232,30 +239,126 @@ message AccountLicense {
   optional uint64 expires = 2;
 }
 
-// --- AccountService response stubs ---
-// Fields are stubbed to the minimum the client checks.
+// --- AccountService messages ---
+// Field numbers match the 1.13.2/1.14.0 client protos
+// (account_types.proto from protobuf-decompiler/output/<version>).
+
+message AccountId {
+  required fixed32 id = 1;
+}
 
 message ResolveAccountResponse {
-  optional GameAccountHandle account = 1;
+  optional AccountId id = 12;
+}
+
+message AccountLevelInfo {
+  repeated AccountLicense licenses = 3;
+  optional fixed32 default_currency = 4;
+  optional string country = 5;
+  optional uint32 preferred_region = 6;
+  optional string full_name = 7;
+  optional string battle_tag = 8;
+  optional bool muted = 9;
+  optional bool manual_review = 10;
+  optional bool account_paid_any = 11;
+  optional string email = 13;
+  optional bool headless_account = 14;
+  optional bool test_account = 15;
+  optional bool is_sms_protected = 17;
+}
+
+message PrivacyInfo {
+  optional bool is_using_rid = 3;
+  optional bool is_visible_for_view_friends = 4;
+  optional bool is_hidden_from_friend_finder = 5;
+  optional uint32 game_info_privacy = 6;
+  optional bool only_allow_friend_whispers = 7;
+}
+
+message ParentalControlInfo {
+  optional string timezone = 3;
+  optional uint32 minutes_per_day = 4;
+  optional uint32 minutes_per_week = 5;
+  optional bool can_receive_voice = 6;
+  optional bool can_send_voice = 7;
+  repeated bool play_schedule = 8;
+  optional bool can_join_group = 9;
+  optional bool can_use_profile = 10;
+  optional bool in_game_purchase_disabled = 11;
+}
+
+message GameLevelInfo {
+  optional bool is_trial = 4;
+  optional bool is_lifetime = 5;
+  optional bool is_restricted = 6;
+  optional bool is_beta = 7;
+  optional string name = 8;
+  optional fixed32 program = 9;
+  repeated AccountLicense licenses = 10;
+  optional uint32 realm_permissions = 11;
+}
+
+message GameTimeInfo {
+  optional bool is_unlimited_play_time = 3;
+  optional uint64 play_time_expires = 5;
+  optional bool is_subscription = 6;
+  optional bool is_recurring_subscription = 7;
+}
+
+message GameStatus {
+  optional bool is_suspended = 4;
+  optional bool is_banned = 5;
+  optional uint64 suspension_expires = 6;
+  optional fixed32 program = 7;
+  optional bool is_locked = 8;
+  optional bool is_bam_unlockable = 9;
+}
+
+message GameAccountList {
+  optional uint32 region = 3;
+  repeated GameAccountHandle handle = 4;
+}
+
+message SecurityStatus {
+  optional bool sms_protect_enabled = 1;
+  optional bool email_verified = 2;
+  optional bool authenticator_enabled = 3;
+  optional bool sqa_enabled = 4;
+  optional bool authenticator_required = 5;
 }
 
 message AccountState {
-  optional EntityId account_id = 1;
-  repeated GameAccountHandle game_accounts = 2;
-  repeated AccountLicense licenses = 3;
+  optional AccountLevelInfo account_level_info = 1;
+  optional PrivacyInfo privacy_info = 2;
+  optional ParentalControlInfo parental_control_info = 3;
+  repeated GameLevelInfo game_level_info = 5;
+  repeated GameStatus game_status = 6;
+  repeated GameAccountList game_accounts = 7;
+  optional SecurityStatus security_status = 8;
 }
 
 message GameAccountState {
-  optional GameAccountHandle game_account = 1;
-  optional uint64 game_time_remaining = 2;
+  optional GameLevelInfo game_level_info = 1;
+  optional GameTimeInfo game_time_info = 2;
+  optional GameStatus game_status = 3;
 }
 
-message GameLicenseList {
+message GetAccountStateResponse {
+  optional AccountState state = 1;
+}
+
+message GetGameAccountStateResponse {
+  optional GameAccountState state = 1;
+}
+
+message GetLicensesResponse {
   repeated AccountLicense licenses = 1;
 }
 
-message GameTimeRemainingInfo {
-  optional uint64 minutes = 1;
+message GetGameTimeRemainingInfoResponse {
+  optional uint32 minutes_remaining = 1;
+  optional uint32 parental_daily_minutes_remaining = 2;
+  optional uint32 parental_weekly_minutes_remaining = 3;
 }
 
 message GameSessionInfo {

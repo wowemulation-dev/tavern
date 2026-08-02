@@ -157,6 +157,12 @@ If a server died (port not bound), check its log: `tail /tmp/<server>-server.log
 Common causes: missing `INSECURE_COOKIES=1` (cookies dropped, web login breaks),
 stale binary (rebuild), or the DB container is down (`podman ps`).
 
+**Pitfall**: never combine `pkill -f target/debug/<server>` with the launch
+in one command. `pkill -f` matches the launching shell's own command line
+(it contains the same binary path), killing the shell before the server
+starts — the launch silently produces no output. Kill from a separate call,
+or use an exact match (`pkill -x`).
+
 ## 4. Account Web Interface
 
 ### 4.1 Headless API smoke test

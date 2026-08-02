@@ -24,10 +24,12 @@ use tavern_bgs::frame::{parse_frame, serialize_frame};
 use tavern_bgs::method_id;
 use tavern_bgs::service_hash;
 use tavern_bgs::{
-    AccountState, ConnectRequest, ConnectResponse, CreateSessionRequest,
-    CreateSessionResponse, DestroySessionRequest, DisconnectNotification,
-    EntityId, GameAccountHandle, GameAccountState,
-    GameLicenseList, GameSessionInfo, GameTimeRemainingInfo, Header,
+    AccountLevelInfo, AccountState, ConnectRequest, ConnectResponse,
+    CreateSessionRequest, CreateSessionResponse, DestroySessionRequest,
+    DisconnectNotification, GameAccountHandle, GameAccountList,
+    GameAccountState, GameLevelInfo, GameSessionInfo, GameStatus,
+    GameTimeInfo, GetAccountStateResponse, GetGameAccountStateResponse,
+    GetGameTimeRemainingInfoResponse, GetLicensesResponse, Header,
     LogonQueueUpdateRequest, LogonRequest, LogonResponse3, LogonResult,
     ProcessId, ResolveAccountResponse, SessionId,
     SessionVariables, VerifyWebCredentialsRequest,
@@ -1392,21 +1394,17 @@ fn build_account_response(
         program: 0x576f57, // "WoW" as fixed32
         region: 1,
     });
-    let entity_id = session._account_id.map(|aid| EntityId {
-        high: 0,
-        low: aid,
-    });
 
     match method_id {
         method_id::account::RESOLVE_ACCOUNT => {
-            // ResolveAccount
+            // ResolveAccountResponse { AccountId id = 12 }
             let resp = ResolveAccountResponse {
-                account: Some(first_ga),
-                };
+                id: Some(tavern_bgs::AccountId { id: first_ga.id }),
+            };
             Some(resp.encode_to_vec())
         }
         method_id::account::GET_ACCOUNT_STATE => {
-            // GetAccountState
+            // GetAccountStateResponse { AccountState state = 1 }
             let game_accounts = if session.game_accounts.is_empty() {
                 vec![GameAccountHandle {
                     id: 20001,
@@ -1416,41 +1414,128 @@ fn build_account_response(
             } else {
                 session.game_accounts.clone()
             };
-            let resp = AccountState {
-                account_id: entity_id,
-                game_accounts,
+
+            // Per-game-account GameLevelInfo: each game account carries its
+            // own name, program, and licenses. Today licenses are account-
+            // scoped; when game-account binding lands (migration 0022) this
+            // becomes the per-account license subset.
+            let game_level_info: Vec<GameLevelInfo> = session
+                .game_account_info
+                .iter()
+                .map(|g| GameLevelInfo {
+                    is_trial: None,
+                    is_lifetime: None,
+                    is_restricted: Some(g.is_suspended || g.is_banned),
+                    is_beta: None,
+                    name: Some(g.name.clone()),
+                    program: Some(0x576f57),
+                    licenses: session.licenses.clone(),
+                    realm_permissions: None,
+                })
+                .collect();
+
+            // Per-game-account GameStatus.
+            let game_status: Vec<GameStatus> = session
+                .game_account_info
+                .iter()
+                .map(|g| GameStatus {
+                    is_suspended: Some(g.is_suspended),
+                    is_banned: Some(g.is_banned),
+                    suspension_expires: g.suspension_expires.map(|v| v as u64),
+                    program: Some(0x576f57),
+                    is_locked: None,
+                    is_bam_unlockable: None,
+                })
+                .collect();
+
+            // Group game account handles by region (GameAccountList).
+            let mut game_account_lists: Vec<GameAccountList> = Vec::new();
+            for ga in &game_accounts {
+                if let Some(list) = game_account_lists.iter_mut().find(|l| {
+                    l.region == Some(ga.region)
+                }) {
+                    list.handle.push(*ga);
+                } else {
+                    game_account_lists.push(GameAccountList {
+                        region: Some(ga.region),
+                        handle: vec![*ga],
+                    });
+                }
+            }
+
+            let account_level = AccountLevelInfo {
                 licenses: session.licenses.clone(),
-                };
+                default_currency: None,
+                country: None,
+                preferred_region: None,
+                full_name: None,
+                battle_tag: session.battle_tag.clone(),
+                muted: None,
+                manual_review: None,
+                account_paid_any: Some(!session.licenses.is_empty()),
+                email: None,
+                headless_account: None,
+                test_account: None,
+                is_sms_protected: None,
+            };
+
+            let state = AccountState {
+                account_level_info: Some(account_level),
+                privacy_info: None,
+                parental_control_info: None,
+                game_level_info,
+                game_status,
+                game_accounts: game_account_lists,
+                security_status: None,
+            };
+            let resp = GetAccountStateResponse {
+                state: Some(state),
+            };
             Some(resp.encode_to_vec())
         }
         method_id::account::GET_GAME_ACCOUNT_STATE => {
-            // GetGameAccountState
+            // GetGameAccountStateResponse { GameAccountState state = 1 }
             let gi = session.game_account_info.first();
-            let game_time_remaining = gi
-                .and_then(|g| g.game_time_expires)
-                .map(|expires_ms| {
-                    let now_ms = std::time::SystemTime::now()
-                        .duration_since(std::time::UNIX_EPOCH)
-                        .unwrap_or_default()
-                        .as_millis() as i64;
-                    ((expires_ms - now_ms) / 60_000).max(0) as u64
-                })
-                .unwrap_or(0);
-            let resp = GameAccountState {
-                game_account: Some(first_ga),
-                game_time_remaining: Some(game_time_remaining),
-                };
+            let state = GameAccountState {
+                game_level_info: gi.map(|g| GameLevelInfo {
+                    is_trial: None,
+                    is_lifetime: None,
+                    is_restricted: Some(g.is_suspended || g.is_banned),
+                    is_beta: None,
+                    name: Some(g.name.clone()),
+                    program: Some(0x576f57),
+                    licenses: session.licenses.clone(),
+                    realm_permissions: None,
+                }),
+                game_time_info: Some(GameTimeInfo {
+                    is_unlimited_play_time: None,
+                    play_time_expires: gi.and_then(|g| g.game_time_expires).map(|v| v as u64),
+                    is_subscription: Some(gi.map(|g| g.game_time_expires.is_some()).unwrap_or(false)),
+                    is_recurring_subscription: None,
+                }),
+                game_status: gi.map(|g| GameStatus {
+                    is_suspended: Some(g.is_suspended),
+                    is_banned: Some(g.is_banned),
+                    suspension_expires: g.suspension_expires.map(|v| v as u64),
+                    program: Some(0x576f57),
+                    is_locked: None,
+                    is_bam_unlockable: None,
+                }),
+            };
+            let resp = GetGameAccountStateResponse {
+                state: Some(state),
+            };
             Some(resp.encode_to_vec())
         }
         method_id::account::GET_LICENSES => {
-            // GetLicenses
-            let resp = GameLicenseList {
+            // GetLicensesResponse { repeated AccountLicense licenses = 1 }
+            let resp = GetLicensesResponse {
                 licenses: session.licenses.clone(),
             };
             Some(resp.encode_to_vec())
         }
         method_id::account::GET_GAME_TIME_REMAINING_INFO => {
-            // GetGameTimeRemainingInfo
+            // GetGameTimeRemainingInfoResponse { minutes_remaining = 1 }
             let minutes = session
                 .game_account_info
                 .first()
@@ -1463,8 +1548,10 @@ fn build_account_response(
                     ((expires_ms - now_ms) / 60_000).max(0) as u64
                 })
                 .unwrap_or(0);
-            let resp = GameTimeRemainingInfo {
-                minutes: Some(minutes),
+            let resp = GetGameTimeRemainingInfoResponse {
+                minutes_remaining: Some(minutes as u32),
+                parental_daily_minutes_remaining: None,
+                parental_weekly_minutes_remaining: None,
             };
             Some(resp.encode_to_vec())
         }

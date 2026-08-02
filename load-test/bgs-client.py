@@ -29,6 +29,8 @@ except ImportError:
 AUTHENTICATION_CLIENT_V1 = 0x71240E35
 AUTHENTICATION_SERVER_V1 = 0x0DECFC01
 CONNECTION_SERVICE = 0x65446991
+ACCOUNT_SERVICE = 0x62DA0891
+GET_ACCOUNT_STATE = 30
 
 # BGS result code constants (from tavern-bgs/result_code.rs)
 ERROR_OK = 0
@@ -174,12 +176,39 @@ def select_first_game_account(ws, game_account_ids):
     sub-accounts (DSRMAC/DSRBO-style names), so the test client must
     pick one to continue. LogonResult.game_account_id carries the
     offered list; the selection is AuthenticationServer::SelectGameAccount
-    (method 9)."""
+    (method 9). Names come from AccountService GetAccountState (method 30),
+    mirroring how the real client populates the popup."""
     if len(game_account_ids) <= 1:
         return
+
+    # Resolve offered ids -> names via GetAccountState (best effort).
+    # The server emits game_level_info and game_accounts in the same order
+    # (both from session.game_account_info), so zip handle ids with names.
+    names = {}
+    try:
+        ws.send_binary(
+            frame_message(make_header(ACCOUNT_SERVICE, GET_ACCOUNT_STATE), None)
+        )
+        hdr, body = recv_or_fail(ws)
+        if hdr.is_response and hdr.status == 0 and body:
+            resp = bgs_pb2.GetAccountStateResponse()
+            resp.ParseFromString(body)
+            ids = [
+                h.id
+                for gl in resp.state.game_accounts
+                for h in gl.handle
+            ]
+            for ga_id, gli in zip(ids, resp.state.game_level_info):
+                if gli.name:
+                    names[ga_id] = gli.name
+    except Exception:
+        pass  # keep going with raw ids if GetAccountState fails
+
     first = game_account_ids[0]
+    picked = names.get(first.low, str(first.low))
     print(
-        f"  SelectGameAccount: {len(game_account_ids)} offered, picking {first.low}"
+        f"  SelectGameAccount: {len(game_account_ids)} offered, picking "
+        f"{picked} (id {first.low})"
     )
     sel = bgs_pb2.SelectGameAccountRequest()
     sel.game_account_id.CopyFrom(first)
