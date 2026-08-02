@@ -348,6 +348,7 @@ async fn handle_connection_service(
         method_id::connection::CONNECT => handle_connect(session, header, body).await,
         method_id::connection::ECHO => handle_echo(header, body),
         method_id::connection::KEEP_ALIVE => handle_keep_alive(header),
+        method_id::connection::REQUEST_DISCONNECT => handle_keep_alive(header),
         _ => Ok(Vec::new()),
     }
 }
