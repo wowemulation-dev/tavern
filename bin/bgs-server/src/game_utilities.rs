@@ -63,9 +63,7 @@ pub async fn handle_process_client_request(
         "Command_RealmListTicketRequest_v1" => {
             handle_realm_list_ticket_request(sid, header, &request)
         }
-        "Command_RealmListRequest_v1" => {
-            handle_realm_list_request(sid, header, &request)
-        }
+        "Command_RealmListRequest_v1" => handle_realm_list_request(sid, header, &request),
         "Command_LastCharPlayedRequest_v1" => {
             info!(session_id = %sid, "LastCharPlayed — returning empty");
             Ok(vec![build_empty_response(header)?])
@@ -303,4 +301,3 @@ mod tests {
         assert_eq!(decompressed, payload);
     }
 }
-

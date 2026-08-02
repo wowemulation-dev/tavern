@@ -82,8 +82,8 @@ pub fn oauth_state_with_region(
     // The account web/login UI. For a local install the account-server runs
     // on 8080 while the oauth-server is on 8081; override with
     // ACCOUNT_SERVER_URL when they differ.
-    let account_server_url = std::env::var("ACCOUNT_SERVER_URL")
-        .unwrap_or_else(|_| "http://localhost:8080".to_string());
+    let account_server_url =
+        std::env::var("ACCOUNT_SERVER_URL").unwrap_or_else(|_| "http://localhost:8080".to_string());
     Ok(Arc::new(OAuthState {
         pool,
         issuer,

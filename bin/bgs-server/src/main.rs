@@ -24,15 +24,13 @@ use tavern_bgs::frame::{parse_frame, serialize_frame};
 use tavern_bgs::method_id;
 use tavern_bgs::service_hash;
 use tavern_bgs::{
-    AccountLevelInfo, AccountState, ConnectRequest, ConnectResponse,
-    CreateSessionRequest, CreateSessionResponse, DestroySessionRequest,
-    DisconnectNotification, GameAccountHandle, GameAccountList,
-    GameAccountState, GameLevelInfo, GameSessionInfo, GameStatus,
-    GameTimeInfo, GetAccountStateResponse, GetGameAccountStateResponse,
-    GetGameTimeRemainingInfoResponse, GetLicensesResponse, Header,
-    LogonQueueUpdateRequest, LogonRequest, LogonResponse3, LogonResult,
-    ProcessId, ResolveAccountResponse, SessionId,
-    SessionVariables, VerifyWebCredentialsRequest,
+    AccountLevelInfo, AccountState, ConnectRequest, ConnectResponse, CreateSessionRequest,
+    CreateSessionResponse, DestroySessionRequest, DisconnectNotification, GameAccountHandle,
+    GameAccountList, GameAccountState, GameLevelInfo, GameSessionInfo, GameStatus, GameTimeInfo,
+    GetAccountStateResponse, GetGameAccountStateResponse, GetGameTimeRemainingInfoResponse,
+    GetLicensesResponse, Header, LogonQueueUpdateRequest, LogonRequest, LogonResponse3,
+    LogonResult, ProcessId, ResolveAccountResponse, SessionId, SessionVariables,
+    VerifyWebCredentialsRequest,
 };
 use tokio::net::TcpListener;
 use tracing::{info, warn};
@@ -215,7 +213,9 @@ async fn handle_connection(ws: WebSocket, state: Arc<BgsState>) {
     state.push_channels.remove(&session_id);
     // Remove from active_accounts if this was the active session for an account.
     if let Some(aid) = session._account_id {
-        state.active_accounts.remove_if(&aid, |_, sid| sid == &session_id);
+        state
+            .active_accounts
+            .remove_if(&aid, |_, sid| sid == &session_id);
     }
     // Decrement the active login counter. Use a saturating decrement so an
     // uncounted connection (e.g. a restore-session or queued connection that
@@ -616,7 +616,10 @@ async fn handle_logon(
 
 /// If an existing session exists for this account, push a disconnect frame.
 fn kick_existing_session(state: &Arc<BgsState>, account_id: u64, new_session_id: &str) {
-    if let Some(old) = state.active_accounts.insert(account_id, new_session_id.to_string()) {
+    if let Some(old) = state
+        .active_accounts
+        .insert(account_id, new_session_id.to_string())
+    {
         if old != new_session_id {
             if let Some(tx) = state.push_channels.get(&old) {
                 let dc = Header {
@@ -860,7 +863,10 @@ async fn handle_verify_web_credentials(
     // Record license metrics.
     if let Some(lc) = LICENSE_COUNTER.get() {
         for lic in &session.licenses {
-            lc.add(1, &[opentelemetry::KeyValue::new("license_id", lic.id as i64)]);
+            lc.add(
+                1,
+                &[opentelemetry::KeyValue::new("license_id", lic.id as i64)],
+            );
         }
     }
 
@@ -880,29 +886,19 @@ async fn handle_verify_web_credentials(
 
     // Record account status metric.
     if let Some(sc) = STATUS_COUNTER.get() {
-        let status = if session
-            .game_account_info
-            .iter()
-            .any(|g| g.is_banned)
-        {
+        let status = if session.game_account_info.iter().any(|g| g.is_banned) {
             "banned"
-        } else if session
-            .game_account_info
-            .iter()
-            .any(|g| g.is_suspended)
-        {
+        } else if session.game_account_info.iter().any(|g| g.is_suspended) {
             "suspended"
-        } else if session
-            .game_account_info
-            .iter()
-            .any(|g| g.game_time_expires.is_some_and(|exp| {
+        } else if session.game_account_info.iter().any(|g| {
+            g.game_time_expires.is_some_and(|exp| {
                 let now = std::time::SystemTime::now()
                     .duration_since(std::time::UNIX_EPOCH)
                     .unwrap_or_default()
                     .as_millis() as i64;
                 exp < now
-            }))
-        {
+            })
+        }) {
             "expired"
         } else {
             "ok"
@@ -949,18 +945,15 @@ async fn handle_verify_web_credentials(
 
     // Check if ALL game accounts have expired (no active subscription).
     let all_expired = !session.game_account_info.is_empty()
-        && session
-            .game_account_info
-            .iter()
-            .all(|g| {
-                g.game_time_expires.is_none_or(|exp| {
-                    let now = std::time::SystemTime::now()
-                        .duration_since(std::time::UNIX_EPOCH)
-                        .unwrap_or_default()
-                        .as_millis() as i64;
-                    exp < now
-                })
-            });
+        && session.game_account_info.iter().all(|g| {
+            g.game_time_expires.is_none_or(|exp| {
+                let now = std::time::SystemTime::now()
+                    .duration_since(std::time::UNIX_EPOCH)
+                    .unwrap_or_default()
+                    .as_millis() as i64;
+                exp < now
+            })
+        });
     if all_expired {
         warn!(session_id = %session.id, account_id, "game time expired — rejecting login");
         let kick_body = DisconnectNotification {
@@ -1406,11 +1399,15 @@ fn build_account_response(
     body: Option<&[u8]>,
 ) -> Option<Vec<u8>> {
     // Helper: first game account from session, or a stub
-    let first_ga = session.game_accounts.first().cloned().unwrap_or(GameAccountHandle {
-        id: 20001,
-        program: 0x576f57, // "WoW" as fixed32
-        region: 1,
-    });
+    let first_ga = session
+        .game_accounts
+        .first()
+        .cloned()
+        .unwrap_or(GameAccountHandle {
+            id: 20001,
+            program: 0x576f57, // "WoW" as fixed32
+            region: 1,
+        });
 
     // Resolve the license list for a game account: per-account grants
     // (migration 0022) take precedence; otherwise fall back to the
@@ -1483,9 +1480,10 @@ fn build_account_response(
             // Group game account handles by region (GameAccountList).
             let mut game_account_lists: Vec<GameAccountList> = Vec::new();
             for ga in &game_accounts {
-                if let Some(list) = game_account_lists.iter_mut().find(|l| {
-                    l.region == Some(ga.region)
-                }) {
+                if let Some(list) = game_account_lists
+                    .iter_mut()
+                    .find(|l| l.region == Some(ga.region))
+                {
                     list.handle.push(*ga);
                 } else {
                     game_account_lists.push(GameAccountList {
@@ -1520,9 +1518,7 @@ fn build_account_response(
                 game_accounts: game_account_lists,
                 security_status: None,
             };
-            let resp = GetAccountStateResponse {
-                state: Some(state),
-            };
+            let resp = GetAccountStateResponse { state: Some(state) };
             Some(resp.encode_to_vec())
         }
         method_id::account::GET_GAME_ACCOUNT_STATE => {
@@ -1540,12 +1536,7 @@ fn build_account_response(
                     .map(|e| e.low as i64)
             });
             let gi = requested_id
-                .and_then(|id| {
-                    session
-                        .game_account_info
-                        .iter()
-                        .find(|g| g.id == id)
-                })
+                .and_then(|id| session.game_account_info.iter().find(|g| g.id == id))
                 .or_else(|| {
                     let now_ms = std::time::SystemTime::now()
                         .duration_since(std::time::UNIX_EPOCH)
@@ -1571,7 +1562,9 @@ fn build_account_response(
                 game_time_info: Some(GameTimeInfo {
                     is_unlimited_play_time: None,
                     play_time_expires: gi.and_then(|g| g.game_time_expires).map(|v| v as u64),
-                    is_subscription: Some(gi.map(|g| g.game_time_expires.is_some()).unwrap_or(false)),
+                    is_subscription: Some(
+                        gi.map(|g| g.game_time_expires.is_some()).unwrap_or(false),
+                    ),
                     is_recurring_subscription: None,
                 }),
                 game_status: gi.map(|g| GameStatus {
@@ -1584,9 +1577,7 @@ fn build_account_response(
                 }),
                 raf_info: None,
             };
-            let resp = GetGameAccountStateResponse {
-                state: Some(state),
-            };
+            let resp = GetGameAccountStateResponse { state: Some(state) };
             Some(resp.encode_to_vec())
         }
         method_id::account::GET_LICENSES => {
@@ -1643,9 +1634,15 @@ async fn handle_session_service(
     }
 
     match method_id {
-        method_id::session::CREATE_SESSION => handle_create_session(state, session, header, body).await,
-        method_id::session::RESTORE_SESSION => handle_restore_session(state, session, header, body).await,
-        method_id::session::DESTROY_SESSION => handle_destroy_session(state, session, header, body).await,
+        method_id::session::CREATE_SESSION => {
+            handle_create_session(state, session, header, body).await
+        }
+        method_id::session::RESTORE_SESSION => {
+            handle_restore_session(state, session, header, body).await
+        }
+        method_id::session::DESTROY_SESSION => {
+            handle_destroy_session(state, session, header, body).await
+        }
         _ => {
             info!(session_id = %session.id, method_id, "unknown session method");
             Ok(Vec::new())
@@ -1900,13 +1897,13 @@ fn main() -> anyhow::Result<()> {
                     .with_unit("{client}")
                     .with_description("Client connections by build and platform")
                     .build()
-    });
-    KICKED_COUNTER.get_or_init(|| {
-        bgs_meter
-            .u64_counter("tavern.bgs.session.kicked")
-            .with_unit("{session}")
-            .with_description("Sessions kicked due to concurrent login")
-            .build()
+            });
+            KICKED_COUNTER.get_or_init(|| {
+                bgs_meter
+                    .u64_counter("tavern.bgs.session.kicked")
+                    .with_unit("{session}")
+                    .with_description("Sessions kicked due to concurrent login")
+                    .build()
             });
             AUTH_FAILURE.get_or_init(|| {
                 bgs_meter
@@ -1962,7 +1959,9 @@ fn main() -> anyhow::Result<()> {
                 }
             });
 
-            axum::serve(listener, app).with_graceful_shutdown(tavern_observability::shutdown_signal()).await?;
+            axum::serve(listener, app)
+                .with_graceful_shutdown(tavern_observability::shutdown_signal())
+                .await?;
 
             broadcast_boom(&state);
             tavern_observability::shutdown(meter_provider);

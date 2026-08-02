@@ -135,8 +135,7 @@ pub async fn dashboard(
     // mark the email verified. The SPA reflects the verified state via
     // /api/overview.
     if let Some(ticket) = query.get("ticket") {
-        if let Ok(account_id) =
-            tavern_core::encrypted_ticket::open(ticket, &state.signing_key_pem)
+        if let Ok(account_id) = tavern_core::encrypted_ticket::open(ticket, &state.signing_key_pem)
         {
             let _ = sqlx::query!(
                 r#"UPDATE accounts SET email_verified = TRUE WHERE id = $1"#,

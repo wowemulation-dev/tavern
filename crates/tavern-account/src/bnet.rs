@@ -13,14 +13,14 @@
 
 use std::sync::Arc;
 
+use super::client_login::build_authenticator_challenge;
 use axum::Json;
 use axum::extract::State;
+use axum::http::HeaderValue;
 use axum::http::StatusCode;
 use axum::http::header;
-use axum::http::HeaderValue;
 use axum::response::IntoResponse;
 use num_bigint::BigInt;
-use super::client_login::build_authenticator_challenge;
 use tracing;
 
 use tavern_core::srp;
@@ -186,18 +186,23 @@ pub async fn post_login(
         tracing::info!(account_id = pending.account_id, "bnet SRP login succeeded");
 
         // Check if the account has an authenticator.
-        let has_2fa: bool = sqlx::query_scalar(
-            "SELECT has_authenticator FROM accounts WHERE id = $1"
-        )
-        .bind(pending.account_id)
-        .fetch_one(&state.pool)
-        .await
-        .map_err(|e| AccountError::Internal(format!("DB error: {e}")))?;
+        let has_2fa: bool =
+            sqlx::query_scalar("SELECT has_authenticator FROM accounts WHERE id = $1")
+                .bind(pending.account_id)
+                .fetch_one(&state.pool)
+                .await
+                .map_err(|e| AccountError::Internal(format!("DB error: {e}")))?;
 
         if has_2fa {
             let sid = uuid::Uuid::new_v4().to_string();
-            state.pending_authenticators.insert(sid.clone(), pending.account_id);
-            return Ok(build_authenticator_challenge(pending.account_id, &sid, &state.base_url));
+            state
+                .pending_authenticators
+                .insert(sid.clone(), pending.account_id);
+            return Ok(build_authenticator_challenge(
+                pending.account_id,
+                &sid,
+                &state.base_url,
+            ));
         }
 
         let result = LoginResult {
@@ -236,20 +241,21 @@ pub async fn post_login(
     }
 
     // Check if the account has an authenticator.
-    let has_2fa: bool = sqlx::query_scalar(
-        "SELECT has_authenticator FROM accounts WHERE id = $1"
-    )
-    .bind(account.id)
-    .fetch_one(&state.pool)
-    .await
-    .map_err(|e| AccountError::Internal(format!("DB error: {e}")))?;
+    let has_2fa: bool = sqlx::query_scalar("SELECT has_authenticator FROM accounts WHERE id = $1")
+        .bind(account.id)
+        .fetch_one(&state.pool)
+        .await
+        .map_err(|e| AccountError::Internal(format!("DB error: {e}")))?;
 
     if has_2fa {
         let sid = uuid::Uuid::new_v4().to_string();
         state.pending_authenticators.insert(sid.clone(), account.id);
-        return Ok(build_authenticator_challenge(account.id, &sid, &state.base_url));
+        return Ok(build_authenticator_challenge(
+            account.id,
+            &sid,
+            &state.base_url,
+        ));
     }
-
 
     let login_ticket =
         ticket::mint_login_ticket_with_region(&state.pool, account.id, &state.region).await?;

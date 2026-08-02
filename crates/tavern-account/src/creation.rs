@@ -710,11 +710,9 @@ pub async fn step_set_password(
     }
     // Persist the date of birth (collected on the get-started step). The
     // DB column is mandatory; compose YYYY-MM-DD from the components.
-    if let (Some(y), Some(m), Some(d)) = (
-        &creation.dob_year,
-        &creation.dob_month,
-        &creation.dob_day,
-    ) {
+    if let (Some(y), Some(m), Some(d)) =
+        (&creation.dob_year, &creation.dob_month, &creation.dob_day)
+    {
         if let (Ok(y), Ok(m), Ok(d)) = (y.parse::<u32>(), m.parse::<u32>(), d.parse::<u32>()) {
             let birth_date = format!("{y:04}-{m:02}-{d:02}");
             let _ = sqlx::query!(

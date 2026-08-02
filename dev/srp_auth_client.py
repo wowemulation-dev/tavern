@@ -300,9 +300,9 @@ def perform_handshake(
     try:
         # ---- Step 1: POST /bnetserver/login/srp/ (challenge) ----
         challenge_path = f"{base_path}/bnetserver/login/srp/"
-        challenge_body = json.dumps(
-            {"inputs": [{"input_id": "account_name", "value": email}]}
-        ).encode("utf-8")
+        challenge_body = json.dumps({"inputs": [{"input_id": "account_name", "value": email}]}).encode(
+            "utf-8"
+        )
 
         if debug:
             print(f"[DEBUG] POST {host}:{port}{challenge_path}", file=sys.stderr)
@@ -317,9 +317,7 @@ def perform_handshake(
         challenge_resp = conn.getresponse().read().decode("utf-8")
 
         if debug:
-            print(
-                f"[DEBUG] Challenge response: {challenge_resp[:500]}", file=sys.stderr
-            )
+            print(f"[DEBUG] Challenge response: {challenge_resp[:500]}", file=sys.stderr)
 
         challenge = json.loads(challenge_resp)
 
@@ -391,9 +389,7 @@ def perform_handshake(
             session.x,
             session.N,
         )
-        session.M1_int = compute_evidence(
-            session.A, session.B, session.S, session.hash_name
-        )
+        session.M1_int = compute_evidence(session.A, session.B, session.S, session.hash_name)
         session.M1_hex = to_bignum_hex(session.M1_int)
 
         if debug:
@@ -468,15 +464,17 @@ def perform_handshake(
                 auth_path += "?" + auth_parsed.query
 
             code = "12345678"
-            auth_body = json.dumps({
-                "version": "1.0",
-                "program_id": "WoW",
-                "platform_id": "Wn64",
-                "inputs": [
-                    {"input_id": "authenticator_input", "value": code},
-                    {"input_id": "remember_authenticator", "value": "true"},
-                ],
-            }).encode("utf-8")
+            auth_body = json.dumps(
+                {
+                    "version": "1.0",
+                    "program_id": "WoW",
+                    "platform_id": "Wn64",
+                    "inputs": [
+                        {"input_id": "authenticator_input", "value": code},
+                        {"input_id": "remember_authenticator", "value": "true"},
+                    ],
+                }
+            ).encode("utf-8")
 
             auth_headers = {"Content-Type": "application/json;charset=utf-8"}
             if login_cookies:
@@ -517,8 +515,7 @@ def perform_handshake(
 
             if expected_m2_int != int(server_m2_hex, 16):
                 raise SrpAuthError(
-                    f"Server evidence M2 mismatch! "
-                    f"Got {server_m2_hex}, expected {expected_m2_hex}",
+                    f"Server evidence M2 mismatch! Got {server_m2_hex}, expected {expected_m2_hex}",
                     stage="verify_m2",
                 )
 

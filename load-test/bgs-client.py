@@ -56,6 +56,7 @@ ERROR_LABELS = {
     96: "bnet account banned",
 }
 
+
 def make_header(service_hash, method_id, token=0, is_response=False):
     """Build a Header protobuf message."""
     h = bgs_pb2.Header()
@@ -104,9 +105,7 @@ def run_logon(ws, email, ticket=None):
     lr.email = email
     lr.application_version = 31650
     lr.allow_logon_queue_notifications = True
-    ws.send_binary(
-        frame_message(make_header(AUTHENTICATION_SERVER_V1, 1), lr.SerializeToString())
-    )
+    ws.send_binary(frame_message(make_header(AUTHENTICATION_SERVER_V1, 1), lr.SerializeToString()))
 
     hdr, body = recv_or_fail(ws)
     if hdr is None:
@@ -133,9 +132,7 @@ def run_logon(ws, email, ticket=None):
     # VerifyWebCredentials
     vw = bgs_pb2.VerifyWebCredentialsRequest()
     vw.web_credentials = ticket.encode()
-    ws.send_binary(
-        frame_message(make_header(AUTHENTICATION_SERVER_V1, 7), vw.SerializeToString())
-    )
+    ws.send_binary(frame_message(make_header(AUTHENTICATION_SERVER_V1, 7), vw.SerializeToString()))
     hdr, _ = recv_or_fail(ws)
     if hdr.is_response and hdr.status == 0:
         print("  VWC: ok")
@@ -154,9 +151,7 @@ def run_logon(ws, email, ticket=None):
 
     # GenerateSSOToken
     gs = bgs_pb2.GenerateSSOTokenRequest()
-    ws.send_binary(
-        frame_message(make_header(AUTHENTICATION_SERVER_V1, 5), gs.SerializeToString())
-    )
+    ws.send_binary(frame_message(make_header(AUTHENTICATION_SERVER_V1, 5), gs.SerializeToString()))
     hdr, body = recv_or_fail(ws)
     if hdr.is_response and hdr.status == 0 and body:
         resp = bgs_pb2.GenerateSSOTokenResponse()
@@ -186,18 +181,12 @@ def query_account_state(ws, game_account_ids):
     # GetAccountState: the account-level state + game-account list.
     names = {}
     try:
-        ws.send_binary(
-            frame_message(make_header(ACCOUNT_SERVICE, GET_ACCOUNT_STATE), None)
-        )
+        ws.send_binary(frame_message(make_header(ACCOUNT_SERVICE, GET_ACCOUNT_STATE), None))
         hdr, body = recv_or_fail(ws)
         if hdr.is_response and hdr.status == 0 and body:
             resp = bgs_pb2.GetAccountStateResponse()
             resp.ParseFromString(body)
-            ids = [
-                h.id
-                for gl in resp.state.game_accounts
-                for h in gl.handle
-            ]
+            ids = [h.id for gl in resp.state.game_accounts for h in gl.handle]
             for ga_id, gli in zip(ids, resp.state.game_level_info):
                 if gli.name:
                     names[ga_id] = gli.name
@@ -227,8 +216,10 @@ def query_account_state(ws, game_account_ids):
             resp.ParseFromString(body)
             gli = resp.state.game_level_info
             print(
-                "  GameAccountState: name=", gli.name if gli.name else "?",
-                " licenses=", [lic.id for lic in gli.licenses],
+                "  GameAccountState: name=",
+                gli.name if gli.name else "?",
+                " licenses=",
+                [lic.id for lic in gli.licenses],
             )
         else:
             print(f"  GameAccountState: fail ({hdr.status})")
@@ -263,9 +254,7 @@ def run_character_list(ws):
     req = bgs_pb2.ClientRequest()
     req.attribute.extend(
         [
-            bgs_pb2.Attribute(
-                name="Command_RealmListTicketRequest_v1", value=bgs_pb2.Variant()
-            ),
+            bgs_pb2.Attribute(name="Command_RealmListTicketRequest_v1", value=bgs_pb2.Variant()),
         ]
     )
     ws.send_binary(frame_message(make_header(gu_hash, 1), req.SerializeToString()))
@@ -277,9 +266,7 @@ def run_character_list(ws):
     req2 = bgs_pb2.ClientRequest()
     req2.attribute.extend(
         [
-            bgs_pb2.Attribute(
-                name="Command_RealmListRequest_v1", value=bgs_pb2.Variant()
-            ),
+            bgs_pb2.Attribute(name="Command_RealmListRequest_v1", value=bgs_pb2.Variant()),
         ]
     )
     ws.send_binary(frame_message(make_header(gu_hash, 1), req2.SerializeToString()))
@@ -291,9 +278,7 @@ def run_character_list(ws):
     req3 = bgs_pb2.ClientRequest()
     req3.attribute.extend(
         [
-            bgs_pb2.Attribute(
-                name="Command_LastCharPlayedRequest_v1", value=bgs_pb2.Variant()
-            ),
+            bgs_pb2.Attribute(name="Command_LastCharPlayedRequest_v1", value=bgs_pb2.Variant()),
         ]
     )
     ws.send_binary(frame_message(make_header(gu_hash, 1), req3.SerializeToString()))
@@ -305,9 +290,7 @@ def run_character_list(ws):
     req4 = bgs_pb2.ClientRequest()
     req4.attribute.extend(
         [
-            bgs_pb2.Attribute(
-                name="Command_CharacterListRequest_v1", value=bgs_pb2.Variant()
-            ),
+            bgs_pb2.Attribute(name="Command_CharacterListRequest_v1", value=bgs_pb2.Variant()),
         ]
     )
     ws.send_binary(frame_message(make_header(gu_hash, 1), req4.SerializeToString()))
@@ -361,6 +344,7 @@ def read_disconnect(ws):
         ws.settimeout(30)
     return False
 
+
 def do_disconnect(ws):
     """Send a proper disconnect/logout frame."""
     try:
@@ -379,17 +363,13 @@ def run(server, email, password, flow, sso_id="", ticket=None):
 
 
 def _run(server, email, password, flow, sso_id="", ticket=None):
-    ws = websocket.create_connection(
-        server, subprotocols=["v1.rpc.battle.net"], timeout=30
-    )
+    ws = websocket.create_connection(server, subprotocols=["v1.rpc.battle.net"], timeout=30)
     print(f"Connected to {server}")
 
     # Connect
     cr = bgs_pb2.ConnectRequest()
     cr.use_bindless_rpc = True
-    ws.send_binary(
-        frame_message(make_header(CONNECTION_SERVICE, 1), cr.SerializeToString())
-    )
+    ws.send_binary(frame_message(make_header(CONNECTION_SERVICE, 1), cr.SerializeToString()))
     hdr, body = recv_or_fail(ws)
     if hdr and hdr.is_response:
         cr_resp = bgs_pb2.ConnectResponse()
@@ -408,9 +388,7 @@ def _run(server, email, password, flow, sso_id="", ticket=None):
 
         if flow in ("full", "character") and sso:
             ws.close()
-            ws2 = websocket.create_connection(
-                server, subprotocols=["v1.rpc.battle.net"], timeout=30
-            )
+            ws2 = websocket.create_connection(server, subprotocols=["v1.rpc.battle.net"], timeout=30)
             ws2.send_binary(
                 frame_message(
                     make_header(CONNECTION_SERVICE, 1),
@@ -453,9 +431,7 @@ def main():
         help="Service ticket for VerifyWebCredentials (default BTEST-1)",
     )
     args = p.parse_args()  # noqa: E501
-    run(
-        args.server, args.email, args.password, args.flow, args.sso_id, args.ticket
-    )
+    run(args.server, args.email, args.password, args.flow, args.sso_id, args.ticket)
 
 
 if __name__ == "__main__":

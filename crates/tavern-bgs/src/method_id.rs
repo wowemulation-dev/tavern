@@ -2,7 +2,7 @@
 
 //! BGS protocol method IDs.
 //!
-//! Per-service constants for the `method_id` field in the RPC [`Header`].
+//! Per-service constants for the `method_id` field in the RPC header.
 //! Sourced from the reverse-engineering routing table at
 //! `management/src/reverse-engineering/`.
 

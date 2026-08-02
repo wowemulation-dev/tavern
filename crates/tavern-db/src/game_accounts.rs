@@ -18,7 +18,10 @@ pub struct GameAccountRow {
 }
 
 /// Find all game accounts for an account.
-pub async fn find_by_account(pool: &PgPool, account_id: i64) -> Result<Vec<GameAccountRow>, sqlx::Error> {
+pub async fn find_by_account(
+    pool: &PgPool,
+    account_id: i64,
+) -> Result<Vec<GameAccountRow>, sqlx::Error> {
     sqlx::query_as!(
         GameAccountRow,
         "SELECT id, name, region, is_suspended, is_banned, suspension_expires, game_time_expires \

@@ -483,7 +483,9 @@ pub(crate) fn set_cookie(
         ("; Secure", "; SameSite=None")
     };
     let cookie = if max_age > 0 {
-        format!("{name}={value}; Path={path}{domain_part}; Max-Age={max_age}{secure}; HttpOnly{samesite}")
+        format!(
+            "{name}={value}; Path={path}{domain_part}; Max-Age={max_age}{secure}; HttpOnly{samesite}"
+        )
     } else {
         format!("{name}={value}; Path={path}{domain_part}{secure}; HttpOnly{samesite}")
     };

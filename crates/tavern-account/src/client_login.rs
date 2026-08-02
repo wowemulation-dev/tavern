@@ -70,18 +70,22 @@ pub async fn post_client_login(
     }
 
     // Check if the account has an authenticator.
-    let has_2fa: bool = sqlx::query_scalar(
-        "SELECT has_authenticator FROM accounts WHERE id = $1"
-    )
-    .bind(account.id)
-    .fetch_one(&state.pool)
-    .await
-    .map_err(|e| AccountError::Internal(format!("DB error: {e}")))?;
+    let has_2fa: bool = sqlx::query_scalar("SELECT has_authenticator FROM accounts WHERE id = $1")
+        .bind(account.id)
+        .fetch_one(&state.pool)
+        .await
+        .map_err(|e| AccountError::Internal(format!("DB error: {e}")))?;
 
     if has_2fa {
         let session_id = uuid::Uuid::new_v4().to_string();
-        state.pending_authenticators.insert(session_id.clone(), account.id);
-        return Ok(build_authenticator_challenge(account.id, &session_id, &state.base_url));
+        state
+            .pending_authenticators
+            .insert(session_id.clone(), account.id);
+        return Ok(build_authenticator_challenge(
+            account.id,
+            &session_id,
+            &state.base_url,
+        ));
     }
 
     let login_ticket =
@@ -211,7 +215,8 @@ pub async fn post_client_authenticator(
         .ok_or_else(|| AccountError::BadRequest("unknown or expired session".into()))?;
 
     let login_ticket =
-        crate::ticket::mint_login_ticket_with_region(&state.pool, account_id, &state.region).await?;
+        crate::ticket::mint_login_ticket_with_region(&state.pool, account_id, &state.region)
+            .await?;
 
     tracing::info!(account_id, "authenticator code accepted");
 
@@ -241,4 +246,3 @@ fn extract_jsessionid(headers: &axum::http::HeaderMap) -> Option<String> {
             }
         })
 }
-

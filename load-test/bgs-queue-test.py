@@ -55,9 +55,7 @@ def parse_frame(data: bytes) -> tuple[bgs_pb2.Header, bytes | None]:
 
 
 def connect() -> websocket.WebSocket:
-    return websocket.create_connection(
-        SERVER, subprotocols=["v1.rpc.battle.net"], timeout=30
-    )
+    return websocket.create_connection(SERVER, subprotocols=["v1.rpc.battle.net"], timeout=30)
 
 
 def do_connect(ws: websocket.WebSocket) -> None:

@@ -6,9 +6,9 @@
 //! everywhere in `BnetSRP6`; the little-endian default is never used). Two
 //! distinct paddings are in play:
 //!
-//! - [`pad_be_fixed`]: a fixed-width, zero-left-padded big-endian encoding,
+//! - `pad_be_fixed`: a fixed-width, zero-left-padded big-endian encoding,
 //!   used for the `k` and `u` padded-pair hashes (width = modulus size).
-//! - [`signed_be`]: the minimal two's-complement big-endian encoding with a
+//! - `signed_be`: the minimal two's-complement big-endian encoding with a
 //!   leading `0x00` when the high bit is set. This is the "broken evidence
 //!   vector" (`GetBrokenEvidenceVector` / jsbn `toByteArray`) used for the
 //!   `M1`/`M2` evidence hashes.

@@ -64,9 +64,7 @@ def generate_sql(count: int) -> list[str]:
         )
         # Enable authenticator on the first load-test account.
         if i == 0:
-            stmts.append(
-                f"UPDATE accounts SET has_authenticator = TRUE WHERE id = {account_id};\n"
-            )
+            stmts.append(f"UPDATE accounts SET has_authenticator = TRUE WHERE id = {account_id};\n")
     return stmts
 
 
@@ -75,9 +73,7 @@ def main() -> int:
         prog="seed-loadtest-accounts",
         description="Generate SQL to seed load-test accounts with SRP verifiers",
     )
-    p.add_argument(
-        "--count", "-n", type=int, required=True, help="Number of accounts to generate"
-    )
+    p.add_argument("--count", "-n", type=int, required=True, help="Number of accounts to generate")
     p.add_argument(
         "--password",
         default=PASSWORD,

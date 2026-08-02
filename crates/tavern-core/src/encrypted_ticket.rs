@@ -36,7 +36,7 @@ pub enum TicketError {
 /// Encrypt a one-time ticket for the given account.
 ///
 /// `signing_key_pem` is the PKCS#8 PEM private key used to derive the
-/// encryption key via SHA-256. The ticket expires after [`TICKET_TTL_SECS`].
+/// encryption key via SHA-256. The ticket expires after `TICKET_TTL_SECS`.
 pub fn seal(account_id: i64, signing_key_pem: &str) -> Result<String, TicketError> {
     let key = derive_key(signing_key_pem);
     let cipher =

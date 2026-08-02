@@ -128,15 +128,27 @@ pub fn router(state: std::sync::Arc<AppState>) -> Router {
         .route("/api/security/password", post(security::change_password))
         .route("/api/privacy", get(api::get_privacy))
         .route("/api/privacy/profile", get(api::get_privacy_profile))
-        .route("/api/privacy/data", get(api::get_privacy_data).put(api::put_privacy_data))
-        .route("/api/privacy/social", get(api::get_privacy_social).put(api::put_privacy_social))
-        .route("/api/communication-preferences", get(api::get_communication_preferences))
+        .route(
+            "/api/privacy/data",
+            get(api::get_privacy_data).put(api::put_privacy_data),
+        )
+        .route(
+            "/api/privacy/social",
+            get(api::get_privacy_social).put(api::put_privacy_social),
+        )
+        .route(
+            "/api/communication-preferences",
+            get(api::get_communication_preferences),
+        )
         .route(
             "/api/communication-preferences/supported-locales",
             get(api::get_communication_supported_locales),
         )
         .route("/api/email/confirm", post(api::post_email_confirm))
-        .route("/api/email/verification", post(api::post_resend_verification))
+        .route(
+            "/api/email/verification",
+            post(api::post_resend_verification),
+        )
         .route("/api/rum", get(api::get_rum))
         .route("/api/passkeys", get(api::get_passkeys))
         .route("/api/approvals", get(api::get_approvals))
@@ -166,8 +178,8 @@ pub fn router(state: std::sync::Arc<AppState>) -> Router {
             "/api/location/country-age-of-adulthood-map",
             get(api::get_country_age_of_adulthood_map),
         )
-        .route( "/api/age-verification", get(api::get_age_verification))
-        .route( "/api/parental-controls", get(api::get_parental_controls))
+        .route("/api/age-verification", get(api::get_age_verification))
+        .route("/api/parental-controls", get(api::get_parental_controls))
         // Commerce stubs.
         .route("/api/transactions", get(api::get_transactions))
         .route("/api/wallet", get(api::get_wallet))

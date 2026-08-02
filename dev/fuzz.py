@@ -128,9 +128,7 @@ def fuzz_api(args) -> list[str]:
                 failures.append(f"GET {path} → connection refused/crash")
         else:
             # POST: pick random payload
-            payload_type = random.choice(
-                ["json", "raw", "empty", "oversized", "malformed"]
-            )
+            payload_type = random.choice(["json", "raw", "empty", "oversized", "malformed"])
             if payload_type == "json":
                 body = json.dumps(
                     {
@@ -159,13 +157,9 @@ def fuzz_api(args) -> list[str]:
                 status, body_resp = 0, f"EXCEPTION: {e}"
 
             if status == 0:
-                failures.append(
-                    f"POST {path} ({payload_type}) → connection refused/crash"
-                )
+                failures.append(f"POST {path} ({payload_type}) → connection refused/crash")
             elif status >= 500:
-                failures.append(
-                    f"POST {path} ({payload_type}) → {status}: {body_resp[:200]}"
-                )
+                failures.append(f"POST {path} ({payload_type}) → {status}: {body_resp[:200]}")
 
         if (i + 1) % 50 == 0:
             print(
@@ -189,9 +183,7 @@ def fuzz_srp(args) -> list[str]:
         conn.request(
             "POST",
             "/bnetserver/login/srp/",
-            json.dumps(
-                {"inputs": [{"input_id": "account_name", "value": "test@example.com"}]}
-            ),
+            json.dumps({"inputs": [{"input_id": "account_name", "value": "test@example.com"}]}),
             {"Content-Type": "application/json", "Connection": "close"},
         )
         chal = json.loads(conn.getresponse().read())
@@ -201,9 +193,7 @@ def fuzz_srp(args) -> list[str]:
         N = int(chal["modulus"], 16)
         B = int.from_bytes(bytes.fromhex(chal["public_B"]), "big")
 
-        dk = hashlib.pbkdf2_hmac(
-            "sha512", (chal["username"] + ":password").encode(), salt, 15000, dklen=64
-        )
+        dk = hashlib.pbkdf2_hmac("sha512", (chal["username"] + ":password").encode(), salt, 15000, dklen=64)
         x_raw = int.from_bytes(dk, "big")
         if x_raw >= (1 << 511):
             x_raw -= 1 << 512
@@ -211,9 +201,7 @@ def fuzz_srp(args) -> list[str]:
         a = int.from_bytes(secrets.token_bytes(32), "big")
         A = pow(2, a, N)
         n_bytes = N.to_bytes(256, "big")
-        k = int.from_bytes(
-            hashlib.sha256(n_bytes + (2).to_bytes(256, "big")).digest(), "big"
-        )
+        k = int.from_bytes(hashlib.sha256(n_bytes + (2).to_bytes(256, "big")).digest(), "big")
         u = int.from_bytes(
             hashlib.sha256(A.to_bytes(256, "big") + B.to_bytes(256, "big")).digest(),
             "big",
@@ -243,9 +231,7 @@ def fuzz_srp(args) -> list[str]:
         malicious_proofs.append(valid_proof.copy())
         # Truncated
         if len(valid_proof["public_A"]) > 2:
-            malicious_proofs.append(
-                {"public_A": valid_proof["public_A"][:-1], "m1": valid_proof["m1"]}
-            )
+            malicious_proofs.append({"public_A": valid_proof["public_A"][:-1], "m1": valid_proof["m1"]})
         # Invalid chars
         malicious_proofs.append({"public_A": "Z" * 512, "m1": valid_proof["m1"]})
         # Wrong M1
@@ -255,9 +241,7 @@ def fuzz_srp(args) -> list[str]:
         # Massive
         malicious_proofs.append({"public_A": "A" * 2000, "m1": "B" * 2000})
         # Negative values
-        malicious_proofs.append(
-            {"public_A": "-" + valid_proof["public_A"][1:], "m1": valid_proof["m1"]}
-        )
+        malicious_proofs.append({"public_A": "-" + valid_proof["public_A"][1:], "m1": valid_proof["m1"]})
 
     for proof in malicious_proofs:
         body = json.dumps(

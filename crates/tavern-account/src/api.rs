@@ -102,7 +102,6 @@ struct AccountSecurityStatus {
     age_verification_required: bool,
 }
 
-
 #[derive(Serialize)]
 struct GameAccountSummary {
     name: String,
@@ -455,12 +454,11 @@ pub async fn put_privacy_social(
 pub async fn get_communication_supported_locales(
     State(state): State<Arc<crate::AppState>>,
 ) -> impl IntoResponse {
-    let locales: Vec<String> = sqlx::query_scalar!(
-        r#"SELECT locale FROM supported_locales ORDER BY sort_order"#,
-    )
-    .fetch_all(&state.pool)
-    .await
-    .unwrap_or_default();
+    let locales: Vec<String> =
+        sqlx::query_scalar!(r#"SELECT locale FROM supported_locales ORDER BY sort_order"#,)
+            .fetch_all(&state.pool)
+            .await
+            .unwrap_or_default();
     Json(locales)
 }
 
@@ -555,8 +553,7 @@ pub async fn post_resend_verification(
     if account.email_verified {
         return Ok(StatusCode::BAD_REQUEST);
     }
-    let locale =
-        crate::locale::country_to_locale(account.country_code.as_str()).to_string();
+    let locale = crate::locale::country_to_locale(account.country_code.as_str()).to_string();
     crate::email::send_welcome_email(
         &state.signing_key_pem,
         &state.smtp_host,
@@ -607,7 +604,8 @@ pub async fn get_games_and_subs(
                 .duration_since(std::time::UNIX_EPOCH)
                 .unwrap_or_default()
                 .as_millis() as i64;
-            let has_game_time = r.game_time_expires
+            let has_game_time = r
+                .game_time_expires
                 .map(|t| t.timestamp_millis() > now_ms / 1000 * 1000)
                 .unwrap_or(false);
             // Status mirrors the real surface: Inactive for banned/
@@ -735,22 +733,22 @@ pub async fn get_communication_preferences(
 pub async fn get_location_country_list(
     State(state): State<Arc<crate::AppState>>,
 ) -> impl IntoResponse {
-    let countries: Vec<serde_json::Value> = sqlx::query!(
-        r#"SELECT id, alpha3, name FROM countries ORDER BY name"#,
-    )
-    .fetch_all(&state.pool)
-    .await
-    .unwrap_or_default()
-    .into_iter()
-    .map(|r| serde_json::json!({
-        "id": r.id,
-        "countryCodeIsoAlpha3": r.alpha3,
-        "name": r.name,
-    }))
-    .collect();
+    let countries: Vec<serde_json::Value> =
+        sqlx::query!(r#"SELECT id, alpha3, name FROM countries ORDER BY name"#,)
+            .fetch_all(&state.pool)
+            .await
+            .unwrap_or_default()
+            .into_iter()
+            .map(|r| {
+                serde_json::json!({
+                    "id": r.id,
+                    "countryCodeIsoAlpha3": r.alpha3,
+                    "name": r.name,
+                })
+            })
+            .collect();
     Json(countries)
 }
-
 
 pub async fn get_location_url() -> impl IntoResponse {
     Json(serde_json::json!({ "url": "/" }))
@@ -836,9 +834,7 @@ pub async fn get_details_battletag_rules() -> impl IntoResponse {
     }))
 }
 
-pub async fn get_age_verification(
-    State(_state): State<Arc<crate::AppState>>,
-) -> impl IntoResponse {
+pub async fn get_age_verification(State(_state): State<Arc<crate::AppState>>) -> impl IntoResponse {
     Json(false)
 }
 
@@ -858,11 +854,13 @@ pub async fn get_country_age_of_adulthood_map(
     .await
     .unwrap_or_default()
     .into_iter()
-    .map(|r| serde_json::json!({
-        "countryId": r.country_id,
-        "countryCodeAlpha3": r.alpha3,
-        "adulthoodAge": r.adulthood_age,
-    }))
+    .map(|r| {
+        serde_json::json!({
+            "countryId": r.country_id,
+            "countryCodeAlpha3": r.alpha3,
+            "adulthoodAge": r.adulthood_age,
+        })
+    })
     .collect();
     Json(data)
 }
