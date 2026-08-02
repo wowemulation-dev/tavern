@@ -4,7 +4,7 @@ version = "0.1.0"
 description = "Tavern BGS and SRP test clients"
 requires-python = ">=3.10"
 
-dependencies = ["protobuf>=5", "websocket-client>=1.8"]
+dependencies = ["protobuf>=5", "websocket-client>=1.8", "pycountry>=24.6"]
 
 [tool.ruff]
 line-length = 110

@@ -211,6 +211,23 @@ impl StepResponse {
     }
 }
 
+/// Compute a person's age in years from a DOB given as separate string
+/// fields (the creation form submits year/month/day as text). Returns
+/// `None` if any field is missing or not a valid number.
+fn compute_age(year: &str, month: &str, day: &str) -> Option<i32> {
+    use chrono::Datelike;
+    let year: i32 = year.parse().ok()?;
+    let month: u32 = month.parse().ok()?;
+    let day: u32 = day.parse().ok()?;
+    let today = chrono::Utc::now().date_naive();
+    let mut age = today.year() - year;
+    let had_birthday = (today.month(), today.day()) >= (month, day);
+    if !had_birthday {
+        age -= 1;
+    }
+    Some(age)
+}
+
 // --- Session management ---
 
 const CREATION_SESSION_COOKIE: &str = "creation-session";
@@ -390,7 +407,45 @@ pub async fn step_get_started(
         return e;
     }
 
-    creation.country = Some(req.country);
+    // Age-of-majority check: the selected country's adulthood age (from
+    // country_adulthood, exposed via /api/location/country-age-of-adulthood-map)
+    // must be met by the DOB on the form. Minors may not create accounts.
+    let country = req.country.clone();
+    let adulthood = sqlx::query!(
+        "SELECT ca.adulthood_age, c.alpha3
+        FROM country_adulthood ca
+        JOIN countries c ON c.id = ca.country_id
+        WHERE c.alpha2 = $1",
+        country,
+    )
+    .fetch_optional(&state.pool)
+    .await;
+    let adulthood = match adulthood {
+        Ok(adulthood) => adulthood,
+        Err(e) => {
+            tracing::error!(error = %e, "adulthood lookup failed");
+            return (
+                StatusCode::INTERNAL_SERVER_ERROR,
+                Json(StepResponse::error("An error occurred. Please try again.")),
+            )
+                .into_response();
+        }
+    };
+
+    let adulthood_age = adulthood.as_ref().map(|r| r.adulthood_age).unwrap_or(18);
+    let country_alpha3 = adulthood.map(|r| r.alpha3.trim().to_string());
+    let age = compute_age(&req.dob_year, &req.dob_month, &req.dob_day);
+    if let Some(age) = age {
+        if age < adulthood_age {
+            return Json(StepResponse::error(&format!(
+                "You must be at least {adulthood_age} years old to create a Tavern account."
+            )))
+            .into_response();
+        }
+    }
+
+    // Store the alpha-3 code (accounts.country_code uses alpha-3).
+    creation.country = Some(country_alpha3.unwrap_or(req.country));
     creation.dob_year = Some(req.dob_year);
     creation.dob_month = Some(req.dob_month);
     creation.dob_day = Some(req.dob_day);
