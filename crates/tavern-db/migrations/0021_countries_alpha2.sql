@@ -8,7 +8,8 @@
 
 ALTER TABLE countries ADD COLUMN alpha2 CHAR(2);
 
-UPDATE countries SET alpha2 = v.alpha2 FROM (VALUES
+UPDATE countries SET alpha2 = v.alpha2 FROM (
+    VALUES
     (4, 'AF', 'AFG'),
     (8, 'AL', 'ALB'),
     (12, 'DZ', 'DZA'),
@@ -253,4 +254,5 @@ UPDATE countries SET alpha2 = v.alpha2 FROM (VALUES
     (894, 'ZM', 'ZMB'),
     (716, 'ZW', 'ZWE'),
     (248, 'AX', 'ALA')
-) AS v(id, alpha2, alpha3) WHERE countries.id = v.id;
+) AS v (id, alpha2, alpha3)
+WHERE countries.id = v.id;

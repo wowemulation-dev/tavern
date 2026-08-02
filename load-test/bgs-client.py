@@ -141,13 +141,16 @@ def run_logon(ws, email, ticket=None):
         return None
 
     # Read OnLogonComplete push
-    hdr, _ = recv_or_fail(ws)
+    hdr, body = recv_or_fail(ws)
     if hdr.method_id == 5:
         print("  OnLogonComplete: received")
+        lr = bgs_pb2.LogonResult()
+        if body:
+            lr.ParseFromString(body)
+        select_first_game_account(ws, lr.game_account_id)
 
     # GenerateSSOToken
     gs = bgs_pb2.GenerateSSOTokenRequest()
-    gs.program = 0x576F57
     ws.send_binary(
         frame_message(make_header(AUTHENTICATION_SERVER_V1, 5), gs.SerializeToString())
     )
@@ -162,6 +165,37 @@ def run_logon(ws, email, ticket=None):
     return None
 
 
+def select_first_game_account(ws, game_account_ids):
+    """If multiple game accounts are offered, select the first one.
+
+    The client shows a selection popup when a Battle.net account has
+    multiple game accounts with active licenses (AccountState
+    game_level_info.licenses). Tavern's seed data models legacy
+    sub-accounts (DSRMAC/DSRBO-style names), so the test client must
+    pick one to continue. LogonResult.game_account_id carries the
+    offered list; the selection is AuthenticationServer::SelectGameAccount
+    (method 9)."""
+    if len(game_account_ids) <= 1:
+        return
+    first = game_account_ids[0]
+    print(
+        f"  SelectGameAccount: {len(game_account_ids)} offered, picking {first.low}"
+    )
+    sel = bgs_pb2.SelectGameAccountRequest()
+    sel.game_account_id.CopyFrom(first)
+    ws.send_binary(
+        frame_message(
+            make_header(AUTHENTICATION_SERVER_V1, 9),
+            sel.SerializeToString(),
+        )
+    )
+    hdr, _ = recv_or_fail(ws)
+    if hdr.is_response and hdr.status == 0:
+        print("  SelectGameAccount: ok")
+    else:
+        print(f"  SelectGameAccount: fail ({hdr.status})")
+
+
 def run_restore(ws, sso_id_hex):
     """Restore session with a previously obtained SSO token."""
     sid = bgs_pb2.SessionId()
@@ -170,9 +204,13 @@ def run_restore(ws, sso_id_hex):
     hdr, body = recv_or_fail(ws)
     if hdr.is_response and hdr.status == 0:
         print("  RestoreSession: ok")
-        hdr, _ = recv_or_fail(ws)
+        hdr, body = recv_or_fail(ws)
         if hdr.method_id == 5:
             print("  OnLogonComplete: received")
+            lr = bgs_pb2.LogonResult()
+            if body:
+                lr.ParseFromString(body)
+            select_first_game_account(ws, lr.game_account_id)
     else:
         print(f"  RestoreSession: fail ({hdr.status})")
 
@@ -293,14 +331,14 @@ def do_disconnect(ws):
         pass
 
 
-def run(server, email, password, flow, sso_id=""):
+def run(server, email, password, flow, sso_id="", ticket=None):
     try:
-        _run(server, email, password, flow, sso_id)
+        _run(server, email, password, flow, sso_id, ticket)
     except DisconnectError as e:
         print(f"  {e}")
 
 
-def _run(server, email, password, flow, sso_id=""):
+def _run(server, email, password, flow, sso_id="", ticket=None):
     ws = websocket.create_connection(
         server, subprotocols=["v1.rpc.battle.net"], timeout=30
     )
@@ -322,7 +360,10 @@ def _run(server, email, password, flow, sso_id=""):
         )
 
     if flow in ("logon", "full", "character"):  # noqa: E501
-        ticket = "BTEST-1" if flow != "logon" else None
+        # The ticket is single-use: the server marks it used on
+        # VerifyWebCredentials. The caller supplies a fresh one (e.g. from
+        # dev/ticket.sh); BTEST-1 remains the backward-compatible default.
+        ticket = ticket if ticket else ("BTEST-1" if flow != "logon" else None)
         sso = run_logon(ws, email, ticket)
 
         if flow in ("full", "character") and sso:
@@ -366,8 +407,15 @@ def main():
         help="logon=Logon only, full=auth+SSOT+Restore, restore=RestoreSession, character=full flow",
     )
     p.add_argument("--sso-id", default="", help="SSO token hex for --flow restore")
+    p.add_argument(
+        "--ticket",
+        default=None,
+        help="Service ticket for VerifyWebCredentials (default BTEST-1)",
+    )
     args = p.parse_args()  # noqa: E501
-    run(args.server, args.email, args.password, args.flow, args.sso_id)
+    run(
+        args.server, args.email, args.password, args.flow, args.sso_id, args.ticket
+    )
 
 
 if __name__ == "__main__":

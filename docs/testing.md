@@ -39,12 +39,10 @@ and email-verification tokens.
 # regions, suspension/game-time scenarios, and authenticator flags.
 podman exec -i tavern-db psql -U tavern -d tavern < docs/test-accounts.sql
 
-# BGS service tickets (required for VerifyWebCredentials)
-podman exec tavern-db psql -U tavern -d tavern << 'SQL'
-INSERT INTO service_tickets (st, account_id, region, expires_at)
-SELECT 'BTEST-' || generate_series, 1001, 1, NOW() + interval '24 hours'
-FROM generate_series(1, 50);
-SQL
+# BGS service tickets: mint one per run with dev/ticket.sh (single-use).
+# Example:
+#   uv run python bgs-client.py --flow full --ticket "$(bash dev/ticket.sh 1001)"
+bash dev/ticket.sh 1001  # smoke check: prints a ticket name
 
 # Optional: load-test accounts lt{0..N-1}@loadtest.local (password: loadtest)
 uv run python load-test/seed-loadtest-accounts.py --count 200 | \
@@ -325,13 +323,17 @@ cd load-test
 uv run python bgs-client.py --flow logon
 
 # Full auth: Connect + Logon + VerifyWebCredentials + SSO + RestoreSession
-uv run python bgs-client.py --flow full
+# Full auth: Connect + Logon + VerifyWebCredentials + SSO + RestoreSession.
+# Tickets are single-use — mint a fresh one per run.
+uv run python bgs-client.py --flow full --ticket "$(bash ../dev/ticket.sh 1001)"
 
 # Restore a session with a prior SSO token
 uv run python bgs-client.py --flow restore --sso-id <HEX>
 
 # Character flow: full auth + realm list + character list
-uv run python bgs-client.py --flow character
+# When multiple game accounts are offered, the client selects the first
+# (mirrors the real client's SelectGameAccount popup).
+uv run python bgs-client.py --flow character --ticket "$(bash ../dev/ticket.sh 1001)"
 
 # Queue test: restart bgs-server with MAX_BGS_LOGINS=1, then
 # run 3 clients with the first holding the slot for 3s
@@ -356,15 +358,11 @@ Seed accounts cover unhappy paths (see `docs/test-accounts.sql`):
 | Suspended | `guest@bnet.local` (1005) | 33 ERROR_GAME_ACCOUNT_SUSPENDED |
 | Expired game time | `a@b.cd` (1006) | 30 ERROR_GAME_ACCOUNT_NO_TIME |
 
-To exercise these with `bgs-client.py`, point the `BTEST-1` ticket at the
+To exercise these with `bgs-client.py`, mint a ticket for the banned
 account in question:
 
 ```bash
-podman exec tavern-db psql -U tavern -d tavern -c \
-  "DELETE FROM service_tickets WHERE st='BTEST-1'; \
-   INSERT INTO service_tickets (st, account_id, region, expires_at) \
-   VALUES ('BTEST-1', 1008, 1, NOW() + interval '24 hours');"
-uv run python bgs-client.py --flow full
+uv run python bgs-client.py --flow full --ticket "$(bash ../dev/ticket.sh 1008)"
 # Expect: ForceDisconnect: banned (account banned)
 ```
 
