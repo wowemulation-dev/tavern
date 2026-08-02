@@ -28,9 +28,9 @@ message ContentHandle {
 // --- RPC frame header ---
 //
 // Authoritative wire format from protobuf-decompiler FileDescriptorProto
-// extractions. Identical across ALL versions (1.13.2 through 4.4.2).
-// Fields 14-20 are 1.14.0+ fanout routing additions.
-
+// extractions. Fields 1-13: all versions (1.13.2 through 4.4.2).
+// Fields 14-20: 1.14.0+ fanout routing additions (skipped as unknown
+// fields by 1.13.2 proto2 decoders).
 message Header {
   required uint32 service_id = 1;
   optional uint32 method_id = 2;
@@ -59,8 +59,9 @@ message ErrorInfo {
   optional string message = 2;
 }
 
-// FanoutTarget is used by the server for multi-client message distribution
-// (1.14.0+). Tavern does not populate these fields in single-server mode.
+// FanoutTarget — 1.14.0+ only (rpc_types.proto). Used by the server for
+// multi-client message distribution. Tavern does not populate these fields
+// in single-server mode; absent from the 1.13.2 wire surface.
 message FanoutTarget {
   optional string client_id = 1;
   optional bytes key = 2;
@@ -161,9 +162,10 @@ message GenerateSSOTokenResponse {
   optional bytes sso_secret = 2;
 }
 
-// GenerateWebCredentials — method 8 on AuthenticationServer.
+// GenerateWebCredentials — AuthenticationServer method 8 (v1).
 // Issues a WEB_TOKEN for launcher-login handoff to the game client.
-// The desktop app (Phoenix) calls this to bridge BGS v2 → v1.
+// The desktop app (Phoenix) calls this to bridge BGS v2 → v1. The 1.13.2
+// Classic client never calls it.
 message GenerateWebCredentialsRequest {
   optional fixed32 program = 1;
 }
@@ -172,14 +174,18 @@ message GenerateWebCredentialsResponse {
   optional bytes web_credentials = 1;
 }
 
-// SelectGameAccount — method 9 on AuthenticationServer.
-// The client selects which game account (WoW license) to use.
+// SelectGameAccount — AuthenticationServer method 6 (deprecated).
+// CORRECTION (2026-08-02): the earlier 'method 9' attribution came from a
+// demangled-name shift — method 9 is GameUtilities GetAchievementsFile.
+// The 1.13.2 client never dispatches auth method 6 (game-account
+// selection is local; the realm join carries the account).
 message SelectGameAccountRequest {
   required EntityId game_account_id = 1;
 }
 
-// GameAccountSelectedRequest — pushed on AuthenticationListener after
-// SelectGameAccount, notifying the client the selection was applied.
+// GameAccountSelectedRequest — AuthenticationClient listener method 14
+// (server push only). The 1.13.2 client listens for it but never triggers
+// it via a C->S call (selection is local; no SelectGameAccount RPC).
 message GameAccountSelectedRequest {
   required uint32 result = 1;
   optional EntityId game_account_id = 2;
@@ -319,6 +325,8 @@ message GameAccountList {
   repeated GameAccountHandle handle = 4;
 }
 
+// SecurityStatus — 1.14.0+ only (AccountState field 8); absent from the
+// 1.13.2 account_types.proto. The 1.13.2 client skips it as unknown.
 message SecurityStatus {
   optional bool sms_protect_enabled = 1;
   optional bool email_verified = 2;
@@ -345,6 +353,11 @@ message GameAccountState {
 
 message GetAccountStateResponse {
   optional AccountState state = 1;
+}
+
+message GetGameAccountStateRequest {
+  optional EntityId account_id = 1 [deprecated = true];
+  optional EntityId game_account_id = 2;
 }
 
 message GetGameAccountStateResponse {

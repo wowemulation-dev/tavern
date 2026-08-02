@@ -31,6 +31,7 @@ AUTHENTICATION_SERVER_V1 = 0x0DECFC01
 CONNECTION_SERVICE = 0x65446991
 ACCOUNT_SERVICE = 0x62DA0891
 GET_ACCOUNT_STATE = 30
+GET_GAME_ACCOUNT_STATE = 31
 
 # BGS result code constants (from tavern-bgs/result_code.rs)
 ERROR_OK = 0
@@ -149,7 +150,7 @@ def run_logon(ws, email, ticket=None):
         lr = bgs_pb2.LogonResult()
         if body:
             lr.ParseFromString(body)
-        select_first_game_account(ws, lr.game_account_id)
+        query_account_state(ws, lr.game_account_id)
 
     # GenerateSSOToken
     gs = bgs_pb2.GenerateSSOTokenRequest()
@@ -167,23 +168,22 @@ def run_logon(ws, email, ticket=None):
     return None
 
 
-def select_first_game_account(ws, game_account_ids):
-    """If multiple game accounts are offered, select the first one.
+def query_account_state(ws, game_account_ids):
+    """Mirror the 1.13.2 login gate: pull the account state, then the
+    first offered game account's state.
 
-    The client shows a selection popup when a Battle.net account has
-    multiple game accounts with active licenses (AccountState
-    game_level_info.licenses). Tavern's seed data models legacy
-    sub-accounts (legacy pre-Battle.net names like WoW1/WoW2), so the test
-    client must pick one to continue. LogonResult.game_account_id carries the
-    offered list; the selection is AuthenticationServer::SelectGameAccount
-    (method 9). Names come from AccountService GetAccountState (method 30),
-    mirroring how the real client populates the popup."""
-    if len(game_account_ids) <= 1:
+    The real client never sends SelectGameAccount (auth method 6 is
+    deprecated and undispatched; the realm join carries the selection).
+    The gate instead reads AccountService GetAccountState (method 30,
+    the game-account list) and GetGameAccountState (method 31, the
+    selected account's licenses/game-time/status), then auto-selects
+    when exactly one account is offered. This helper replays those two
+    calls so the test observes the same server data the client gate
+    consumes."""
+    if len(game_account_ids) == 0:
         return
 
-    # Resolve offered ids -> names via GetAccountState (best effort).
-    # The server emits game_level_info and game_accounts in the same order
-    # (both from session.game_account_info), so zip handle ids with names.
+    # GetAccountState: the account-level state + game-account list.
     names = {}
     try:
         ws.send_binary(
@@ -202,27 +202,38 @@ def select_first_game_account(ws, game_account_ids):
                 if gli.name:
                     names[ga_id] = gli.name
     except Exception:
-        pass  # keep going with raw ids if GetAccountState fails
+        pass  # continue with raw ids if GetAccountState fails
 
     first = game_account_ids[0]
     picked = names.get(first.low, str(first.low))
     print(
-        f"  SelectGameAccount: {len(game_account_ids)} offered, picking "
-        f"{picked} (id {first.low})"
+        f"  AccountState: {len(game_account_ids)} game account(s), ",
+        f"selected {picked} (id {first.low})",
     )
-    sel = bgs_pb2.SelectGameAccountRequest()
-    sel.game_account_id.CopyFrom(first)
-    ws.send_binary(
-        frame_message(
-            make_header(AUTHENTICATION_SERVER_V1, 9),
-            sel.SerializeToString(),
+
+    # GetGameAccountState for the selected account (the gate's data source).
+    try:
+        req = bgs_pb2.GetGameAccountStateRequest()
+        req.game_account_id.CopyFrom(first)
+        ws.send_binary(
+            frame_message(
+                make_header(ACCOUNT_SERVICE, GET_GAME_ACCOUNT_STATE),
+                req.SerializeToString(),
+            )
         )
-    )
-    hdr, _ = recv_or_fail(ws)
-    if hdr.is_response and hdr.status == 0:
-        print("  SelectGameAccount: ok")
-    else:
-        print(f"  SelectGameAccount: fail ({hdr.status})")
+        hdr, body = recv_or_fail(ws)
+        if hdr.is_response and hdr.status == 0 and body:
+            resp = bgs_pb2.GetGameAccountStateResponse()
+            resp.ParseFromString(body)
+            gli = resp.state.game_level_info
+            print(
+                "  GameAccountState: name=", gli.name if gli.name else "?",
+                " licenses=", [lic.id for lic in gli.licenses],
+            )
+        else:
+            print(f"  GameAccountState: fail ({hdr.status})")
+    except Exception:
+        print("  GameAccountState: query failed")
 
 
 def run_restore(ws, sso_id_hex):
@@ -239,7 +250,7 @@ def run_restore(ws, sso_id_hex):
             lr = bgs_pb2.LogonResult()
             if body:
                 lr.ParseFromString(body)
-            select_first_game_account(ws, lr.game_account_id)
+            query_account_state(ws, lr.game_account_id)
     else:
         print(f"  RestoreSession: fail ({hdr.status})")
 

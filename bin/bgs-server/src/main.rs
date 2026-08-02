@@ -1360,7 +1360,7 @@ async fn handle_account_service(
     session: &mut BgsSession,
     header: &Header,
     method_id: u32,
-    _body: Option<&[u8]>,
+    body: Option<&[u8]>,
 ) -> anyhow::Result<Vec<Bytes>> {
     if header.is_response.unwrap_or(false) {
         return Ok(Vec::new());
@@ -1392,7 +1392,7 @@ async fn handle_account_service(
         ..Default::default()
     };
 
-    let body = build_account_response(state, session, method_id);
+    let body = build_account_response(state, session, method_id, body);
     let frame = serialize_frame(&resp_header, body.as_deref())?;
     Ok(vec![frame])
 }
@@ -1401,6 +1401,7 @@ fn build_account_response(
     _state: &Arc<BgsState>,
     session: &BgsSession,
     method_id: u32,
+    body: Option<&[u8]>,
 ) -> Option<Vec<u8>> {
     // Helper: first game account from session, or a stub
     let first_ga = session.game_accounts.first().cloned().unwrap_or(GameAccountHandle {
@@ -1520,7 +1521,36 @@ fn build_account_response(
         }
         method_id::account::GET_GAME_ACCOUNT_STATE => {
             // GetGameAccountStateResponse { GameAccountState state = 1 }
-            let gi = session.game_account_info.first();
+            // The 1.13.2 login gate reads the REQUESTED game account's state
+            // (GetGameAccountStateRequest.game_account_id = 2) — licenses
+            // (game_level_info.licenses incl. 0x2cde/0x2cdf), game time,
+            // and game status. When the request carries no id (or it does
+            // not resolve), fall back to the first account with active game
+            // time, then the first account.
+            let requested_id = body.and_then(|b| {
+                tavern_bgs::GetGameAccountStateRequest::decode(b)
+                    .ok()
+                    .and_then(|r| r.game_account_id)
+                    .map(|e| e.low as i64)
+            });
+            let gi = requested_id
+                .and_then(|id| {
+                    session
+                        .game_account_info
+                        .iter()
+                        .find(|g| g.id == id)
+                })
+                .or_else(|| {
+                    let now_ms = std::time::SystemTime::now()
+                        .duration_since(std::time::UNIX_EPOCH)
+                        .unwrap_or_default()
+                        .as_millis() as i64;
+                    session
+                        .game_account_info
+                        .iter()
+                        .find(|g| g.game_time_expires.is_some_and(|exp| exp > now_ms))
+                })
+                .or_else(|| session.game_account_info.first());
             let state = GameAccountState {
                 game_level_info: gi.map(|g| GameLevelInfo {
                     is_trial: None,

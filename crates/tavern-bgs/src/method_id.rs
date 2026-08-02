@@ -25,7 +25,10 @@ pub mod authentication {
     /// v1: VerifyWebCredentials, v2: VerifyAuthToken.
     pub const VERIFY_CREDENTIALS: u32 = 7;
     pub const GENERATE_WEB_CREDENTIALS: u32 = 8;
-    pub const SELECT_GAME_ACCOUNT: u32 = 9;
+    /// v1: SelectGameAccount (method 6, deprecated) — the 1.13.2 client
+    /// never dispatches it (game-account selection is local; the realm
+    /// join carries the account). Kept for proto accuracy.
+    pub const SELECT_GAME_ACCOUNT: u32 = 6;
     pub const LOGON_UPDATE: u32 = 10;
 }
 
