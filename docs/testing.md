@@ -28,12 +28,10 @@ podman ps --filter name=tavern-db --format "{{.Names}} {{.Status}}"
 ```bash
 DATABASE_URL=postgres://tavern:tavern@localhost:5432/tavern \
   cargo sqlx migrate run --source crates/tavern-db/migrations
-```
-
-This applies all migrations (currently 18): accounts, oauth, credentials,
+This applies all migrations (currently 20): accounts, oauth, credentials,
 game accounts, bgs sessions, catalog (licenses/products/rules), countries,
-privacy settings, account connections, communication preferences.
-
+privacy settings, account connections, communication preferences, locales
+and email-verification tokens.
 ### 1.2 Seed Data
 
 ```bash
@@ -64,10 +62,34 @@ Expected: 3 production retail licenses (`179712` Shadowlands, `813186`
 Dragonflight, `1106089` The War Within) plus 4 base products in
 `catalog_products` (WoW/retail and the three Classic variants).
 
+## 1.3 Mail Catcher (mailcrab)
+
+The account-server sends verification emails over SMTP. For local
+testing, a mailcrab container catches them. The server's SMTP defaults
+are `127.0.0.1:1025` (host) — exactly what mailcrab binds — so no
+server env overrides are needed when mailcrab is running.
+
+```bash
+# Start mailcrab (SMTP 1025, web UI 1080)
+bash dev/mail.sh up
+# Verify both ports are bound
+ss -tln | grep -E ':1025|:1080'
+# Web UI: http://127.0.0.1:1080
+
+# Stop it
+bash dev/mail.sh down
+```
+
+The mailcrab REST API lists caught messages (used by scripts):
+
+```bash
+curl -sf http://127.0.0.1:1080/api/messages | python3 -c \
+  "import sys,json; d=json.load(sys.stdin); print(len(d), 'emails')"
+```
+
 ## 2. Reference Accounts
 
 | Email | Password | Account ID | Notes |
-|---|---|---|---|
 | `test@example.com` | `password` | 1001 | Full retail licenses, active sub |
 | `admin@bnet.local` | `123456` | 1002 | Full retail, EU region |
 | `player@example.org` | `Correct Horse Battery Staple` | 1003 | Dragonflight only |
@@ -90,26 +112,52 @@ Three binaries share the account database. Ports:
 `INSECURE_COOKIES=1`. Without it, the SESSIONID/XSRF cookies carry the
 `Secure` attribute and the browser drops them, breaking web login.
 
-```bash
-# Terminal 1 — account web + management API + login UI
-INSECURE_COOKIES=1 DATABASE_URL=postgres://tavern:tavern@localhost:5432/tavern \
-  ./target/debug/account-server &
-
-# Terminal 2 — OAuth/OIDC provider
-DATABASE_URL=postgres://tavern:tavern@localhost:5432/tavern \
-  BIND_ADDR=127.0.0.1:8081 ISSUER_URL=http://127.0.0.1:8081 \
-  ./target/debug/oauth-server &
-# Terminal 3 — BGS transport
-DATABASE_URL=postgres://tavern:tavern@localhost:5432/tavern \
-  ./target/debug/bgs-server &
-```
-
-Build first if the binaries are stale:
+### 3.1 Build first
 
 ```bash
 DATABASE_URL=postgres://tavern:tavern@localhost:5432/tavern \
   cargo build -p account-server -p oauth-server -p bgs-server
 ```
+
+### 3.2 Launch pattern (verified)
+
+Use `nohup ... & disown` with the env vars *before* `nohup`. Do not use a
+plain `&` background job: it dies when the shell exits, taking the server
+down mid-test.
+
+```bash
+# Terminal 1 — account web + management API + login UI
+cd /path/to/tavern
+INSECURE_COOKIES=1 DATABASE_URL=postgres://tavern:tavern@localhost:5432/tavern \
+  nohup ./target/debug/account-server > /tmp/account-server.log 2>&1 < /dev/null & disown
+
+# Terminal 2 — OAuth/OIDC provider
+DATABASE_URL=postgres://tavern:tavern@localhost:5432/tavern \
+  BIND_ADDR=127.0.0.1:8081 ISSUER_URL=http://127.0.0.1:8081 \
+  nohup ./target/debug/oauth-server > /tmp/oauth-server.log 2>&1 < /dev/null & disown
+
+# Terminal 3 — BGS transport
+DATABASE_URL=postgres://tavern:tavern@localhost:5432/tavern \
+  nohup ./target/debug/bgs-server > /tmp/bgs-server.log 2>&1 < /dev/null & disown
+```
+
+### 3.3 Verify each server is up
+
+Check the ports are actually bound before running any test:
+
+```bash
+ss -tln | grep -E ':8080|:8081|:8119|:1119'
+# account-server: 127.0.0.1:8080, oauth-server: 127.0.0.1:8081,
+# bgs-server: 8119 and 1119
+
+# Health checks
+curl -sf http://127.0.0.1:8080/api/location/country-list >/dev/null && echo 'account OK'
+curl -sf http://127.0.0.1:8081/.well-known/openid-configuration >/dev/null && echo 'oauth OK'
+```
+
+If a server died (port not bound), check its log: `tail /tmp/<server>-server.log`.
+Common causes: missing `INSECURE_COOKIES=1` (cookies dropped, web login breaks),
+stale binary (rebuild), or the DB container is down (`podman ps`).
 
 ## 4. Account Web Interface
 
@@ -172,6 +220,47 @@ automatically):
 Static endpoints (no auth, DB-backed): `country-list`,
 `country-age-of-adulthood-map`, `details/battletag/rules`,
 `game-account/creation/rules`.
+
+### 4.5 Email verification flow
+
+New accounts start with `email_verified = FALSE`. The overview page shows
+an "email address is unverified" banner with a Resend Verification Email
+button, and the overview API exposes the state:
+
+```bash
+# 1. Make an account unverified and check the API
+podman exec tavern-db psql -U tavern -d tavern -c \
+  "UPDATE accounts SET email_verified = FALSE WHERE id = 1001;"
+
+curl -sf http://127.0.0.1:8080/api/overview \
+  -H 'X-Account-Id: 1001' \
+  -H 'X-XSRF-TOKEN: test' \
+  -H 'Cookie: XSRF-TOKEN=test' \
+  | python3 -c "import sys,json; print(json.load(sys.stdin)['accountSecurityStatus']['emailVerified'])"
+# Expected: False
+
+# 2. Resend the verification email (mints a sealed ticket, sends via SMTP)
+curl -sf -X POST http://127.0.0.1:8080/api/email/verification \
+  -H 'X-Account-Id: 1001' \
+  -H 'X-XSRF-TOKEN: test' \
+  -H 'Cookie: XSRF-TOKEN=test' -o /dev/null -w '%{http_code}\n'
+# Expected: 200
+
+# 3. Mailcrab caught it (web UI: http://127.0.0.1:1080)
+curl -sf http://127.0.0.1:1080/api/messages | python3 -c \
+  "import sys,json; d=json.load(sys.stdin); print(len(d), 'emails')"
+# Expected: 1+ emails
+
+# 4. Open the verification link from the email: /overview?ticket=<sealed>
+#    The dashboard consumes the ticket and marks email_verified = TRUE.
+#    Verify:
+podman exec tavern-db psql -U tavern -d tavern -c \
+  "SELECT email_verified FROM accounts WHERE id = 1001;"
+# Expected: t
+```
+
+The email link format is `/overview?ticket=<sealed>` (matches the real
+Battle.net flow, which the browser hits after clicking the email link).
 
 ## 5. OAuth / OIDC
 
@@ -302,6 +391,11 @@ DATABASE_URL=postgres://tavern:tavern@localhost:5432/tavern \
 
 # Python lint
 ruff check --config load-test/pyproject.toml dev/*.py load-test/*.py
+# Python lint
+ruff check --config load-test/pyproject.toml dev/*.py load-test/*.py
+
+# Docs lint (line length 100, atx headers, dash bullets)
+markdownlint-cli2 docs/ README.md
 ```
 
-All three must pass with zero failures before committing.
+All four must pass with zero failures before committing.

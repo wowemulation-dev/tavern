@@ -82,13 +82,26 @@ pub struct SecurityResponse {
 }
 
 #[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct OverviewResponse {
     account_id: i64,
     battletag: String,
     email: String,
     balance: f64,
+    account_security_status: AccountSecurityStatus,
     game_accounts: Vec<GameAccountSummary>,
 }
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct AccountSecurityStatus {
+    account_security_level: u32,
+    email_verified: bool,
+    authenticator_attached: bool,
+    sms_protect_attached: bool,
+    age_verification_required: bool,
+}
+
 
 #[derive(Serialize)]
 struct GameAccountSummary {
@@ -514,6 +527,13 @@ pub async fn get_overview(
         battletag: account.battletag,
         email: account.email,
         balance: 0.0,
+        account_security_status: AccountSecurityStatus {
+            account_security_level: 100,
+            email_verified: account.email_verified,
+            authenticator_attached: false,
+            sms_protect_attached: false,
+            age_verification_required: false,
+        },
         game_accounts: game_accounts
             .into_iter()
             .map(|r| GameAccountSummary {
@@ -522,6 +542,35 @@ pub async fn get_overview(
             })
             .collect(),
     }))
+}
+
+/// POST /api/email/verification — resend the verification email for an
+/// unverified account. Mints a new sealed ticket and sends the welcome
+/// email (which carries the /overview?ticket= link).
+pub async fn post_resend_verification(
+    State(state): State<Arc<crate::AppState>>,
+    headers: axum::http::HeaderMap,
+) -> Result<impl IntoResponse, AccountError> {
+    let account = load_account_protected(&state, &headers).await?;
+    if account.email_verified {
+        return Ok(StatusCode::BAD_REQUEST);
+    }
+    let locale =
+        crate::locale::country_to_locale(account.country_code.as_str()).to_string();
+    crate::email::send_welcome_email(
+        &state.signing_key_pem,
+        &state.smtp_host,
+        state.smtp_port,
+        &state.smtp_from,
+        &account.email,
+        account.id,
+        &state.base_url,
+        &locale,
+    )
+    .await
+    .map_err(|e| AccountError::Internal(format!("email send failed: {e}")))?;
+    tracing::info!(account_id = account.id, "verification email resent");
+    Ok(StatusCode::OK)
 }
 
 pub async fn get_games_and_subs(

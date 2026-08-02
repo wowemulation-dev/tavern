@@ -116,9 +116,8 @@ pub async fn logout(
 pub async fn dashboard(
     State(state): State<Arc<crate::AppState>>,
     headers: axum::http::HeaderMap,
+    query: axum::extract::Query<std::collections::HashMap<String, String>>,
 ) -> Result<Response, AccountError> {
-    // Only check that the user has a valid session — the SPA handles
-    // all data loading and rendering client-side.
     let _account_id = if let Ok(id) = crate::session::resolve_session(&state, &headers).await {
         id
     } else if let Some(id) = headers
@@ -130,6 +129,24 @@ pub async fn dashboard(
     } else {
         return Ok(axum::response::Redirect::to("/login/en/").into_response());
     };
+
+    // The welcome email links to /overview?ticket=<sealed> (matches real
+    // Battle.net). Consume the ticket here: open the sealed account id and
+    // mark the email verified. The SPA reflects the verified state via
+    // /api/overview.
+    if let Some(ticket) = query.get("ticket") {
+        if let Ok(account_id) =
+            tavern_core::encrypted_ticket::open(ticket, &state.signing_key_pem)
+        {
+            let _ = sqlx::query!(
+                r#"UPDATE accounts SET email_verified = TRUE WHERE id = $1"#,
+                account_id,
+            )
+            .execute(&state.pool)
+            .await;
+            tracing::info!(account_id, "email verified via /overview?ticket=");
+        }
+    }
 
     let mut resp = Html(DashboardPage.render().unwrap_or_default()).into_response();
     // Set XSRF-TOKEN cookie so the SPA can call /api/* endpoints.

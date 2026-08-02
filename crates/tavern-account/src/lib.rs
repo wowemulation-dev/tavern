@@ -136,6 +136,7 @@ pub fn router(state: std::sync::Arc<AppState>) -> Router {
             get(api::get_communication_supported_locales),
         )
         .route("/api/email/confirm", post(api::post_email_confirm))
+        .route("/api/email/verification", post(api::post_resend_verification))
         .route("/api/rum", get(api::get_rum))
         .route("/api/passkeys", get(api::get_passkeys))
         .route("/api/approvals", get(api::get_approvals))
@@ -192,7 +193,7 @@ pub fn router(state: std::sync::Arc<AppState>) -> Router {
             "/creation/api/battletag-suggestion",
             get(creation::battletag_suggestion),
         )
-        // Email verification via /overview?ticket= (M15).
+        // Email verification via the /overview?ticket= link (email.rs).
         // GeoIP and SSO (M16).
         .route("/geoip", get(geoip))
         .route("/login/sso", get(sso_redirect))

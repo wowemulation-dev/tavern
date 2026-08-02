@@ -375,7 +375,7 @@ body {
 	font-weight: 500;
 }
 
-input,
+input:not([type="checkbox"]):not([type="radio"]),
 select,
 textarea {
 	width: 100%;
@@ -388,6 +388,14 @@ textarea {
 	font-family: inherit;
 	line-height: 1.4;
 	transition: border-color 0.15s ease;
+}
+
+input[type="checkbox"],
+input[type="radio"] {
+	width: 1.1rem;
+	height: 1.1rem;
+	accent-color: var(--accent);
+	cursor: pointer;
 }
 
 input:focus,
@@ -643,4 +651,43 @@ select option {
 
 .card-footer-link:hover {
 	color: var(--link);
+}
+
+/* ------------------------------------------------------------------ */
+/* 23. Toast notifications                                            */
+/* ------------------------------------------------------------------ */
+
+#toast-container {
+	position: fixed;
+	top: 1rem;
+	right: 1rem;
+	z-index: 1000;
+	display: flex;
+	flex-direction: column;
+	gap: 0.5rem;
+	max-width: 22rem;
+}
+
+.toast {
+	padding: 0.625rem 1rem;
+	border-radius: var(--radius-md);
+	background: var(--card);
+	color: var(--text);
+	border: 1px solid var(--divider);
+	box-shadow: 0 4px 12px rgba(0, 0, 0, 0.3);
+	font-size: 0.875rem;
+	opacity: 1;
+	transition: opacity 0.3s ease;
+}
+
+.toast-success {
+	border-left: 3px solid var(--success, #2ecc71);
+}
+
+.toast-error {
+	border-left: 3px solid var(--error, #e74c3c);
+}
+
+.toast-hide {
+	opacity: 0;
 }

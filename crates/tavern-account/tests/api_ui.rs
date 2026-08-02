@@ -89,7 +89,7 @@ async fn api_returns_account_data() {
     assert_eq!(resp.status(), StatusCode::OK);
     let overview: serde_json::Value = resp_json(resp).await;
     assert!(
-        !overview["game_accounts"].as_array().unwrap().is_empty(),
+        !overview["gameAccounts"].as_array().unwrap().is_empty(),
         "registration must create a game account"
     );
 

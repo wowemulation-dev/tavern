@@ -42,7 +42,30 @@ async function api(path, opts) {
     }
     throw new Error(path + ": HTTP " + resp.status);
   }
-  return resp.json();
+// Handlers may return an empty 200 (e.g. PUTs that write without a body).
+const text = await resp.text();
+return text ? JSON.parse(text) : null;
+}
+
+/**
+ * Show a transient toast notification (auto-dismisses after 3.5s).
+ * type: "success" | "error".
+ */
+function showToast(message, type) {
+  let container = document.getElementById("toast-container");
+  if (!container) {
+    container = document.createElement("div");
+    container.id = "toast-container";
+    document.body.appendChild(container);
+  }
+  const toast = document.createElement("div");
+  toast.className = "toast toast-" + (type === "error" ? "error" : "success");
+  toast.textContent = message;
+  container.appendChild(toast);
+  setTimeout(() => {
+    toast.classList.add("toast-hide");
+    setTimeout(() => toast.remove(), 300);
+  }, 3500);
 }
 
 // ---------------------------------------------------------------------------
@@ -130,6 +153,21 @@ async function renderOverview(main) {
     escapeHtml(bt || "Account") +
     "</h1>";
 
+  // Unverified email banner (matches account.overview.email.unverified.*).
+  const sec = overview?.accountSecurityStatus;
+  if (sec && sec.emailVerified === false) {
+    const email = details?.email || "your email address";
+    html +=
+      '<div class="banner" style="border:1px solid var(--warning,#f39c12);border-radius:0.5rem;padding:0.75rem 1rem;margin-bottom:1.5rem;background:rgba(243,156,18,0.08)">' +
+      "<p style='margin:0 0 0.25rem'><strong>The email address (" +
+      escapeHtml(email) +
+      ") is unverified.</strong></p>" +
+      "<p style='margin:0 0 0.5rem;color:var(--text-secondary);font-size:0.9rem'>" +
+      "Verifying your email address adds additional security and lets you recover your account if you ever can't access it.</p>" +
+      "<button id='resend-verification' class='btn btn-secondary' style='font-size:0.85rem;padding:0.35rem 0.75rem'>Resend Verification Email</button>" +
+      "</div>";
+  }
+
   html += '<div class="section"><h2>Account Details</h2>';
   html +=
     kv("Email", details?.email) +
@@ -151,6 +189,19 @@ async function renderOverview(main) {
   }
 
   main.innerHTML = html;
+  const resendBtn = document.getElementById("resend-verification");
+  if (resendBtn) {
+    resendBtn.addEventListener("click", async () => {
+      try {
+        await api("/email/verification", { method: "POST" });
+        resendBtn.textContent = "Verification email sent.";
+        resendBtn.disabled = true;
+        showToast("Verification email sent.", "success");
+      } catch {
+        showToast("Failed to send verification email.", "error");
+      }
+    });
+  }
 }
 
 async function renderGames(main) {
@@ -285,9 +336,14 @@ async function renderDetails(main) {
 }
 
 async function renderPrivacy(main) {
-  let priv = null;
+  let priv = null, comm = null;
   try {
-    priv = await api("/privacy");
+    const [p, c] = await Promise.all([
+      api("/privacy").catch(() => null),
+      api("/communication-preferences").catch(() => null),
+    ]);
+    priv = p;
+    comm = c;
   } catch {
     main.innerHTML =
       '<div class="error"><p>Failed to load privacy settings.</p></div>';
@@ -295,24 +351,110 @@ async function renderPrivacy(main) {
   }
 
   let html =
-    '<h1 class="page-title" style="font-size:1.5rem;margin-bottom:1.5rem;color:var(--accent)">Privacy</h1>' +
-    '<div class="section"><h2>Communication Settings</h2>';
-  html +=
-    kv(
-      "Marketing emails",
-      badge(priv.marketing_emails, "Enabled", "Disabled"),
-    ) +
-    kv(
-      "Data sharing",
-      badge(priv.third_party_data_sharing, "Enabled", "Disabled"),
-    ) +
-    kv(
-      "Personalized recs",
-      badge(priv.personalized_recommendations, "Enabled", "Disabled"),
-    );
+    '<h1 class="page-title" style="font-size:1.5rem;margin-bottom:1.5rem;color:var(--accent)">Privacy</h1>';
+
+  // Social / chat / voice settings (PUT /api/privacy/social).
+  const socialFields = [
+    ["enableTextChat", "Text chat"],
+    ["enablePrivateTextChat", "Private text chat"],
+    ["onlyAllowFriendWhispers", "Only allow friend whispers"],
+    ["enableVoiceChat", "Voice chat"],
+    ["enableVoiceChatSpeak", "Voice chat speak"],
+    ["enableFriendsManagement", "Friends management"],
+    ["enableGroups", "Groups"],
+    ["enableRealId", "Real ID"],
+    ["showRealId", "Show Real ID"],
+    ["enableFriendsOfFriends", "Friends of friends"],
+  ];
+  html += '<div class="section"><h2>Social &amp; Chat</h2>';
+  for (const [key, label] of socialFields) {
+    const val = priv && typeof priv[key] === "boolean" ? priv[key] : false;
+    html +=
+      '<label style="display:flex;align-items:center;justify-content:space-between;padding:0.5rem 0;border-bottom:1px solid var(--border,#333)">' +
+      "<span>" +
+      escapeHtml(label) +
+      "</span> <input type='checkbox' data-privacy-social='" +
+      key +
+      "' " +
+      (val ? "checked" : "") +
+      " /></label>";
+  }
   html += "</div>";
 
+  // Data sharing (PUT /api/privacy/data).
+  const shareVal =
+    priv && typeof priv.enableThirdPartySharing === "boolean"
+      ? priv.enableThirdPartySharing
+      : false;
+  html += '<div class="section"><h2>Data Sharing</h2>';
+  html +=
+    '<label style="display:flex;align-items:center;justify-content:space-between;padding:0.5rem 0;border-bottom:1px solid var(--border,#333)">' +
+    "<span>Share data with third parties</span> <input type='checkbox' id='privacy-third-party' " +
+    (shareVal ? "checked" : "") +
+    " /></label>";
+  html += "</div>";
+
+  // Communication preferences (read-only view).
+  if (comm) {
+    const commFields = [
+      ["receiveTargetedAds", "Targeted ads"],
+      ["receiveBlizzardOffers", "Blizzard offers"],
+      ["enableBlizzardPersonalizedProductRecommendations", "Personalized recommendations"],
+      ["worldOfWarcraftCommunications", "World of Warcraft comms"],
+    ];
+    html += '<div class="section"><h2>Communication Preferences</h2>';
+    for (const [key, label] of commFields) {
+      const v = typeof comm[key] === "boolean" ? comm[key] : false;
+      html += kv(label, badge(v, "Enabled", "Disabled"));
+    }
+    html += "</div>";
+  }
+
   main.innerHTML = html;
+
+  // Build the social payload from the current checkboxes and PUT on change.
+  const buildSocial = () => {
+    const body = {};
+    document
+      .querySelectorAll("[data-privacy-social]")
+      .forEach((cb) => {
+        body[cb.dataset.privacySocial] = cb.checked;
+      });
+    return body;
+  };
+  document
+    .querySelectorAll("[data-privacy-social]")
+    .forEach((cb) => {
+      cb.addEventListener("change", async () => {
+        try {
+          await api("/privacy/social", {
+            method: "PUT",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify(buildSocial()),
+          });
+          showToast("Settings updated.", "success");
+        } catch {
+          cb.checked = !cb.checked;
+          showToast("Failed to save setting.", "error");
+        }
+      });
+    });
+  const share = document.getElementById("privacy-third-party");
+  if (share) {
+    share.addEventListener("change", async () => {
+      try {
+        await api("/privacy/data", {
+          method: "PUT",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ thirdPartySharing: share.checked }),
+        });
+        showToast("Settings updated.", "success");
+      } catch {
+        share.checked = !share.checked;
+        showToast("Failed to save setting.", "error");
+      }
+    });
+  }
 }
 
 // ---------------------------------------------------------------------------
