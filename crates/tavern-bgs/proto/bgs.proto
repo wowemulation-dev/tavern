@@ -349,6 +349,73 @@ message GameAccountState {
   optional GameLevelInfo game_level_info = 1;
   optional GameTimeInfo game_time_info = 2;
   optional GameStatus game_status = 3;
+  optional RAFInfo raf_info = 4;
+}
+
+// RAFInfo — v1: 1.13.2/1.14.0 (GameAccountState field 4). Recruit-a-friend
+// blob; tavern does not populate it.
+message RAFInfo {
+  optional bytes raf_info = 1;
+}
+
+// GameAccountFieldOptions — v1: 1.13.2/1.14.0. The client requests which
+// GameAccountState fields it wants (GetGameAccountStateRequest.options = 10).
+message GameAccountFieldOptions {
+  optional bool all_fields = 1;
+  optional bool field_game_level_info = 2;
+  optional bool field_game_time_info = 3;
+  optional bool field_game_status = 4;
+  optional bool field_raf_info = 5;
+}
+
+// GameAccountFieldTags — v1: 1.13.2/1.14.0. Per-field tags
+// (GetGameAccountStateRequest.tags = 11).
+message GameAccountFieldTags {
+  optional fixed32 game_level_info_tag = 2;
+  optional fixed32 game_time_info_tag = 3;
+  optional fixed32 game_status_tag = 4;
+  optional fixed32 raf_info_tag = 5;
+}
+
+message GetAccountStateRequest {
+  optional EntityId entity_id = 1;
+  optional uint32 program = 2;
+  optional uint32 region = 3;
+  optional AccountFieldOptions options = 10;
+  optional AccountFieldTags tags = 11;
+}
+
+// AccountFieldOptions — v1: 1.13.2/1.14.0. The client requests which
+// AccountState fields it wants (GetAccountStateRequest.options = 10).
+message AccountFieldOptions {
+  optional bool all_fields = 1;
+  optional bool field_account_level_info = 2;
+  optional bool field_privacy_info = 3;
+  optional bool field_parental_control_info = 4;
+  optional bool field_game_level_info = 6;
+  optional bool field_game_status = 7;
+  optional bool field_game_accounts = 8;
+}
+
+// AccountFieldTags — v1: 1.13.2/1.14.0. Per-field tags
+// (GetAccountStateRequest.tags = 11).
+message AccountFieldTags {
+  optional fixed32 account_level_info_tag = 2;
+  optional fixed32 privacy_info_tag = 3;
+  optional fixed32 parental_control_info_tag = 4;
+  repeated ProgramTag game_level_info_tags = 7;
+  repeated ProgramTag game_status_tags = 9;
+  repeated RegionTag game_account_tags = 11;
+}
+
+message ProgramTag {
+  optional fixed32 program = 1;
+  optional fixed32 tag = 2;
+}
+
+message RegionTag {
+  optional fixed32 region = 1;
+  optional fixed32 tag = 2;
 }
 
 message GetAccountStateResponse {
@@ -358,6 +425,8 @@ message GetAccountStateResponse {
 message GetGameAccountStateRequest {
   optional EntityId account_id = 1 [deprecated = true];
   optional EntityId game_account_id = 2;
+  optional GameAccountFieldOptions options = 10;
+  optional GameAccountFieldTags tags = 11;
 }
 
 message GetGameAccountStateResponse {

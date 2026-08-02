@@ -1351,9 +1351,11 @@ async fn handle_game_utilities(
     }
 }
 
-// --- AccountService ---
-
-// --- AccountService ---
+// --- AccountService (0x62DA0891) ---
+// Target: WoW Classic 1.13.2 (BGS v1). The 1.13.2 client calls only
+// GetAccountState (30) + GetGameAccountState (31) in the pre-realm flow
+// (caller scan, 2026-08-02); the other methods are stubs / retail
+// leftovers. Responses use the 1.13.2 wire shapes (account_types.proto).
 
 async fn handle_account_service(
     state: &Arc<BgsState>,
@@ -1431,7 +1433,11 @@ fn build_account_response(
             Some(resp.encode_to_vec())
         }
         method_id::account::GET_ACCOUNT_STATE => {
-            // GetAccountStateResponse { AccountState state = 1 }
+            // GetAccountStateResponse { AccountState state = 1 } (1.13.2 v1).
+            // The 1.13.2 login gate only checks the response STATUS; the
+            // body supplies the game-account list for ProcessGameAccountNames.
+            // We return all fields (field options in the request are not
+            // filtered — the client sets presence bits from whatever arrives).
             let game_accounts = if session.game_accounts.is_empty() {
                 vec![GameAccountHandle {
                     id: 20001,
@@ -1576,6 +1582,7 @@ fn build_account_response(
                     is_locked: None,
                     is_bam_unlockable: None,
                 }),
+                raf_info: None,
             };
             let resp = GetGameAccountStateResponse {
                 state: Some(state),
