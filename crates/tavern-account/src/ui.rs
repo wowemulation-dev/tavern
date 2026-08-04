@@ -134,17 +134,17 @@ pub async fn dashboard(
     // Battle.net). Consume the ticket here: open the sealed account id and
     // mark the email verified. The SPA reflects the verified state via
     // /api/overview.
-    if let Some(ticket) = query.get("ticket") {
-        if let Ok(account_id) = tavern_core::encrypted_ticket::open(ticket, &state.signing_key_pem)
-        {
-            let _ = sqlx::query!(
-                r#"UPDATE accounts SET email_verified = TRUE WHERE id = $1"#,
-                account_id,
-            )
-            .execute(&state.pool)
-            .await;
-            tracing::info!(account_id, "email verified via /overview?ticket=");
-        }
+    if let Some(ticket) = query
+        .get("ticket")
+        .and_then(|t| tavern_core::encrypted_ticket::open(t, &state.signing_key_pem).ok())
+    {
+        let _ = sqlx::query!(
+            r#"UPDATE accounts SET email_verified = TRUE WHERE id = $1"#,
+            ticket,
+        )
+        .execute(&state.pool)
+        .await;
+        tracing::info!(account_id = ticket, "email verified via /overview?ticket=");
     }
 
     let mut resp = Html(DashboardPage.render().unwrap_or_default()).into_response();

@@ -8,8 +8,8 @@
 # Added by cargo
 /target
 
-# SQLx offline query cache — regenerated with `cargo sqlx prepare`.
-/.sqlx/
+# SQLx offline query cache — committed so container builds compile without
+# DATABASE_URL (regenerated with `cargo sqlx prepare`).
 
 # Agent instructions — deliberately local until finalized.
 /AGENTS.md

@@ -620,27 +620,25 @@ fn kick_existing_session(state: &Arc<BgsState>, account_id: u64, new_session_id:
     if let Some(old) = state
         .active_accounts
         .insert(account_id, new_session_id.to_string())
+        .filter(|old| old != new_session_id)
+        && let Some(tx) = state.push_channels.get(&old)
     {
-        if old != new_session_id {
-            if let Some(tx) = state.push_channels.get(&old) {
-                let dc = Header {
-                    service_id: 1,
-                    method_id: Some(method_id::connection::FORCE_DISCONNECT),
-                    token: 0,
-                    service_hash: Some(tavern_bgs::service_hash::CONNECTION_SERVICE),
-                    is_response: Some(false),
-                    ..Default::default()
-                };
-                let body = DisconnectNotification {
-                    error_code: tavern_bgs::result_code::ERROR_SESSION_DUPLICATE,
-                    reason: Some("logged in elsewhere".to_string()),
-                };
-                if let Ok(frame) = serialize_frame(&dc, Some(&body.encode_to_vec())) {
-                    let _ = tx.send(frame);
-                    if let Some(c) = KICKED_COUNTER.get() {
-                        c.add(1, &[]);
-                    }
-                }
+        let dc = Header {
+            service_id: 1,
+            method_id: Some(method_id::connection::FORCE_DISCONNECT),
+            token: 0,
+            service_hash: Some(tavern_bgs::service_hash::CONNECTION_SERVICE),
+            is_response: Some(false),
+            ..Default::default()
+        };
+        let body = DisconnectNotification {
+            error_code: tavern_bgs::result_code::ERROR_SESSION_DUPLICATE,
+            reason: Some("logged in elsewhere".to_string()),
+        };
+        if let Ok(frame) = serialize_frame(&dc, Some(&body.encode_to_vec())) {
+            let _ = tx.send(frame);
+            if let Some(c) = KICKED_COUNTER.get() {
+                c.add(1, &[]);
             }
         }
     }
@@ -872,17 +870,16 @@ async fn handle_verify_web_credentials(
     }
 
     // Record game time histogram.
-    if let Some(gt) = GAME_TIME_HISTOGRAM.get() {
-        if let Some(first) = session.game_account_info.first() {
-            if let Some(expires) = first.game_time_expires {
-                let now_ms = std::time::SystemTime::now()
-                    .duration_since(std::time::UNIX_EPOCH)
-                    .unwrap_or_default()
-                    .as_millis() as i64;
-                let remaining_min = ((expires - now_ms).max(0) / 60_000) as f64;
-                gt.record(remaining_min, &[]);
-            }
-        }
+    if let Some(gt) = GAME_TIME_HISTOGRAM.get()
+        && let Some(first) = session.game_account_info.first()
+        && let Some(expires) = first.game_time_expires
+    {
+        let now_ms = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap_or_default()
+            .as_millis() as i64;
+        let remaining_min = ((expires - now_ms).max(0) / 60_000) as f64;
+        gt.record(remaining_min, &[]);
     }
 
     // Record account status metric.

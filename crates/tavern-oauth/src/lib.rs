@@ -435,12 +435,14 @@ async fn handle_authorize_second_hop(
     }
 
     // Validate PKCE method if provided (RFC 7636).
-    if let Some(ref method) = params.code_challenge_method {
-        if method != "S256" {
-            return Err(OAuthError::invalid_request(
-                "code_challenge_method must be S256",
-            ));
-        }
+    if params
+        .code_challenge_method
+        .as_deref()
+        .is_some_and(|m| m != "S256")
+    {
+        return Err(OAuthError::invalid_request(
+            "code_challenge_method must be S256",
+        ));
     }
 
     let code = format_authorization_code(&state.region);
@@ -981,12 +983,15 @@ async fn handle_token_exchange(
 
     // RFC 8693: exchange a BGS JWT (subject_token) for a DPLT (access token).
     // Validate requested_token_type per spec: only DPLT is accepted.
-    if let Some(ref rtt) = req.requested_token_type {
-        if rtt != "urn:blizzard:params:oauth:token-type:dplt" {
-            return Err(OAuthError::invalid_request(format!(
-                "unsupported requested_token_type: {rtt}"
-            )));
-        }
+    if req
+        .requested_token_type
+        .as_deref()
+        .is_some_and(|rtt| rtt != "urn:blizzard:params:oauth:token-type:dplt")
+    {
+        return Err(OAuthError::invalid_request(format!(
+            "unsupported requested_token_type: {}",
+            req.requested_token_type.as_deref().unwrap_or(""),
+        )));
     }
 
     let jwks = state.signing_keys.jwks();
@@ -1345,10 +1350,8 @@ fn extract_cookie(headers: &HeaderMap, name: &str) -> Option<String> {
     let cookie_header = headers.get(axum::http::header::COOKIE)?.to_str().ok()?;
     for pair in cookie_header.split(';') {
         let pair = pair.trim();
-        if let Some((k, v)) = pair.split_once('=') {
-            if k == name {
-                return Some(v.to_string());
-            }
+        if let Some((_, v)) = pair.split_once('=').filter(|(k, _)| *k == name) {
+            return Some(v.to_string());
         }
     }
     None

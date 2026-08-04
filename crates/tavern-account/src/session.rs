@@ -71,10 +71,8 @@ fn extract_cookie(headers: &HeaderMap, name: &str) -> Option<String> {
     let cookie_header = headers.get(axum::http::header::COOKIE)?.to_str().ok()?;
     for pair in cookie_header.split(';') {
         let pair = pair.trim();
-        if let Some((k, v)) = pair.split_once('=') {
-            if k == name {
-                return Some(v.to_string());
-            }
+        if let Some((_, v)) = pair.split_once('=').filter(|(k, _)| *k == name) {
+            return Some(v.to_string());
         }
     }
     None
@@ -89,12 +87,11 @@ fn decode_session_id(raw: &str) -> Option<Uuid> {
         return Some(uuid);
     }
     // Try base64 decode.
-    if let Ok(bytes) = base64::engine::general_purpose::STANDARD.decode(raw) {
-        if let Ok(s) = std::str::from_utf8(&bytes) {
-            if let Ok(uuid) = Uuid::parse_str(s) {
-                return Some(uuid);
-            }
-        }
+    if let Ok(bytes) = base64::engine::general_purpose::STANDARD.decode(raw)
+        && let Ok(s) = std::str::from_utf8(&bytes)
+        && let Ok(uuid) = Uuid::parse_str(s)
+    {
+        return Some(uuid);
     }
     None
 }

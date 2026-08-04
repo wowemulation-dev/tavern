@@ -435,13 +435,11 @@ pub async fn step_get_started(
     let adulthood_age = adulthood.as_ref().map(|r| r.adulthood_age).unwrap_or(18);
     let country_alpha3 = adulthood.map(|r| r.alpha3.trim().to_string());
     let age = compute_age(&req.dob_year, &req.dob_month, &req.dob_day);
-    if let Some(age) = age {
-        if age < adulthood_age {
-            return Json(StepResponse::error(&format!(
-                "You must be at least {adulthood_age} years old to create a Tavern account."
-            )))
-            .into_response();
-        }
+    if age.is_some_and(|age| age < adulthood_age) {
+        return Json(StepResponse::error(&format!(
+            "You must be at least {adulthood_age} years old to create a Tavern account."
+        )))
+        .into_response();
     }
 
     // Store the alpha-3 code (accounts.country_code uses alpha-3).
@@ -710,19 +708,20 @@ pub async fn step_set_password(
     }
     // Persist the date of birth (collected on the get-started step). The
     // DB column is mandatory; compose YYYY-MM-DD from the components.
+    // Persist the date of birth (collected on the get-started step). The
+    // DB column is mandatory; compose YYYY-MM-DD from the components.
     if let (Some(y), Some(m), Some(d)) =
         (&creation.dob_year, &creation.dob_month, &creation.dob_day)
+        && let (Ok(y), Ok(m), Ok(d)) = (y.parse::<u32>(), m.parse::<u32>(), d.parse::<u32>())
     {
-        if let (Ok(y), Ok(m), Ok(d)) = (y.parse::<u32>(), m.parse::<u32>(), d.parse::<u32>()) {
-            let birth_date = format!("{y:04}-{m:02}-{d:02}");
-            let _ = sqlx::query!(
-                "UPDATE accounts SET birth_date = $2, updated_at = NOW() WHERE id = $1",
-                account_id,
-                birth_date,
-            )
-            .execute(&state.pool)
-            .await;
-        }
+        let birth_date = format!("{y:04}-{m:02}-{d:02}");
+        let _ = sqlx::query!(
+            "UPDATE accounts SET birth_date = $2, updated_at = NOW() WHERE id = $1",
+            account_id,
+            birth_date,
+        )
+        .execute(&state.pool)
+        .await;
     }
 
     creation.password = Some(req.password);
@@ -846,10 +845,11 @@ fn extract_session(headers: &axum::http::HeaderMap) -> Option<String> {
     let cookie_header = headers.get(axum::http::header::COOKIE)?.to_str().ok()?;
     for pair in cookie_header.split(';') {
         let pair = pair.trim();
-        if let Some((k, v)) = pair.split_once('=') {
-            if k == CREATION_SESSION_COOKIE {
-                return Some(v.to_string());
-            }
+        if let Some((_, v)) = pair
+            .split_once('=')
+            .filter(|(k, _)| *k == CREATION_SESSION_COOKIE)
+        {
+            return Some(v.to_string());
         }
     }
     None

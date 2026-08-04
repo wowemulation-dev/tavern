@@ -104,11 +104,12 @@ pub async fn post_srp_challenge(
     // Store the pending session keyed by the lowercased email.
     let key = account_name.to_lowercase();
 
-    // Rate limit: reject if a non-expired session already exists.
-    if let Some(existing) = state.bnet_sessions.get(&key) {
-        if existing.expires_at > std::time::Instant::now() {
-            return Err(AccountError::BadRequest("login already in progress".into()));
-        }
+    if let Some(_existing) = state
+        .bnet_sessions
+        .get(&key)
+        .filter(|e| e.expires_at > std::time::Instant::now())
+    {
+        return Err(AccountError::BadRequest("login already in progress".into()));
     }
 
     state.bnet_sessions.insert(

@@ -405,10 +405,8 @@ fn extract_set_cookie(resp: &axum::response::Response, name: &str) -> String {
         .collect();
     for cookie in cookies {
         let value = cookie.split(';').next().unwrap_or("");
-        if let Some((k, v)) = value.split_once('=') {
-            if k == name {
-                return format!("{name}={v}");
-            }
+        if let Some((_, v)) = value.split_once('=').filter(|(k, _)| *k == name) {
+            return format!("{name}={v}");
         }
     }
     String::new()
