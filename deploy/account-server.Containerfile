@@ -14,6 +14,7 @@
 #     -e DATABASE_URL=postgres://tavern:tavern@tavern-db:5432/tavern \
 #     -e BIND_ADDR=0.0.0.0:8080 \
 #     -e SIGNING_KEY_PATH=/run/secrets/signing.pem \
+#     -e SMTP_HOST=tavern-mail -e SMTP_PORT=1025 \
 #     tavern/account-server:latest
 #
 # Runtime deps: glibc only. The Postgres driver (sqlx, runtime-tokio-rustls)

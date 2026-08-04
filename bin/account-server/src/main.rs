@@ -88,8 +88,14 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                     String::new()
                 });
 
-            let state =
-                tavern_account::app_state_with_region(pool, signing_key_pem, &config.region);
+            let state = tavern_account::app_state_with_region(
+                pool,
+                signing_key_pem,
+                &config.region,
+                &config.smtp_host,
+                config.smtp_port,
+                &config.smtp_from,
+            );
             tavern_account::spawn_reaper(state.clone());
 
             let app = tavern_account::router(state)

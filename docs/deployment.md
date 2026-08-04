@@ -47,6 +47,25 @@ podman run -d --name tavern-db --network tavern-net \
 
 The services reach the DB as `postgres://tavern:tavern@tavern-db:5432/tavern`.
 
+## Mail (SMTP)
+
+The account-server sends verification mail over SMTP. Point it at a mail
+catcher (or real relay) **on the same network**, by container name:
+
+```bash
+podman run -d --name tavern-mail --network tavern-net \
+  -p 127.0.0.1:1025:1025 -p 127.0.0.1:1080:1080 \
+  docker.io/marlonb/mailcrab:latest
+
+# account-server:
+-e SMTP_HOST=tavern-mail -e SMTP_PORT=1025
+```
+
+The account-server must be started with `SMTP_HOST`/`SMTP_PORT` (defaults
+are `localhost:1025`, which inside a container is itself). The mail catcher
+must be on `tavern-net` from the start — attaching it later is not possible
+with the rootless 'pasta' network backend (`podman network connect` fails).
+
 ## Signing key as a secret
 
 The runtime user cannot read a host bind-mount of `keys/signing.pem`
@@ -60,6 +79,7 @@ podman run -d --name tavern-account --network tavern-net \
   -e DATABASE_URL=postgres://tavern:tavern@tavern-db:5432/tavern \
   -e BIND_ADDR=0.0.0.0:8080 \
   -e SIGNING_KEY_PATH=/run/secrets/signing.pem \
+  -e SMTP_HOST=tavern-mail -e SMTP_PORT=1025 \
   tavern/account-server:latest
 ```
 

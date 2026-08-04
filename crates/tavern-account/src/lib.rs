@@ -253,6 +253,9 @@ pub fn app_state_with_region(
     pool: sqlx::PgPool,
     signing_key_pem: String,
     region: &str,
+    smtp_host: &str,
+    smtp_port: u16,
+    smtp_from: &str,
 ) -> std::sync::Arc<AppState> {
     let group = Group::battle_net_v2();
     let modulus_hex = hex::encode_upper(group.n.to_bytes_be().1);
@@ -264,9 +267,9 @@ pub fn app_state_with_region(
         bnet_sessions: dashmap::DashMap::new(),
         pending_authenticators: dashmap::DashMap::new(),
         creation_sessions: Mutex::new(HashMap::new()),
-        smtp_host: "localhost".to_string(),
-        smtp_port: 1025,
-        smtp_from: "noreply@wowemu.dev".to_string(),
+        smtp_host: smtp_host.to_string(),
+        smtp_port,
+        smtp_from: smtp_from.to_string(),
         signing_key_pem,
         region: region.to_string(),
         cookie_domain: String::new(),

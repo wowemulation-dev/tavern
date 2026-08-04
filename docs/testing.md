@@ -388,7 +388,23 @@ python3 dev/srp_auth_client.py --server http://127.0.0.1:8080 \
   --email admin@bnet.local --password 123456
 ```
 
-## 7. QA Gates
+## 7. Containerized Run
+
+The same flow runs against podman containers instead of local binaries.
+Build the images with `deploy/build.sh`, then follow `docs/deployment.md`:
+one `tavern-net` bridge, Postgres + mailcrab + the three servers on it,
+signing key as a podman secret, and `SMTP_HOST=tavern-mail` on the
+account-server. The tests in sections 4-6 then run unchanged against the
+published host ports (8080/8081/8119/1119). Verified 2026-08-04: full
+browser login, pages, email verification, OAuth, SRP, BGS logon/full/
+character, enforcement, and authenticator all pass against the containers.
+
+This exposed one bug fixed in the process: `app_state_with_region`
+hardcoded `smtp_host = localhost` instead of using the config, so mail
+never left the container. It now takes the SMTP settings from
+`Config::from_env()`.
+
+## 8. QA Gates
 
 ```bash
 # Lint
