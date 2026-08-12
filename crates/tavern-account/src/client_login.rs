@@ -14,7 +14,7 @@
 use std::sync::Arc;
 
 use axum::Json;
-use axum::extract::{Query, State};
+use axum::extract::{Path, Query, State};
 use axum::http::{HeaderValue, header};
 use axum::response::IntoResponse;
 
@@ -69,9 +69,76 @@ pub async fn post_client_login(
         return Err(AccountError::InvalidCredentials);
     }
 
+    // ToS gate (LEGAL state): until the account has accepted the current
+    // agreement version, return the LEGAL challenge and hand out no
+    // login_ticket (tavern-interop-analysis.md §4.11a).
+    if !account_has_accepted_tos(&state.pool, account.id, &state.tos_version).await? {
+        let session_id = uuid::Uuid::new_v4().to_string();
+        state.pending_legal.insert(session_id.clone(), account.id);
+        return Ok(build_legal_challenge(
+            account.id,
+            &session_id,
+            &state.base_url,
+            &state.tos_version,
+        ));
+    }
+
+    finish_client_login(state.as_ref(), account.id).await
+}
+
+/// True when the account's accepted ToS version matches the current one.
+async fn account_has_accepted_tos(
+    pool: &sqlx::PgPool,
+    account_id: i64,
+    current_version: &str,
+) -> Result<bool, AccountError> {
+    let accepted: String = sqlx::query_scalar("SELECT tos_version FROM accounts WHERE id = $1")
+        .bind(account_id)
+        .fetch_one(pool)
+        .await
+        .map_err(|e| AccountError::Internal(format!("DB error: {e}")))?;
+    Ok(accepted == current_version)
+}
+
+/// LEGAL (ToS) challenge: state + agreement URL + acceptance endpoint.
+/// Shape per tavern-interop-analysis.md §4.11a (binary-verified).
+fn build_legal_challenge(
+    account_id: i64,
+    session_id: &str,
+    base_url: &str,
+    tos_version: &str,
+) -> axum::response::Response {
+    let body = serde_json::json!({
+        "authentication_state": "LEGAL",
+        "next_url": format!("{base_url}/client/login/tos/accept"),
+        "legal_form": {
+            "agreements": [
+                { "url": format!("{base_url}/legal/agreement/{tos_version}") }
+            ]
+        }
+    });
+    tracing::info!(account_id, "ToS (LEGAL) challenge returned");
+    let jsessionid = format!("JSESSIONID={session_id}; Path=/; Secure; HttpOnly; SameSite=None");
+    let mut response = Json(body).into_response();
+    response.headers_mut().insert(
+        header::CONTENT_TYPE,
+        HeaderValue::from_static("application/json;charset=utf-8"),
+    );
+    response.headers_mut().append(
+        header::SET_COOKIE,
+        HeaderValue::from_str(&jsessionid).unwrap(),
+    );
+    response
+}
+
+/// Continue a client login past the ToS gate: 2FA check, then DONE.
+async fn finish_client_login(
+    state: &AppState,
+    account_id: i64,
+) -> Result<axum::response::Response, AccountError> {
     // Check if the account has an authenticator.
     let has_2fa: bool = sqlx::query_scalar("SELECT has_authenticator FROM accounts WHERE id = $1")
-        .bind(account.id)
+        .bind(account_id)
         .fetch_one(&state.pool)
         .await
         .map_err(|e| AccountError::Internal(format!("DB error: {e}")))?;
@@ -80,17 +147,25 @@ pub async fn post_client_login(
         let session_id = uuid::Uuid::new_v4().to_string();
         state
             .pending_authenticators
-            .insert(session_id.clone(), account.id);
+            .insert(session_id.clone(), account_id);
         return Ok(build_authenticator_challenge(
-            account.id,
+            account_id,
             &session_id,
             &state.base_url,
         ));
     }
 
+    done_response(state, account_id).await
+}
+
+/// DONE response: minted login_ticket + auth.permit cookies.
+async fn done_response(
+    state: &AppState,
+    account_id: i64,
+) -> Result<axum::response::Response, AccountError> {
     let login_ticket =
-        ticket::mint_login_ticket_with_region(&state.pool, account.id, &state.region).await?;
-    tracing::info!(account_id = account.id, "client-login plaintext succeeded");
+        ticket::mint_login_ticket_with_region(&state.pool, account_id, &state.region).await?;
+    tracing::info!(account_id, "client-login succeeded");
 
     // auth.permit is derived from account state (HMAC over account_id +
     // signing key), so it stays stable across logins for the same account.
@@ -98,7 +173,7 @@ pub async fn post_client_login(
     // to the client; stability is a defensive choice in case the client
     // compares permits on restart. remember.auth.permit stays a random UUID:
     // it models cross-device persistence, so per-login randomness fits.
-    let auth_permit = crate::session::encode_session_token(account.id, &state.signing_key_pem);
+    let auth_permit = crate::session::encode_session_token(account_id, &state.signing_key_pem);
     let remember_auth_permit = format!("RAP-{}", uuid::Uuid::new_v4().to_string().replace('-', ""));
 
     let body = ClientLoginResponse {
@@ -146,6 +221,63 @@ pub async fn post_client_login(
         .headers_mut()
         .append(header::SET_COOKIE, cookie(&rap_cookie)?);
     Ok(response)
+}
+
+/// `POST /client/login/tos/accept` — accept the current ToS and continue the
+/// login. The 1.13.2 client POSTs `accept_beula`/`accept_chat` (both "true")
+/// to the LEGAL `next_url` (tavern-interop-analysis.md §4.11a step 3); the
+/// account is identified via the JSESSIONID cookie set by the LEGAL challenge.
+pub async fn post_client_accept_tos(
+    State(state): State<Arc<AppState>>,
+    headers: axum::http::HeaderMap,
+    Json(form): Json<LoginForm>,
+) -> Result<impl IntoResponse, AccountError> {
+    // The client sends both inputs hardcoded as "true"; the server treats
+    // them as account policy (the doc: the client sends both as true and
+    // does not distinguish them).
+    for id in ["accept_beula", "accept_chat"] {
+        if form.input(id) != Some("true") {
+            return Err(AccountError::BadRequest(format!(
+                "missing or non-true {id} input"
+            )));
+        }
+    }
+
+    let session_id = extract_jsessionid(&headers)
+        .ok_or_else(|| AccountError::BadRequest("missing JSESSIONID cookie".into()))?;
+    let (_, account_id) = state
+        .pending_legal
+        .remove(&session_id)
+        .ok_or_else(|| AccountError::BadRequest("unknown or expired session".into()))?;
+
+    // Record acceptance, then continue the login (2FA check → DONE).
+    sqlx::query("UPDATE accounts SET tos_version = $2, tos_accepted_at = NOW() WHERE id = $1")
+        .bind(account_id)
+        .bind(&state.tos_version)
+        .execute(&state.pool)
+        .await
+        .map_err(|e| AccountError::Internal(format!("DB error: {e}")))?;
+    tracing::info!(account_id, tos_version = %state.tos_version, "ToS accepted");
+
+    finish_client_login(state.as_ref(), account_id).await
+}
+
+/// `GET /legal/agreement/{version}` — the agreement document the client
+/// fetches during the LEGAL state (with an `Accept-Language` header).
+pub async fn get_agreement(
+    State(state): State<Arc<AppState>>,
+    Path(version): Path<String>,
+) -> Result<impl IntoResponse, AccountError> {
+    if version != state.tos_version {
+        return Err(AccountError::NotFound);
+    }
+    let text = format!(
+        "WoW Emulation Tavern — Terms of Service (version {version})\n\n\
+         By logging in you agree to use this private server for educational \
+         and interoperability purposes. The service provides no warranty; \
+         data may be reset at any time.\n"
+    );
+    Ok(([(header::CONTENT_TYPE, "text/plain;charset=utf-8")], text))
 }
 
 pub(crate) fn build_authenticator_challenge(

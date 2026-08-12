@@ -51,6 +51,11 @@ pub struct AppState {
     pub bnet_sessions: dashmap::DashMap<String, crate::bnet::BnetSrpSession>,
     /// Pending authenticator logins: session_id → account_id.
     pub pending_authenticators: dashmap::DashMap<String, i64>,
+    /// Pending ToS acceptances (LEGAL state): session_id → account_id.
+    pub pending_legal: dashmap::DashMap<String, i64>,
+    /// Current required Terms-of-Service version (env `TOS_VERSION`).
+    /// Accounts whose `tos_version` differs must accept before login.
+    pub tos_version: String,
     /// Creation flow sessions, keyed by session UUID.
     pub creation_sessions: Mutex<HashMap<String, crate::creation::CreationState>>,
     /// SMTP configuration for outgoing mail.
@@ -106,6 +111,14 @@ pub fn router(state: std::sync::Arc<AppState>) -> Router {
         .route(
             "/client/login/authenticator",
             post(client_login::post_client_authenticator),
+        )
+        .route(
+            "/client/login/tos/accept",
+            post(client_login::post_client_accept_tos),
+        )
+        .route(
+            "/legal/agreement/{version}",
+            get(client_login::get_agreement),
         )
         .route("/bnetserver/login/srp/", post(bnet::post_srp_challenge))
         .route("/bnetserver/gameAccounts/", post(bnet::post_game_accounts))
@@ -236,6 +249,8 @@ pub fn app_state(pool: sqlx::PgPool, signing_key_pem: String) -> std::sync::Arc<
         challenges: dashmap::DashMap::new(),
         bnet_sessions: dashmap::DashMap::new(),
         pending_authenticators: dashmap::DashMap::new(),
+        pending_legal: dashmap::DashMap::new(),
+        tos_version: std::env::var("TOS_VERSION").unwrap_or_else(|_| "2026-08-05".to_string()),
         creation_sessions: Mutex::new(HashMap::new()),
         smtp_host: "localhost".to_string(),
         smtp_port: 1025,
@@ -266,6 +281,8 @@ pub fn app_state_with_region(
         challenges: dashmap::DashMap::new(),
         bnet_sessions: dashmap::DashMap::new(),
         pending_authenticators: dashmap::DashMap::new(),
+        pending_legal: dashmap::DashMap::new(),
+        tos_version: std::env::var("TOS_VERSION").unwrap_or_else(|_| "2026-08-05".to_string()),
         creation_sessions: Mutex::new(HashMap::new()),
         smtp_host: smtp_host.to_string(),
         smtp_port,

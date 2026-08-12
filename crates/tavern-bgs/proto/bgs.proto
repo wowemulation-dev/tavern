@@ -455,6 +455,16 @@ message ClientRequest {
   optional EntityId account_id = 3;
   optional EntityId game_account_id = 4;
   optional fixed32 program = 5;
+  // 1.13.2 canonical layout (game_utilities_types.proto) adds
+  // ClientInfo client_info = 6; the 1.13.2 client never populates it
+  // for the Command_* realm flow (realmlist-flow audit 2026-08-05),
+  // but the field number is reserved to match the wire schema.
+  optional ClientInfo client_info = 6;
+}
+
+message ClientInfo {
+  optional string client_address = 1;
+  optional bool privileged_network = 2;
 }
 
 message ClientResponse {

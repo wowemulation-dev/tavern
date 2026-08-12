@@ -33,8 +33,13 @@ pub mod authentication {
 }
 
 /// AuthenticationListener (v1: 0x71240E35, v2: 0x9DA8116B) — server pushes.
+/// Canonical v1 ids from protobuf-decompiler 1.13.2.31650
+/// authentication_service.proto AuthenticationListener: OnServerStateChange=4,
+/// OnLogonComplete=5, OnMemModuleLoad=6, OnLogonUpdate=10,
+/// OnVersionInfoUpdated=11, OnLogonQueueUpdate=12, OnLogonQueueEnd=13,
+/// OnGameAccountSelected=14.
 pub mod authentication_listener {
-    pub const ON_LOGON_COMPLETE: u32 = 11;
+    pub const ON_LOGON_COMPLETE: u32 = 5;
     pub const ON_LOGON_QUEUE_UPDATE: u32 = 12;
     pub const ON_LOGON_QUEUE_END: u32 = 13;
 }
