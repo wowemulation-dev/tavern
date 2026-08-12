@@ -12,12 +12,14 @@ This document records the concurrency analysis of the three Tavern binaries
 
 ## Outcome
 
-The service sustains ~20 login rps per instance, limited by the 2048-bit SRP
-proof verification (CPU-bound, now offloaded to the blocking pool). The
+The SRP challenge endpoint sustains ~1,100 rps single-instance at release
+(50-way concurrency, 2026-08-12); the full-login harness caps at ~22 rps
+because it serializes each login into two round trips plus client-side SRP
+work, not because the server is slower. The earlier "~20 rps
+single-instance ceiling, SRP CPU-bound" conclusion was measured against
+debug binaries and is superseded — see [Measurements](#measurements). The
 5k–15k target is reached by horizontal scaling: account/oauth are stateless
 and scale freely; bgs keeps long-lived sockets and needs sticky sessions.
-Measured numbers reproduce the Phase 8 acceptance criteria; see
-[Measurements](#measurements).
 
 ## Implemented Phases
 
@@ -111,18 +113,44 @@ Before/after (200 logins, 200 accounts, pool=32):
 
 ## Measurements
 
-Re-run 2026-08-12, single instance, localhost, 200 distinct
-`lt*@loadtest.local` accounts (SRP login harness):
+Two numbers must be kept apart: what the load harness measures, and what the
+server actually sustains. The harness (`login-harness.py`) runs each login as
+two sequential HTTP round trips (challenge, then proof) plus client-side SRP
+computation, and caps around 22 rps regardless of server build — it measures
+the client-side handshake, not the server ceiling.
 
-| Concurrency | rps | p50 | p95 | p99 | fails |
-| --- | --- | --- | --- | --- | --- |
-| 10 | 18.8 | 517ms | 733ms | 802ms | 0/200 |
-| 50 | 19.7 | 2.38s | 3.64s | 4.17s | 0/200 |
-| 100 | 19.6 | 4.66s | 6.75s | 8.38s | 0/200 |
+### Harness numbers (full login)
 
-- Pool size is not the ceiling: `DB_POOL_MAX_CONNECTIONS=32` at concurrency
-  100 measured 19.1 rps / p99 8.30s — statistically identical to pool 8.
-  SRP modpow CPU is the binding constraint.
+200 distinct `lt*@loadtest.local` accounts, re-run 2026-08-12:
+
+| Build | Concurrency | rps | p50 | p95 | p99 | fails |
+| --- | --- | --- | --- | --- | --- | --- |
+| debug (local `cargo build`) | 10 | 18.8 | 517ms | 733ms | 802ms | 0/200 |
+| debug | 50 | 19.7 | 2.38s | 3.64s | 4.17s | 0/200 |
+| debug | 100 | 19.6 | 4.66s | 6.75s | 8.38s | 0/200 |
+| release | 10 | 22.4 | 426ms | 694ms | 766ms | 1/200 |
+| release | 50 | 22.7 | 1.77s | 2.94s | 3.25s | 1/200 |
+| release | 100 | 22.7 | 1.72s | 2.72s | 3.41s | 1/200 |
+
+### Server endpoint numbers
+
+The SRP challenge endpoint (`POST /bnetserver/login/srp/`) at 50-way
+concurrency, 200 distinct accounts:
+
+| Build | Single request | 50-way rps |
+| --- | --- | --- |
+| debug | ~56ms | 108.8 |
+| release | ~6ms | 1121.8 |
+
+The release build runs the 2048-bit modpow ~21x faster (0.6ms vs 13ms debug);
+the containers (`deploy/*.Containerfile`) already build with `--release`. The
+single-request latency at release is dominated by the two DB lookups and the
+HTTP round trip, not the modpow. The earlier "~20 rps single-instance
+ceiling" and the "69ms per modpow" figure in the phased plan were measured
+against debug binaries and are superseded by these numbers.
+
+- Pool size is not the ceiling: `DB_POOL_MAX_CONNECTIONS=32` measured the
+  same throughput as pool 8 in both profiles.
 - BGS admission: 200 clients at 50-concurrency admitted direct (zero
   queueing) in ~2.3s (~87 connects/sec).
 
