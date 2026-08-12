@@ -16,9 +16,15 @@ pub struct BgsSessionRow {
     pub platform: Option<String>,
     pub locale: Option<String>,
     pub expires_at: DateTime<Utc>,
+    /// The 64-byte BGS session key, returned as `Param_BnetSessionKey`
+    /// at realm join so restored sessions can still complete the world
+    /// handshake (TLS material).
+    pub session_key: Option<Vec<u8>>,
 }
 
 /// Insert a BGS session token (valid for 24 hours).
+// One caller, one explicit column list; the count stays legible.
+#[allow(clippy::too_many_arguments)]
 pub async fn insert<'e, E>(
     executor: E,
     sso_id: &[u8],
@@ -27,18 +33,20 @@ pub async fn insert<'e, E>(
     build: Option<i32>,
     platform: Option<&str>,
     locale: Option<&str>,
+    session_key: Option<&[u8]>,
 ) -> Result<(), DbError>
 where
     E: Executor<'e, Database = sqlx::Postgres>,
 {
     sqlx::query!(
-        "INSERT INTO bgs_sessions (sso_id, account_id, battle_tag, build, platform, locale, expires_at) VALUES ($1, $2, $3, $4, $5, $6, NOW() + INTERVAL '24 hours')",
+        "INSERT INTO bgs_sessions (sso_id, account_id, battle_tag, build, platform, locale, session_key, expires_at) VALUES ($1, $2, $3, $4, $5, $6, $7, NOW() + INTERVAL '24 hours')",
         sso_id,
         account_id,
         battle_tag,
         build,
         platform,
         locale,
+        session_key,
     )
     .execute(executor)
     .await?;
@@ -52,7 +60,7 @@ where
 {
     let row = sqlx::query_as!(
         BgsSessionRow,
-        "SELECT sso_id, account_id, battle_tag, build, platform, locale, expires_at FROM bgs_sessions WHERE sso_id = $1 AND expires_at > NOW()",
+        "SELECT sso_id, account_id, battle_tag, build, platform, locale, expires_at, session_key FROM bgs_sessions WHERE sso_id = $1 AND expires_at > NOW()",
         sso_id,
     )
     .fetch_optional(executor)

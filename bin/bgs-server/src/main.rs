@@ -1070,6 +1070,7 @@ async fn handle_generate_sso_token(
         session.build,
         session.platform.as_deref(),
         session.locale.as_deref(),
+        session.session_key.as_ref().map(|k| k.as_slice()),
     )
     .await;
     let response = tavern_bgs::GenerateSsoTokenResponse {
@@ -1745,6 +1746,9 @@ async fn handle_restore_session(
         session.build = row.build;
         session.platform = row.platform;
         session.locale = row.locale;
+        // Restored sessions keep the BGS session key so the realm-join
+        // handoff can still serve Param_BnetSessionKey.
+        session.session_key = row.session_key.and_then(|k| k.try_into().ok());
         info!(
             session_id = %session.id,
             account_id = row.account_id,

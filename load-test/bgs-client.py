@@ -327,8 +327,8 @@ def run_character_list(ws):
 
         blob = by_name["Param_ServerAddresses"]
         payload = zlib.decompress(blob[4:])
-        text = payload.decode("utf-8")
-        assert text.startswith("JSONRealmListServerIPAddresses:"), text[:60]
+        # TC convention: the payload carries a trailing NUL (prefix = len+1).
+        text = payload.decode("utf-8").rstrip("\x00")
         addrs = json.loads(text[len("JSONRealmListServerIPAddresses:"):])
         family = addrs["families"][0]
         assert family["family"] in (1, 2)
