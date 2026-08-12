@@ -245,7 +245,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     Collector for development. `dev/db.sh` postgres image switched to
     `postgres:16` (Debian). Test client M2 hex padding fix in
     `dev/srp_auth_client.py`.
-  - `docs/performance-scaling.md`: concurrency analysis and phased plan.
+  - `docs/performance-scaling.md`: concurrency analysis, implemented phases,
+    measurements, and remaining deployment-side items.
 
 ### Changed
 
