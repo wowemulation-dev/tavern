@@ -28,11 +28,11 @@ podman ps --filter name=tavern-db --format "{{.Names}} {{.Status}}"
 ```bash
 DATABASE_URL=postgres://tavern:tavern@localhost:5432/tavern \
   cargo sqlx migrate run --source crates/tavern-db/migrations
-This applies all migrations (currently 23): accounts, oauth, credentials,
+This applies all migrations (currently 25): accounts, oauth, credentials,
 game accounts, bgs sessions, catalog (licenses/products/rules), countries,
 privacy settings, account connections, communication preferences, locales,
 email-verification tokens, countries alpha-2, game-account license
-binding, and mandatory birth dates.
+binding, mandatory birth dates, ToS acceptance, and BGS session keys.
 ### 1.2 Seed Data
 
 ```bash
@@ -416,11 +416,12 @@ DATABASE_URL=postgres://tavern:tavern@localhost:5432/tavern \
 
 # Python lint
 ruff check --config load-test/pyproject.toml dev/*.py load-test/*.py
-# Python lint
-ruff check --config load-test/pyproject.toml dev/*.py load-test/*.py
 
-# Docs lint (line length 100, atx headers, dash bullets)
-markdownlint-cli2 docs/ README.md
+# Docs lint (line length 100, atx headers, dash bullets).
+# docs/test-accounts.sql is a SQL seed file, not Markdown — excluded with
+# a negation glob (markdownlint-cli2 does not apply .markdownlintignore
+# to directory arguments in v0.23.2).
+markdownlint-cli2 docs/ README.md "!docs/test-accounts.sql"
 ```
 
 All four must pass with zero failures before committing.

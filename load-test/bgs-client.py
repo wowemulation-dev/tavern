@@ -12,10 +12,11 @@
 #   python3 load-test/bgs-client.py --server ws://localhost:8119 --email test@example.com
 
 import argparse
+import json
 import os
 import struct
-import json
 import sys
+
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "bgs_proto"))
 import bgs_pb2  # noqa: E402
 
