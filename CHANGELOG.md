@@ -5,6 +5,43 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2026-08-12] — Realm-Join Handoff + 1.13.2 ToS Gate
+
+### Added
+
+- `GameUtilities` `Command_RealmJoinRequest_v1` handler: the full
+  pre-realm-join handoff — `Param_ServerAddresses` (zlib-compressed
+  `JSONRealmListServerIPAddresses:` JSON), `Param_JoinSecret` (32 random
+  bytes), `Param_RealmJoinTicket` (account handle echoed in
+  `CMSG_AUTH_SESSION`), `Param_BnetSessionKey` (the BGS session key from
+  `VerifyWebCredentials`). Unknown/absent realm addresses are rejected with
+  a status-1 error frame.
+- Per-build realm lists: the realm catalog version follows the client build
+  (`session.build`) — 1.14.0/40618 clients get `1.14.0.40618`, everything
+  else `1.13.2.<build>` — so the realm never shows a version mismatch.
+- Realm-list JSON corrected to the canonical `JSON.RealmList` proto field
+  names (`wowRealmAddress`, `cfgTimezonesID`, `version.versionBuild`,
+  `name`, …), the shape the client's protoc-gen-json parser expects.
+- Realm listener configuration: `REALM_ADDRESS` / `REALM_PORT` env vars
+  (default `127.0.0.1:8085`) feed `Param_ServerAddresses`.
+- 1.13.2 ToS (LEGAL) gate: accounts that have not accepted the current
+  `TOS_VERSION` receive `authentication_state: "LEGAL"` with `next_url` +
+  `legal_form` and no `login_ticket`; `POST /client/login/tos/accept`
+  (JSESSIONID-bound, requires `accept_beula`/`accept_chat` = true) and
+  `GET /legal/agreement/{version}` complete the flow (migration `0024`).
+- `ClientRequest.client_info = 6` + `ClientInfo` proto messages matching
+  the canonical `game_utilities_types.proto`.
+
+### Changed
+
+- `OnLogonComplete` push uses the `ON_LOGON_COMPLETE` constant (method 5,
+  corrected from the shifted value 11).
+- `load-test/bgs-client.py` exercises `Command_RealmJoinRequest_v1` and
+  validates the handoff (ServerAddresses JSON decompression, 32-byte
+  JoinSecret, ticket, session key).
+- `bgs-server` keeps the 64-byte session key on the session and returns it
+  as `Param_BnetSessionKey` at realm join.
+
 ## [2026-06-26] — Browser SPA + Wire-Format Corrections + BGS M17/M18
 
 ### Web UI

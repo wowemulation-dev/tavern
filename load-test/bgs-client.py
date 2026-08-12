@@ -14,8 +14,8 @@
 import argparse
 import os
 import struct
+import json
 import sys
-
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "bgs_proto"))
 import bgs_pb2  # noqa: E402
 
@@ -298,6 +298,46 @@ def run_character_list(ws):
     if hdr.is_response:
         print("  CharacterList: ok")
 
+    # 5. RealmJoinRequest — the pre-realm-join handoff. The server must
+    # answer with ServerAddresses (zlib JSON), JoinSecret (32 bytes),
+    # RealmJoinTicket and BnetSessionKey (realmlist-flow.md §RealmJoin).
+    req5 = bgs_pb2.ClientRequest()
+    ra = bgs_pb2.Attribute(name="Param_RealmAddress")
+    ra.value.uint_value = 0x01010100
+    req5.attribute.extend(
+        [
+            bgs_pb2.Attribute(name="Command_RealmJoinRequest_v1", value=bgs_pb2.Variant()),
+            ra,
+        ]
+    )
+    ws.send_binary(frame_message(make_header(gu_hash, 1), req5.SerializeToString()))
+    hdr, body = recv_or_fail(ws)
+    if hdr.is_response and hdr.status == 0:
+        resp = bgs_pb2.ClientResponse()
+        resp.ParseFromString(body)
+        by_name = {a.name: a.value.blob_value for a in resp.attribute}
+        assert "Param_ServerAddresses" in by_name, "missing Param_ServerAddresses"
+        assert "Param_JoinSecret" in by_name, "missing Param_JoinSecret"
+        assert "Param_RealmJoinTicket" in by_name, "missing Param_RealmJoinTicket"
+        assert "Param_BnetSessionKey" in by_name, "missing Param_BnetSessionKey"
+        assert len(by_name["Param_JoinSecret"]) == 32, "JoinSecret must be 32 bytes"
+
+        # ServerAddresses: 4-byte LE uncompressed length + zlib JSON.
+        import zlib
+
+        blob = by_name["Param_ServerAddresses"]
+        payload = zlib.decompress(blob[4:])
+        text = payload.decode("utf-8")
+        assert text.startswith("JSONRealmListServerIPAddresses:"), text[:60]
+        addrs = json.loads(text[len("JSONRealmListServerIPAddresses:"):])
+        family = addrs["families"][0]
+        assert family["family"] in (1, 2)
+        assert family["addresses"][0]["ip"]
+        assert family["addresses"][0]["port"] > 0
+        print(f"  RealmJoin: ok ({family['addresses'][0]['ip']}:{family['addresses'][0]['port']})")
+    else:
+        print(f"  RealmJoin: fail (status {hdr.status})")
+        sys.exit(1)
 
 class DisconnectError(Exception):
     """Raised when the server sends a ForceDisconnect frame."""

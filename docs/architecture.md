@@ -291,9 +291,15 @@ Two transports:
    JWT issued by the OAuth provider). Output: `session_key`, `sso_secret`, and
    the account's game-account handles.
 
-Realm join: the realm server validates the join ticket using the shared
-`session_key`. The server-to-server transport for that key is not specified in
-the RE material and is left to the realm-server integration.
+Realm join: `GameUtilities::ProcessClientRequest` answers
+`Command_RealmJoinRequest_v1` with the world-server connection parameters —
+`Param_ServerAddresses` (zlib-compressed
+`JSONRealmListServerIPAddresses:` JSON), `Param_JoinSecret` (32 random
+bytes), `Param_RealmJoinTicket` (the account handle the client echoes in
+`CMSG_AUTH_SESSION.RealmJoinTicket`), and `Param_BnetSessionKey` (the BGS
+session key). The realm listener address comes from `REALM_ADDRESS` /
+`REALM_PORT` (default `127.0.0.1:8085`). The realm server itself is an
+external integration; tavern stops at the join handoff.
 
 ## End-to-End Request Flow
 

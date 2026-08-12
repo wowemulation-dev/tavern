@@ -78,6 +78,10 @@ pub struct BgsSession {
     pub build: Option<i32>,
     pub queued: bool,
     pub protocol_version: Option<u8>,
+    /// BGS session key (64 bytes) generated at VerifyWebCredentials. Sent
+    /// back to the client as `Param_BnetSessionKey` in the realm-join
+    /// response (game-server TLS material for the world handshake).
+    pub session_key: Option<[u8; 64]>,
 }
 
 impl BgsSession {
@@ -97,6 +101,7 @@ impl BgsSession {
             build: None,
             queued: false,
             protocol_version: None,
+            session_key: None,
         }
     }
 }
@@ -121,6 +126,12 @@ pub struct BgsState {
         dashmap::DashMap<String, tokio::sync::mpsc::UnboundedSender<prost::bytes::Bytes>>,
     /// active_accounts: account_id → session_id. Enforces one session per account.
     pub active_accounts: dashmap::DashMap<u64, String>,
+    /// World-server address handed to clients via `Param_ServerAddresses`
+    /// in the `Command_RealmJoinRequest_v1` response (env `REALM_ADDRESS`,
+    /// `REALM_PORT`). The realm server itself is an external integration;
+    /// tavern stops at the join handoff.
+    pub realm_ip: String,
+    pub realm_port: u16,
 }
 
 /// The WebSocket upgrade handler.
@@ -807,11 +818,11 @@ async fn handle_verify_web_credentials(
     // Generate session key and complete the authentication.
     let mut session_key = [0u8; 64];
     rand::thread_rng().fill_bytes(&mut session_key);
+    session.session_key = Some(session_key);
 
     session.authenticated = true;
     session._account_id = Some(account_id as u64);
     kick_existing_session(state, account_id as u64, &session.id);
-
     // Load game accounts from the database.
     let ga_rows = tavern_db::game_accounts::find_by_account(&state.db, account_id).await?;
 
@@ -1193,7 +1204,7 @@ async fn build_on_logon_complete(
 
     let on_complete_header = Header {
         service_id: 1,
-        method_id: Some(5),
+        method_id: Some(method_id::authentication_listener::ON_LOGON_COMPLETE),
         token: 0,
         service_hash: Some(service_hash::AUTHENTICATION_CLIENT_V1),
         is_response: Some(false),
@@ -1867,6 +1878,12 @@ fn main() -> anyhow::Result<()> {
                 login_queue: std::sync::Mutex::new(std::collections::VecDeque::new()),
                 push_channels: dashmap::DashMap::new(),
                 active_accounts: dashmap::DashMap::new(),
+                realm_ip: std::env::var("REALM_ADDRESS")
+                    .unwrap_or_else(|_| "127.0.0.1".to_string()),
+                realm_port: std::env::var("REALM_PORT")
+                    .ok()
+                    .and_then(|v| v.parse().ok())
+                    .unwrap_or(8085),
                 db,
             });
             spawn_queue_ticker(state.clone());

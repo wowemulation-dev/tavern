@@ -36,7 +36,10 @@ DPLT platform token.
 
 - The legacy 256-bit realm SRP6 (retail 2.4.3/3.3.5a) — Tavern uses the
   modern 2048-bit BnetSRP6v2, not the legacy variant.
-- Realm join, gameplay, and the game world — those belong to a realm server.
-  Tavern hands the realm server a shared session key and stops there.
+- The world/gameplay server — tavern completes the pre-realm-join handoff
+  (`Command_RealmJoinRequest_v1` → `Param_ServerAddresses` +
+  `Param_JoinSecret` + `Param_RealmJoinTicket` + `Param_BnetSessionKey`,
+  world address from `REALM_ADDRESS`/`REALM_PORT`) and stops there; the
+  world server is an external integration.
 - Store, payments, wallet, and social surfaces — stubbed or omitted. See the
   Commerce surface section of [`docs/architecture.md`](architecture.md).
