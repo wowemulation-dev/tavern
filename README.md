@@ -1,5 +1,13 @@
 # The Tavern
 
+<div align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/tavern-logo-monochrome.svg">
+    <source media="(prefers-color-scheme: light)" srcset="docs/assets/tavern-logo-monochrome.svg">
+    <img alt="The Tavern" src="docs/assets/tavern-logo-monochrome.svg" width="200">
+  </picture>
+</div>
+
 A Rust replacement for Blizzard's Battle.net account services, built for the
 digital preservation of retired World of Warcraft Classic client builds.
 
@@ -22,9 +30,9 @@ open-source World of Warcraft server components. It is independent of, and not
 affiliated with, Blizzard Entertainment.
 
 > **Status:** Actively developed. Three runnable services:
-br> `oauth-server`, `account-server`, and `bgs-server`. The protocol surface
-br> (browser login, game-client login, OAuth/OIDC, BGS v1/v2 transport, desktop
-br> app SSO) is functional. See [`docs/plan.md`](docs/plan.md).
+> br> `oauth-server`, `account-server`, and `bgs-server`. The protocol surface
+> br> (browser login, game-client login, OAuth/OIDC, BGS v1/v2 transport, desktop
+> br> app SSO) is functional. See [`docs/plan.md`](docs/plan.md).
 
 ## Supported Client Builds
 
@@ -135,7 +143,7 @@ account database.
 ### Out of Scope
 
 - Game world, realm emulation, and gameplay systems
-xPm
+  xPm
 - Any client version Blizzard currently serves, or any build above the
   supported cutoffs
 
@@ -184,13 +192,13 @@ connection is `postgres://tavern:tavern@localhost:5432/tavern`.
 
 All `dev/db.sh` subcommands:
 
-| Command | Effect |
-| --- | --- |
-| `up` | Create and start the container (creates the volume on first run). |
-| `down` | Stop and remove the container; the data volume is retained. |
-| `reset` | `down`, delete the volume, then `up` — a fresh database. |
-| `logs` | Tail the last 50 container log lines. |
-| `psql` | Open a `psql` shell as the `tavern` user. |
+| Command | Effect                                                            |
+| ------- | ----------------------------------------------------------------- |
+| `up`    | Create and start the container (creates the volume on first run). |
+| `down`  | Stop and remove the container; the data volume is retained.       |
+| `reset` | `down`, delete the volume, then `up` — a fresh database.          |
+| `logs`  | Tail the last 50 container log lines.                             |
+| `psql`  | Open a `psql` shell as the `tavern` user.                         |
 
 `docker` is API-compatible with `podman`; the project standardizes on
 `podman`. Migrations run automatically on server startup. To apply them
