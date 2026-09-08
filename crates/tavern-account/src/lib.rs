@@ -226,6 +226,12 @@ pub fn router(state: std::sync::Arc<AppState>) -> Router {
         // Static assets (M20).
         .route("/static/style.css", get(static_style_css))
         .route("/static/spa.js", get(static_spa_js))
+        .route(
+            "/static/tavern-logo-light.png",
+            get(static_tavern_logo_light),
+        )
+        .route("/static/tavern-logo-dark.png", get(static_tavern_logo_dark))
+        .route("/favicon.svg", get(static_favicon_svg))
         // SSR UI (M10).
         .route("/overview", get(ui::dashboard))
         // Web logout (SSR) — clears session, redirects to landing.
@@ -477,5 +483,38 @@ async fn static_spa_js() -> impl IntoResponse {
             "application/javascript; charset=utf-8",
         )],
         include_str!("../static/spa.js"),
+    )
+}
+
+/// `GET /static/tavern-logo-light.png` — black-glyph emblem for light
+/// theme surfaces.
+async fn static_tavern_logo_light() -> impl IntoResponse {
+    let png: &'static [u8] = include_bytes!("../static/tavern-logo-light.png");
+    (
+        axum::http::StatusCode::OK,
+        [(axum::http::header::CONTENT_TYPE, "image/png")],
+        png,
+    )
+}
+
+/// `GET /static/tavern-logo-dark.png` — white-glyph emblem for dark
+/// theme surfaces.
+async fn static_tavern_logo_dark() -> impl IntoResponse {
+    let png: &'static [u8] = include_bytes!("../static/tavern-logo-dark.png");
+    (
+        axum::http::StatusCode::OK,
+        [(axum::http::header::CONTENT_TYPE, "image/png")],
+        png,
+    )
+}
+
+/// `GET /favicon.svg` — the monochrome emblem as a theme-aware favicon
+/// (the source SVG self-inverts under `prefers-color-scheme: dark`).
+async fn static_favicon_svg() -> impl IntoResponse {
+    let svg: &'static [u8] = include_bytes!("../static/favicon.svg");
+    (
+        axum::http::StatusCode::OK,
+        [(axum::http::header::CONTENT_TYPE, "image/svg+xml")],
+        svg,
     )
 }

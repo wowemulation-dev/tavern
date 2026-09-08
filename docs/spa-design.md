@@ -483,7 +483,7 @@ viewport.
 
 | Email Element | SPA Equivalent | Notes |
 | --- | --- | --- |
-| Logo (`TAVERN` in accent) | Top-bar brand text | Same accent color, same weight (700) |
+| Logo (Tavern emblem, two theme PNGs) | Top-bar emblem + wordmark (`/static/tavern-logo-*.png`) | Same black-on-light / white-on-dark variants under `prefers-color-scheme` |
 | Dark background (`#15171e`) | Page background (`--bg` dark) | Same value |
 | Body text (`#d5d7dd`) | Text color (`--text` dark) | Same value |
 | Footer text/layout | Page footer | Same 11px, same links, same AGPL mention |

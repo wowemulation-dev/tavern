@@ -5,10 +5,34 @@
 //! Emails match the captured Battle.net format exactly: dark-themed table
 //! layout with logo → divider → body → footer → bottom bar. Tavern branding
 //! replaces Blizzard/Battle.net.
+//!
+//! The Tavern emblem is embedded as a CID inline image (not remote-hosted):
+//! email clients block remote images by default, so a `multipart/related`
+//! message carries the logo bytes alongside the `alternative` text/HTML body.
+//! Two glyph variants are embedded — black-on-light and white-on-dark — and
+//! the HTML swaps between them under `prefers-color-scheme`, matching how the
+//! rest of the message already themes itself. Sources:
+//! `static/email-logo-light.png` and `static/email-logo-dark.png` (derived from
+//! `docs/assets/tavern-logo-monochrome.svg`).
 
-use lettre::message::{Mailbox, MultiPart};
+use lettre::message::header::{ContentDisposition, ContentId, ContentType};
+use lettre::message::{Mailbox, MultiPart, SinglePart};
 use lettre::{AsyncSmtpTransport, AsyncTransport, Message, Tokio1Executor};
 
+/// Content-IDs of the two embedded emblem parts (referenced as `cid:` in HTML).
+const LOGO_LIGHT_CID: &str = "tavern-logo-light"; // black glyph, light theme
+const LOGO_DARK_CID: &str = "tavern-logo-dark"; // white glyph, dark theme
+
+/// Embedded emblem bytes (email-sized, 192px, transparent background).
+const LOGO_LIGHT_PNG: &[u8] = include_bytes!("../static/email-logo-light.png");
+const LOGO_DARK_PNG: &[u8] = include_bytes!("../static/email-logo-dark.png");
+
+/// The PNG `Content-Type` for the embedded emblem parts. Infallible for the
+/// literal media type; panics are unreachable.
+fn png_content_type() -> ContentType {
+    ContentType::parse("image/png")
+        .unwrap_or_else(|_| unreachable!("\"image/png\" is a fixed valid MIME type"))
+}
 /// Send a welcome email localized to the account's locale.
 #[allow(clippy::too_many_arguments)]
 pub async fn send_welcome_email(
@@ -44,11 +68,29 @@ pub async fn send_welcome_email(
         locale,
     );
 
+    // Both emblem variants ride along as inline parts; the HTML decides which
+    // one is visible via a `prefers-color-scheme` media query (see wrap_email).
+    let logo_light = SinglePart::builder()
+        .header(png_content_type())
+        .header(ContentDisposition::inline())
+        .header(ContentId::from(format!("<{LOGO_LIGHT_CID}>")))
+        .body(LOGO_LIGHT_PNG.to_vec());
+    let logo_dark = SinglePart::builder()
+        .header(png_content_type())
+        .header(ContentDisposition::inline())
+        .header(ContentId::from(format!("<{LOGO_DARK_CID}>")))
+        .body(LOGO_DARK_PNG.to_vec());
+
     let email = Message::builder()
         .from(from)
         .to(to)
         .subject(subject)
-        .multipart(MultiPart::alternative_plain_html(plain, html))?;
+        .multipart(
+            MultiPart::related()
+                .multipart(MultiPart::alternative_plain_html(plain, html))
+                .singlepart(logo_light)
+                .singlepart(logo_dark),
+        )?;
 
     let mailer = AsyncSmtpTransport::<Tokio1Executor>::builder_dangerous(smtp_host)
         .port(smtp_port)
@@ -70,18 +112,29 @@ const EMAIL_STYLES: &str = "font-family:'Noto Sans','Open Sans',Frutiger,'Frutig
     Dotum,'Microsoft JhengHei','Hiragino Kaku Gothic Pro','Hiragino Kaku Gothic \
     ProN W3',Osaka,sans-serif";
 
-fn header_html(_bg: &str, logo: &str, battletag: Option<&str>, locale: &str) -> String {
+/// The header `<tr>` block: centered emblem, optional security bar, divider.
+fn header_html(battletag: Option<&str>, locale: &str) -> String {
     let security_bar = match battletag {
         Some(tag) => security_note(tag, locale),
         None => String::new(),
     };
+    // Two emblem <img>s reference the embedded CID parts; visibility is toggled
+    // by the `.logo-light` / `.logo-dark` rules in wrap_email's <style>.
+    let logo = format!(
+        r#"<img class="logo-light" src="cid:{light}" width="120" height="120"
+             alt="Tavern" style="width:120px;height:120px;border:0;line-height:1"/>
+<img class="logo-dark" src="cid:{dark}" width="120" height="120"
+       alt="Tavern" style="width:120px;height:120px;border:0;line-height:1"/>"#,
+        light = LOGO_LIGHT_CID,
+        dark = LOGO_DARK_CID,
+    );
     format!(
         r#"<!-- Logo -->
 <table width="600" border="0" cellpadding="0" cellspacing="0" align="center"
        style="width:600px;min-width:600px;border-spacing:0;border-collapse:collapse;
               margin:0 auto;word-wrap:break-word;word-break:break-word;
               background:var(--bg)">
-  <tr><td style="padding:40px 0 20px;text-align:center;background:var(--bg)">
+  <tr><td style="padding:32px 0 8px;text-align:center;background:var(--bg)">
     {logo}
   </td></tr>
 </table>
@@ -95,7 +148,7 @@ fn header_html(_bg: &str, logo: &str, battletag: Option<&str>, locale: &str) -> 
               background:var(--bg)">
   <tr><td style="padding:0;background:var(--bg)">
     <table width="100%" cellspacing="0" cellpadding="0" border="0">
-      <tr><td style="padding:30px 0">
+      <tr><td style="padding:22px 0">
         <hr style="border:none;border-top:1px solid var(--divider);margin:0">
       </td></tr>
     </table>
@@ -193,8 +246,6 @@ fn wrap_email(
     battletag: Option<&str>,
     locale: &str,
 ) -> String {
-    let bg = "#15171e";
-    let logo = "<span style=\"font-size:28px;font-weight:700;color:#ff5202\">TAVERN</span>";
     format!(
         r#"<!doctype html>
 <html>
@@ -214,6 +265,15 @@ fn wrap_email(
     --link: #e04800;
     --logo: #e04800;
   }}
+  /* Emblem: black glyph on light (default), white glyph on dark. Exactly one
+     <img> is visible at a time. Clients that ignore <style> (none mainstream)
+     would show both; the fallback for image-blocking clients is the alt text. */
+  img.logo-light {{
+    display: block; margin: 0 auto;
+  }}
+  img.logo-dark {{
+    display: none;
+  }}
   @media (prefers-color-scheme: dark) {{
     :root {{
       --bg: #15171e;
@@ -224,6 +284,12 @@ fn wrap_email(
       --divider: #2a3a52;
       --link: #ff8c42;
       --logo: #ff5202;
+    }}
+    img.logo-light {{
+      display: none;
+    }}
+    img.logo-dark {{
+      display: block; margin: 0 auto;
     }}
   }}
 </style></head>
@@ -249,7 +315,7 @@ fn wrap_email(
 </center>
 </body>
 </html>"#,
-        header = header_html(bg, logo, battletag, locale),
+        header = header_html(battletag, locale),
     )
 }
 
@@ -411,7 +477,26 @@ mod tests {
             None,
             "enUS",
         );
-        assert!(html.contains("TAVERN"));
+        // Header carries both embedded emblem variants.
+        assert!(html.contains("cid:tavern-logo-light"), "missing light cid");
+        assert!(html.contains("cid:tavern-logo-dark"), "missing dark cid");
+        assert!(html.contains("img.logo-light"), "missing light toggle rule");
+        assert!(html.contains("img.logo-dark"), "missing dark toggle rule");
         assert!(html.contains("Thank you for creating"));
+    }
+
+    #[test]
+    fn embedded_logo_bytes_are_nonempty_png() {
+        // Guard against accidentally blank/alpha-stripped assets.
+        assert!(LOGO_LIGHT_PNG.len() > 1000);
+        assert!(LOGO_DARK_PNG.len() > 1000);
+        assert_eq!(
+            &LOGO_LIGHT_PNG[..8],
+            &[0x89, b'P', b'N', b'G', 0x0d, 0x0a, 0x1a, 0x0a]
+        );
+        assert_eq!(
+            &LOGO_DARK_PNG[..8],
+            &[0x89, b'P', b'N', b'G', 0x0d, 0x0a, 0x1a, 0x0a]
+        );
     }
 }

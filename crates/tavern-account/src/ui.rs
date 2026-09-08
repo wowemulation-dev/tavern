@@ -171,9 +171,16 @@ pub async fn device_page() -> impl IntoResponse {
   <meta name="color-scheme" content="light dark">
   <title>Device Authorization - Tavern</title>
   <link rel="stylesheet" href="/static/style.css">
+  <link rel="icon" type="image/svg+xml" href="/favicon.svg">
 </head>
 <body class="page-center">
   <div class="card" style="text-align:center">
+    <div style="margin-bottom: var(--space-md)">
+      <img class="logo-mark logo-on-light" src="/static/tavern-logo-light.png"
+           width="64" height="64" alt="Tavern" />
+      <img class="logo-mark logo-on-dark" src="/static/tavern-logo-dark.png"
+           width="64" height="64" alt="Tavern" />
+    </div>
     <h1>Device Authorization</h1>
     <p>Enter the code shown on your device.</p>
     <form method="post" action="/device/approve" style="margin-top:1rem">

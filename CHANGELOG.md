@@ -5,6 +5,35 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2026-09-08] — Tavern Logo in Web UI and Emails
+
+### Added
+
+- Branding assets in `tavern-account/static/`, derived from
+  `docs/assets/tavern-logo-monochrome.svg`: `tavern-logo-light.png` (black
+  glyph) and `tavern-logo-dark.png` (white glyph) for the SPA, smaller
+  `email-logo-*.png` copies for MIME embedding, and `favicon.svg`. New
+  embedded handlers serve `/static/tavern-logo-*.png` and `/favicon.svg`;
+  every page links the favicon.
+- The welcome email now embeds the Tavern emblem as two CID inline
+  images (black-on-light and white-on-dark) inside a `multipart/related`
+  message, rather than a text `TAVERN` wordmark or a remote `<img>`. The
+  header swaps between them under `prefers-color-scheme`, so the logo is
+  self-contained and works without remote images.
+
+### Changed
+
+- The account SPA shows the emblem (theme-aware) on the landing page
+  hero, the login, creation and device card headers, and the dashboard
+  top bar. Landing and email use the large emblem; cards use a compact
+  mark.
+- Dashboard header redesigned around the emblem: a centered crest now
+  overhangs the top bar's bottom edge into the content area, with the
+  wordmark and user controls kept clear. The crest scales down on
+  mobile so it does not collide with the hamburger or logout.
+- `docs/spa-design.md` theme-alignment table updated to reference the
+  two emblem PNG variants.
+
 ## [2026-09-08] — Markdownlint Ignore for SQL Seed
 
 ### Changed

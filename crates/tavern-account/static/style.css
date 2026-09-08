@@ -114,24 +114,74 @@ body {
 /* ------------------------------------------------------------------ */
 
 .top-bar {
+	position: sticky;
+	top: 0;
+	z-index: 10;
 	background: var(--card);
 	padding: 0 var(--space-xl);
 	display: flex;
 	justify-content: space-between;
-	align-items: center;
-	min-height: 48px;
+	align-items: flex-start;
+	min-height: 92px;
 	border-bottom: 1px solid var(--divider);
-	position: sticky;
-	top: 0;
-	z-index: 10;
+	overflow: visible;
+}
+
+/* Brand cluster (wordmark) sits top-left; the emblem itself is the big
+   crest below, floating over the header's bottom edge into the content. */
+.top-bar .brand,
+.top-bar .user-info,
+.top-bar .hamburger {
+	margin-top: var(--space-md);
 }
 
 .top-bar .brand {
+	display: inline-flex;
+	align-items: center;
+	gap: var(--space-sm);
 	font-size: 1.125rem;
 	font-weight: 700;
 	color: var(--accent);
 	letter-spacing: 0.02em;
 	text-decoration: none;
+}
+
+/* Tavern emblem: black-glyph variant on light surfaces, white-glyph
+   variant on dark surfaces. Exactly one is visible; the other is hidden
+   under `prefers-color-scheme`. Source: docs/assets/tavern-logo-*.png. */
+.logo-on-light {
+	display: inline-block;
+}
+.logo-on-dark {
+	display: none;
+}
+.logo-mark {
+	vertical-align: middle;
+	height: auto;
+	object-fit: contain;
+}
+
+/* Dashboard header crest: a large centered emblem that overhangs the top
+   bar's bottom edge into the content area below. Theme variants toggled
+   above still apply (`.logo-on-light` / `.logo-on-dark`). */
+.top-bar-crest {
+	position: absolute;
+	left: 50%;
+	top: 6px;
+	transform: translateX(-50%);
+	pointer-events: none;
+}
+.top-bar-crest .logo-mark {
+	width: 120px;
+	height: 120px;
+}
+@media (prefers-color-scheme: dark) {
+	.logo-on-light {
+		display: none;
+	}
+	.logo-on-dark {
+		display: inline-block;
+	}
 }
 
 .top-bar .user-info {
@@ -170,7 +220,7 @@ body {
 .layout {
 	max-width: 1000px;
 	width: 100%;
-	margin: 0 auto;
+	margin: var(--space-2xl) auto 0;
 	display: flex;
 	gap: var(--space-lg);
 	padding: var(--space-lg) var(--space-xl);
@@ -587,6 +637,18 @@ select option {
 
 	.top-bar .battletag {
 		display: none;
+	}
+
+	/* Scale the crest and header down on small screens. */
+	.top-bar {
+		min-height: 72px;
+	}
+	.top-bar-crest .logo-mark {
+		width: 84px;
+		height: 84px;
+	}
+	.layout {
+		margin-top: var(--space-lg);
 	}
 
 	.top-bar {
