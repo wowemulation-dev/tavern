@@ -5,6 +5,18 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2026-09-08] — TLS Provider Pinned to ring
+
+### Changed
+
+- Workspace `rustls` is now built with `default-features = false` plus the
+  `ring`/`logging`/`tls12`/`std` features, and `tokio-rustls` is pinned the
+  same way. This drops `aws-lc-rs`/`aws-lc-sys` (and their C/CMake build)
+  from the dependency tree entirely, keeping Tavern Rust-native per the
+  dependency policy. `sqlx` (`tls-rustls-ring`) and `lettre`
+  (`default-features = false`) already used ring, so the whole tree is now
+  on a single TLS provider.
+
 ## [2026-08-12] — Realm-Join Handoff + 1.13.2 ToS Gate
 
 ### Added
