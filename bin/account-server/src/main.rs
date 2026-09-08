@@ -38,7 +38,69 @@ async fn concurrency_middleware(req: Request, next: Next) -> axum::response::Res
     }
 }
 
+/// TLS-wrapping TCP listener so `axum::serve` can serve HTTPS directly.
+///
+/// Accepts a TCP connection, performs the TLS handshake, and hands the
+/// resulting [`TlsStream`] to axum. The client (WoW 1.13.x) dials
+/// `https://<region>.wowemu.dev/client/login/external` and validates the
+/// presented certificate against its embedded bundle (patched
+/// `SignatureModulus` + served bundle) or the OS trust store.
+struct TlsListener {
+    tcp: tokio::net::TcpListener,
+    acceptor: tokio_rustls::TlsAcceptor,
+}
+
+impl axum::serve::Listener for TlsListener {
+    type Io = tokio_rustls::server::TlsStream<tokio::net::TcpStream>;
+    type Addr = std::net::SocketAddr;
+
+    async fn accept(&mut self) -> (Self::Io, Self::Addr) {
+        loop {
+            let (stream, addr) = match self.tcp.accept().await {
+                Ok(accepted) => accepted,
+                Err(e) => {
+                    tracing::warn!("TCP accept error: {e}");
+                    tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+                    continue;
+                }
+            };
+            match self.acceptor.accept(stream).await {
+                Ok(tls_stream) => return (tls_stream, addr),
+                Err(e) => {
+                    tracing::warn!(%addr, "TLS handshake failed: {e}");
+                    continue;
+                }
+            }
+        }
+    }
+
+    fn local_addr(&self) -> std::io::Result<Self::Addr> {
+        self.tcp.local_addr()
+    }
+}
+
+/// Build a rustls server config from a PEM certificate chain and private key.
+fn load_server_config(
+    cert_path: &std::path::Path,
+    key_path: &std::path::Path,
+) -> anyhow::Result<rustls::ServerConfig> {
+    use std::io::BufReader;
+
+    let certs = rustls_pemfile::certs(&mut BufReader::new(std::fs::File::open(cert_path)?))
+        .collect::<Result<Vec<_>, _>>()?;
+    let key = rustls_pemfile::private_key(&mut BufReader::new(std::fs::File::open(key_path)?))?
+        .ok_or_else(|| anyhow::anyhow!("no private key found in {}", key_path.display()))?;
+    Ok(rustls::ServerConfig::builder()
+        .with_no_client_auth()
+        .with_single_cert(certs, key)?)
+}
+
 fn main() -> Result<(), Box<dyn std::error::Error>> {
+    // The whole dependency tree pins rustls to the ring provider (see the
+    // workspace Cargo.toml); install it before any TLS use.
+    rustls::crypto::ring::default_provider()
+        .install_default()
+        .expect("install rustls CryptoProvider");
     let workers = std::env::var("TOKIO_WORKER_THREADS")
         .ok()
         .and_then(|v| v.parse::<usize>().ok())
@@ -105,11 +167,26 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 .merge(health_router)
                 .layer(axum::middleware::from_fn(concurrency_middleware));
             let listener = tokio::net::TcpListener::bind(&config.bind_addr).await?;
-            tracing::info!("listening on {}", config.bind_addr);
-            axum::serve(listener, app)
-                .with_graceful_shutdown(tavern_observability::shutdown_signal())
-                .await?;
-
+            let shutdown = tavern_observability::shutdown_signal();
+            match (&config.tls_cert_path, &config.tls_key_path) {
+                (Some(cert), Some(key)) => {
+                    let tls_config = load_server_config(cert, key)?;
+                    tracing::info!("listening on {} (TLS)", config.bind_addr);
+                    let tls_listener = TlsListener {
+                        tcp: listener,
+                        acceptor: tokio_rustls::TlsAcceptor::from(Arc::new(tls_config)),
+                    };
+                    axum::serve(tls_listener, app)
+                        .with_graceful_shutdown(shutdown)
+                        .await?;
+                }
+                _ => {
+                    tracing::info!("listening on {}", config.bind_addr);
+                    axum::serve(listener, app)
+                        .with_graceful_shutdown(shutdown)
+                        .await?;
+                }
+            }
             tavern_observability::shutdown(meter_provider);
 
             Ok(())

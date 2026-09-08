@@ -5,6 +5,21 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2026-09-08] — TLS Listeners for Account and BGS Servers
+
+### Added
+
+- `account-server`: optional HTTPS. Setting both `TLS_CERT_PATH` and
+  `TLS_KEY_PATH` (new `tavern-core` config keys) serves the axum app over
+  TLS via a custom `axum::serve::Listener` wrapping the TCP listener in
+  `tokio-rustls`; unset keeps plain HTTP. The ring `CryptoProvider` is
+  installed as the process default at startup.
+- `bgs-server`: the 1.13.2 TCP transport (port 1119) optionally performs
+  a TLS handshake before the banner exchange when `BGS_TLS_CERT` and
+  `BGS_TLS_KEY` are set, mirroring TrinityCore's bnetserver. Without them
+  the listener stays plaintext for the synthetic test clients. The
+  connection handler is now generic over the stream type.
+
 ## [2026-09-08] — TLS Provider Pinned to ring
 
 ### Changed

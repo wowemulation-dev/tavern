@@ -134,6 +134,27 @@ pub struct BgsState {
     pub realm_port: u16,
 }
 
+/// Build a rustls server config from a PEM certificate chain and private key.
+///
+/// Used for the 1.13.2 TCP listener (BGS_TLS_CERT / BGS_TLS_KEY); the
+/// real client dials the BGS port over TLS, mirroring TrinityCore's
+/// bnetserver. Left unset, the listener stays plaintext for the synthetic
+/// test clients.
+fn load_tls_server_config(
+    cert_path: &str,
+    key_path: &str,
+) -> anyhow::Result<rustls::ServerConfig> {
+    use std::io::BufReader;
+
+    let certs = rustls_pemfile::certs(&mut BufReader::new(std::fs::File::open(cert_path)?))
+        .collect::<Result<Vec<_>, _>>()?;
+    let key = rustls_pemfile::private_key(&mut BufReader::new(std::fs::File::open(key_path)?))?
+        .ok_or_else(|| anyhow::anyhow!("no private key found in {key_path}"))?;
+    Ok(rustls::ServerConfig::builder()
+        .with_no_client_auth()
+        .with_single_cert(certs, key)?)
+}
+
 /// The WebSocket upgrade handler.
 async fn ws_handler(
     axum::extract::State(app_state): axum::extract::State<Arc<BgsState>>,
@@ -1837,6 +1858,11 @@ async fn handle_destroy_session(
 }
 
 fn main() -> anyhow::Result<()> {
+    // The whole dependency tree pins rustls to the ring provider (see the
+    // workspace Cargo.toml); install it before any TLS use.
+    rustls::crypto::ring::default_provider()
+        .install_default()
+        .expect("install rustls CryptoProvider");
     let workers = std::env::var("TOKIO_WORKER_THREADS")
         .ok()
         .and_then(|v| v.parse::<usize>().ok())
@@ -1964,15 +1990,26 @@ fn main() -> anyhow::Result<()> {
             info!(%bind_addr, "BGS WebSocket server starting");
             let listener = TcpListener::bind(bind_addr).await?;
 
-            // Start raw TCP listener for WoW Classic 1.13.2 (port 1119).
+            // Start raw TCP/TLS listener for WoW Classic 1.13.2 (port 1119).
             let tcp_bind_addr: SocketAddr = std::env::var("TCP_BIND_ADDR")
                 .unwrap_or_else(|_| "127.0.0.1:1119".to_string())
                 .parse()
                 .context("invalid TCP_BIND_ADDR")?;
+            let tcp_tls = match (
+                std::env::var("BGS_TLS_CERT").ok(),
+                std::env::var("BGS_TLS_KEY").ok(),
+            ) {
+                (Some(cert), Some(key)) => Some(load_tls_server_config(&cert, &key)?),
+                _ => None,
+            };
             let tcp_state = state.clone();
             tokio::spawn(async move {
-                if let Err(e) =
-                    tcp_transport::start_tcp_listener(&tcp_bind_addr.to_string(), tcp_state).await
+                if let Err(e) = tcp_transport::start_tcp_listener(
+                    &tcp_bind_addr.to_string(),
+                    tcp_tls,
+                    tcp_state,
+                )
+                .await
                 {
                     tracing::error!("TCP transport error: {e}");
                 }

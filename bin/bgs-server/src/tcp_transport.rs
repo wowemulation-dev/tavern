@@ -22,10 +22,9 @@ use std::sync::Arc;
 use anyhow::Context;
 use prost::bytes::BytesMut;
 use tavern_bgs::frame::{FrameError, parse_frame};
-use tokio::io::{AsyncReadExt, AsyncWriteExt};
-use tokio::net::{TcpListener, TcpStream};
+use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
+use tokio::net::TcpListener;
 use tracing::{debug, info, warn};
-
 /// The WoW Classic client banner string (exactly 0x34 bytes).
 const BANNER_LEN: usize = 0x34;
 
@@ -37,13 +36,18 @@ const AURORA_OPCODE_MAX: u16 = 0x3052;
 /// with the WebSocket listener.
 pub async fn start_tcp_listener(
     bind_addr: &str,
+    tls_config: Option<rustls::ServerConfig>,
     state: Arc<super::BgsState>,
 ) -> anyhow::Result<()> {
     let listener = TcpListener::bind(bind_addr)
         .await
         .with_context(|| format!("failed to bind TCP listener on {bind_addr}"))?;
 
-    info!(bind_addr, "BGS raw TCP transport listening");
+    let acceptor = tls_config.map(|cfg| tokio_rustls::TlsAcceptor::from(Arc::new(cfg)));
+    match &acceptor {
+        Some(_) => info!(bind_addr, "BGS TLS TCP transport listening"),
+        None => info!(bind_addr, "BGS raw TCP transport listening"),
+    }
 
     loop {
         let (stream, peer) = match listener.accept().await {
@@ -56,8 +60,23 @@ pub async fn start_tcp_listener(
         info!(%peer, "BGS TCP connection accepted");
 
         let state = state.clone();
+        let acceptor = acceptor.clone();
         tokio::spawn(async move {
-            if let Err(e) = handle_tcp_connection(stream, state).await {
+            // The 1.13.2 client dials the BGS port over TLS (matching
+            // TrinityCore bnetserver); the banner exchange runs inside the
+            // TLS stream. When no cert/key is configured we stay plain so
+            // the synthetic test clients keep working.
+            let result = match acceptor {
+                Some(acceptor) => match acceptor.accept(stream).await {
+                    Ok(tls_stream) => handle_tcp_connection(tls_stream, state).await,
+                    Err(e) => {
+                        warn!(%peer, "TLS handshake failed: {e}");
+                        return;
+                    }
+                },
+                None => handle_tcp_connection(stream, state).await,
+            };
+            if let Err(e) = result {
                 warn!(%peer, "TCP connection error: {e}");
             }
             info!(%peer, "BGS TCP connection closed");
@@ -65,11 +84,17 @@ pub async fn start_tcp_listener(
     }
 }
 
-/// Handle a single raw TCP BGS connection.
-async fn handle_tcp_connection(
-    mut stream: TcpStream,
+/// Handle a single BGS connection (plain or TLS).
+///
+/// Generic over the stream so the same framing code serves both a raw
+/// `TcpStream` and a `TlsStream<TcpStream>`.
+async fn handle_tcp_connection<S>(
+    mut stream: S,
     state: Arc<super::BgsState>,
-) -> anyhow::Result<()> {
+) -> anyhow::Result<()>
+where
+    S: AsyncRead + AsyncWrite + Unpin,
+{
     let session_id = uuid::Uuid::new_v4().to_string();
     let mut session = super::BgsSession::new(session_id.clone());
 

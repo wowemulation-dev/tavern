@@ -20,6 +20,8 @@ pub const KEY_DB_POOL_MIN_CONNECTIONS: &str = "DB_POOL_MIN_CONNECTIONS";
 pub const KEY_DB_POOL_ACQUIRE_TIMEOUT_SECS: &str = "DB_POOL_ACQUIRE_TIMEOUT_SECS";
 pub const KEY_DB_POOL_MAX_LIFETIME_SECS: &str = "DB_POOL_MAX_LIFETIME_SECS";
 pub const KEY_DB_POOL_IDLE_TIMEOUT_SECS: &str = "DB_POOL_IDLE_TIMEOUT_SECS";
+pub const KEY_TLS_CERT_PATH: &str = "TLS_CERT_PATH";
+pub const KEY_TLS_KEY_PATH: &str = "TLS_KEY_PATH";
 
 /// Runtime configuration for a Tavern service.
 ///
@@ -62,6 +64,12 @@ pub struct Config {
     pub db_pool_max_lifetime_secs: Option<u64>,
     /// Override for the database pool idle timeout in seconds (default: 600).
     pub db_pool_idle_timeout_secs: Option<u64>,
+    /// TLS certificate chain file (PEM). Both this and `tls_key_path` must be
+    /// set for the HTTP listener to serve HTTPS; unset keeps plain HTTP.
+    pub tls_cert_path: Option<PathBuf>,
+    /// TLS private key file (PEM). Both this and `tls_cert_path` must be set
+    /// for the HTTP listener to serve HTTPS; unset keeps plain HTTP.
+    pub tls_key_path: Option<PathBuf>,
 }
 
 impl Config {
@@ -97,6 +105,8 @@ impl Config {
         let mut db_pool_acquire_timeout_secs = None;
         let mut db_pool_max_lifetime_secs = None;
         let mut db_pool_idle_timeout_secs = None;
+        let mut tls_cert_path = None;
+        let mut tls_key_path = None;
 
         for (key, value) in pairs {
             match key.as_ref() {
@@ -123,6 +133,8 @@ impl Config {
                 KEY_DB_POOL_IDLE_TIMEOUT_SECS => {
                     db_pool_idle_timeout_secs = Some(value.as_ref().to_owned())
                 }
+                KEY_TLS_CERT_PATH => tls_cert_path = Some(value.as_ref().to_owned()),
+                KEY_TLS_KEY_PATH => tls_key_path = Some(value.as_ref().to_owned()),
                 _ => {}
             }
         }
@@ -159,6 +171,8 @@ impl Config {
             db_pool_acquire_timeout_secs: db_pool_acquire_timeout_secs.and_then(|v| v.parse().ok()),
             db_pool_max_lifetime_secs: db_pool_max_lifetime_secs.and_then(|v| v.parse().ok()),
             db_pool_idle_timeout_secs: db_pool_idle_timeout_secs.and_then(|v| v.parse().ok()),
+            tls_cert_path: tls_cert_path.map(PathBuf::from),
+            tls_key_path: tls_key_path.map(PathBuf::from),
         })
     }
 
@@ -181,6 +195,8 @@ impl Config {
             KEY_DB_POOL_ACQUIRE_TIMEOUT_SECS,
             KEY_DB_POOL_MAX_LIFETIME_SECS,
             KEY_DB_POOL_IDLE_TIMEOUT_SECS,
+            KEY_TLS_CERT_PATH,
+            KEY_TLS_KEY_PATH,
         ]
         .into_iter()
         .filter_map(|key| std::env::var(key).ok().map(|value| (key, value)));
@@ -258,5 +274,28 @@ mod tests {
         assert_eq!(cfg.bind_addr, "0.0.0.0:9000");
         assert_eq!(cfg.issuer_url, "https://oauth.example");
         assert_eq!(cfg.signing_key_path, PathBuf::from("/etc/tavern/key.pem"));
+    }
+
+    #[test]
+    fn tls_paths_are_optional_and_parse() {
+        let cfg = Config::from_pairs([
+            (KEY_DATABASE_URL, "postgres://localhost/tavern"),
+            (KEY_TLS_CERT_PATH, "/etc/tavern/tls/cert.pem"),
+            (KEY_TLS_KEY_PATH, "/etc/tavern/tls/key.pem"),
+        ])
+        .expect("valid config");
+        assert_eq!(
+            cfg.tls_cert_path,
+            Some(PathBuf::from("/etc/tavern/tls/cert.pem"))
+        );
+        assert_eq!(
+            cfg.tls_key_path,
+            Some(PathBuf::from("/etc/tavern/tls/key.pem"))
+        );
+
+        let plain = Config::from_pairs([(KEY_DATABASE_URL, "postgres://localhost/tavern")])
+            .expect("valid config");
+        assert_eq!(plain.tls_cert_path, None);
+        assert_eq!(plain.tls_key_path, None);
     }
 }

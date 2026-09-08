@@ -16,3 +16,6 @@
 
 __pycache__
 __pycache__/
+
+# Dev TLS certificates/keys for local client testing (private keys).
+/dev/tls/
