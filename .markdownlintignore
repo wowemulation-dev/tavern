@@ -10,3 +10,6 @@ LICENSE.md
 # YAML files (not Markdown)
 .github/workflows/*.yml
 .github/workflows/*.yaml
+
+# SQL seed file (not Markdown)
+docs/test-accounts.sql

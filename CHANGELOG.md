@@ -5,6 +5,14 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2026-09-08] — Markdownlint Ignore for SQL Seed
+
+### Changed
+
+- `docs/test-accounts.sql` is now excluded via `.markdownlintignore`
+  instead of a command-line negation glob, so the docs check runs as
+  plain `markdownlint docs/ README.md`.
+
 ## [2026-09-08] — TLS Listeners for Account and BGS Servers
 
 ### Added

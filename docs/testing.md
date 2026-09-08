@@ -418,10 +418,9 @@ DATABASE_URL=postgres://tavern:tavern@localhost:5432/tavern \
 ruff check --config load-test/pyproject.toml dev/*.py load-test/*.py
 
 # Docs lint (line length 100, atx headers, dash bullets).
-# docs/test-accounts.sql is a SQL seed file, not Markdown — excluded with
-# a negation glob (markdownlint-cli2 does not apply .markdownlintignore
-# to directory arguments in v0.23.2).
-markdownlint-cli2 docs/ README.md "!docs/test-accounts.sql"
+# docs/test-accounts.sql is a SQL seed file, not Markdown — excluded via
+# .markdownlintignore (markdownlint-cli applies it to directory arguments).
+markdownlint docs/ README.md
 ```
 
 All four must pass with zero failures before committing.
