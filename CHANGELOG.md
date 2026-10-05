@@ -34,13 +34,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `docs/spa-design.md` theme-alignment table updated to reference the
   two emblem PNG variants.
 
-## [2026-09-08] — Markdownlint Ignore for SQL Seed
+## [2026-09-08] — Mado Lint for Markdown
 
 ### Changed
 
-- `docs/test-accounts.sql` is now excluded via `.markdownlintignore`
-  instead of a command-line negation glob, so the docs check runs as
-  plain `markdownlint docs/ README.md`.
+- `docs/test-accounts.sql` is now excluded via `.mado.toml` instead of a
+  separate ignore file, so the docs check runs as plain `mado docs/ README.md`.
 
 ## [2026-09-08] — TLS Listeners for Account and BGS Servers
 
@@ -365,5 +364,5 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   format the step handlers expect). The prior test posted JSON to
   multipart-only handlers and failed with 400. `SQLX_OFFLINE=true` test
   compiles: the one test-side `sqlx::query!` was demoted to a runtime
-  `sqlx::query`. Lint: `css` added to `markdownlint` `MD040` allowed
-  languages; `dev/fuzz.py` bare `except` and `dev/` ruff findings fixed.
+  `sqlx::query`. Lint: `css` added to mado `MD040` allowed languages;
+  `dev/fuzz.py` bare `except` and `dev/` ruff findings fixed.

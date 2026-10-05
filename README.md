@@ -164,8 +164,7 @@ Tavern runs three services sharing one Postgres account database:
 
 - Language: Rust (stable, edition 2024).
 - Toolchain management: [mise][mise].
-- Linting: `cargo clippy` and the configured markdownlint rules.
-
+- Linting: `cargo clippy` and `mado`.
 ### Development
 
 Prerequisites are installed with mise:

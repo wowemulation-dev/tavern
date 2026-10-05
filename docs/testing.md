@@ -418,9 +418,10 @@ DATABASE_URL=postgres://tavern:tavern@localhost:5432/tavern \
 ruff check --config load-test/pyproject.toml dev/*.py load-test/*.py
 
 # Docs lint (line length 100, atx headers, dash bullets).
+# Docs lint (line length 100, atx headers, dash bullets).
 # docs/test-accounts.sql is a SQL seed file, not Markdown — excluded via
-# .markdownlintignore (markdownlint-cli applies it to directory arguments).
-markdownlint docs/ README.md
+# .mado.toml.
+mado docs/ README.md
 ```
 
 All four must pass with zero failures before committing.

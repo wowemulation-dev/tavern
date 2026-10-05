@@ -1,0 +1,58 @@
+[lint]
+respect-ignore = true
+exclude = [
+  "LICENSE.md",
+  "docs/test-accounts.sql",
+]
+
+rules = [
+  "MD003",
+  "MD004",
+  "MD007",
+  "MD013",
+  "MD029",
+  "MD033",
+  "MD035",
+  "MD046",
+]
+
+[lint.md003]
+style = "atx"
+
+[lint.md004]
+style = "dash"
+
+[lint.md007]
+indent = 2
+
+[lint.md013]
+line-length = 100
+code-blocks = false
+tables = false
+
+[lint.md029]
+style = "ordered"
+
+[lint.md033]
+allowed-elements = [
+  "a",
+  "br",
+  "details",
+  "div",
+  "figcaption",
+  "figure",
+  "hostname",
+  "img",
+  "picture",
+  "source",
+  "strong",
+  "sub",
+  "summary",
+  "sup",
+]
+
+[lint.md035]
+style = "---"
+
+[lint.md046]
+style = "fenced"
