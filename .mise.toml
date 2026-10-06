@@ -17,7 +17,7 @@ node = "24"
 
 # ── Linting and auditing ─────────────────────
 "cargo:cargo-deny" = "latest"
-"npm:markdownlint-cli" = "latest"
+"cargo:https://github.com/akiomik/mado" = { version = "tag:v0.3.2", crate = "mado", bin = "mado" }
 actionlint = "latest"
 
 # ── Documentation ─────────────────────────────
@@ -29,5 +29,6 @@ actionlint = "latest"
 "cargo:inferno" = "latest"
 
 # -- App related tools -------------------------
+"cargo:sqlx-cli" = { version = "0.9.0", default-features = false,features = ["postgres", "rustls"] }
 protobuf = "latest"
 oauth2c = "latest"
