@@ -88,10 +88,7 @@ pub async fn start_tcp_listener(
 ///
 /// Generic over the stream so the same framing code serves both a raw
 /// `TcpStream` and a `TlsStream<TcpStream>`.
-async fn handle_tcp_connection<S>(
-    mut stream: S,
-    state: Arc<super::BgsState>,
-) -> anyhow::Result<()>
+async fn handle_tcp_connection<S>(mut stream: S, state: Arc<super::BgsState>) -> anyhow::Result<()>
 where
     S: AsyncRead + AsyncWrite + Unpin,
 {

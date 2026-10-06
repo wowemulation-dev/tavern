@@ -34,6 +34,7 @@ use crate::AppState;
 ///
 /// Reads all text fields into a map, converts to JSON, then deserializes.
 /// Returns a 400 response on parse errors (matching the JSON error shape).
+#[allow(clippy::result_large_err)]
 async fn parse_multipart<T: DeserializeOwned>(multipart: &mut Multipart) -> Result<T, Response> {
     use axum::http::StatusCode;
     let mut map = serde_json::Map::new();

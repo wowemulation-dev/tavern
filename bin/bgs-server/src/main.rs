@@ -140,10 +140,7 @@ pub struct BgsState {
 /// real client dials the BGS port over TLS, mirroring TrinityCore's
 /// bnetserver. Left unset, the listener stays plaintext for the synthetic
 /// test clients.
-fn load_tls_server_config(
-    cert_path: &str,
-    key_path: &str,
-) -> anyhow::Result<rustls::ServerConfig> {
+fn load_tls_server_config(cert_path: &str, key_path: &str) -> anyhow::Result<rustls::ServerConfig> {
     use std::io::BufReader;
 
     let certs = rustls_pemfile::certs(&mut BufReader::new(std::fs::File::open(cert_path)?))
@@ -255,7 +252,7 @@ async fn handle_connection(ws: WebSocket, state: Arc<BgsState>) {
     // login queue.
     state
         .active_logins
-        .fetch_update(
+        .try_update(
             std::sync::atomic::Ordering::AcqRel,
             std::sync::atomic::Ordering::Acquire,
             |v| Some(v.saturating_sub(1)),
