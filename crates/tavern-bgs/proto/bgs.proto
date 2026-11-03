@@ -481,7 +481,7 @@ message Attribute {
 // original RE docs.
 message Variant {
   optional bool bool_value = 2;
-  optional int64 int_value = 3;
+  optional uint32 int_value = 3;
   optional double float_value = 4;
   optional string string_value = 5;
   optional bytes blob_value = 6;
