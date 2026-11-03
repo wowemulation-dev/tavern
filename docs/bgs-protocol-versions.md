@@ -2,9 +2,12 @@
 
 > **Status:** the v1 dialect is implemented and verified against a live
 > 1.13.2 client. 1.14.x through 1.15.8 and 5.5.3 speak the same dialect
-> but are untested end to end. The v2 **game client** dialect (1.15.9,
-> 1.60.1, 5.5.4) is **not** implemented. The v2 **desktop app** dialect
-> is partially implemented and is a different protocol.
+> but are untested end to end. One known divergence: 1.14.4.51829 drops
+> `AuthenticationServer` methods 2 through 6, so `GenerateSSOToken` (5) is
+> gone for that build and session restore must use the
+> Generate/VerifyWebCredentials path (8/7). The v2 **game client** dialect
+> (1.15.9, 1.60.1, 5.5.4) is **not** implemented. The v2 **desktop app**
+> dialect is partially implemented and is a different protocol.
 >
 > Protocol facts and proof: `management/src/reverse-engineering/
 > wow-classic/bgs-dialects.md`. Everything below is a summary.
@@ -17,7 +20,7 @@ The boundary is not "1.13/1.14 versus 2.x". It is:
 | --- | --- | --- | --- |
 | v1 game client | 1.13.0 – 1.15.8, 2.5.3, 3.4.3, 4.4.2, 5.5.3 | `0x0DECFC01` | WoW banner + Aurora frames |
 | v2 game client | 1.15.9+, 1.60.1.x, 5.5.4+ | `0xC02F8216` | same framing (unverified) |
-| v2 desktop app (Phoenix) | Battle.net Agent/desktop | `0x7F55071D` | WebSocket |
+| v2 desktop app (Phoenix) | Battle.net Agent/desktop | `0xC02F8216` | WebSocket |
 
 Tavern's existing "v2" code was built from the desktop app's routing
 table (`bna 2.50.6`). It therefore has the right auth service hash for
