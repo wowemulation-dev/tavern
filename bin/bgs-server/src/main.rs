@@ -571,7 +571,7 @@ async fn handle_logon(
     }
     session.platform = req.platform;
     session.locale = req.locale;
-    session.build = req.application_version.map(|v| v as i32);
+    session.build = req.application_version;
 
     // Queue check: if opted in and at capacity, push queue update and enqueue.
     let queued = if req.allow_logon_queue_notifications.unwrap_or(false) {

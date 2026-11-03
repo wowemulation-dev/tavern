@@ -92,7 +92,7 @@ message LogonRecord {
 }
 
 message GameAccountHandleV2 {
-  uint64 id = 1;            // int64 varint, unlike v1 fixed32
+  uint64 id = 1;            // varint, unlike v1 fixed32
   uint32 title_id = 2;        // varint, unlike v1 fixed32 program
   uint32 region = 3;
 }
@@ -119,7 +119,7 @@ message AttributeV2 {
 
 message VariantV2 {
   bool bool_value = 1;
-  uint32 int_value = 2;
+  int64 int_value = 2;
   double float_value = 3;
   string string_value = 4;
   bytes blob_value = 5;
