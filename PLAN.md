@@ -313,6 +313,75 @@ Not tavern code, but blocks client-side validation of the same builds:
 - Push the `wpp-patches` branch; bring the branch `AGENTS.md` back to
   `master` on merge.
 
+## F. The 1.14.x line (v1 dialect, method-level drift)
+
+1.14.x is the **v1 dialect** across all five builds — `AuthenticationServer`
+`0x0DECFC01` in 40618, 42032, 42597, 49821 and 51829. No new service hash
+appears anywhere in the line: all 18 embedded services carry identical
+hashes from 1.13.2 through 1.14.4. The drift is in **method sets**, and it
+lands at two points only:
+
+| Service | 1.13.2 | 1.14.0 – 1.14.3 | 1.14.4 |
+| --- | --- | --- | --- |
+| `AccountService` | 13, 15, 25, 26, 30–35, 37, 44 | 13, 25, 26, 30–35, 37, 44 | adds **45 `GetAccountInfo`**, **46 `GetAccountPlatformRestrictions`** |
+| `AuthenticationServer` | 1–8 | 1–8 | drops 2–6 (keeps 1, 7, 8) |
+| `AuthenticationClient` | 1, 2, 4, 5, 6, 10–14 | same | drops 1, 2, 6, 14 |
+| `GameUtilities` | 1, 2, 3, 6–10 | drops 3, 9; adds 11, 12 | unchanged |
+| `PresenceService` | 1–5, 7–9 | drops 5, 7 | unchanged |
+| `Resources` | 1 | 1 | adds **2 `GetTitleIcons`** |
+
+Source: `extract_bgs_descriptors.py` over the five Era binaries, diffed per
+method. `LogonResult.client_id` (field 11) arrives in 1.14.0, not 1.14.4.
+
+### F1. Implement `AccountService` 45/46 (1.14.4+)
+
+`GetAccountInfo` (45) and `GetAccountPlatformRestrictions` (46) do not exist
+before 1.14.4. Tavern's `handle_account_service` falls through to the
+`_ => "unknown"` arm and returns an empty response. A 1.14.4 client that
+calls either gets nothing. Implement both; extract the request/response
+shapes from the 51829 descriptor first, since no earlier build has them.
+
+### F2. Implement `Resources` 2 `GetTitleIcons` (1.14.4+)
+
+Tavern currently logs `RESOURCES_V1` under "known v1 service (not
+implemented)" and returns empty. `GetTitleIcons` only exists from 1.14.4, so
+pre-1.14.4 clients never ask. Low risk: title-icon content handles can be
+served empty if the realm list does not reference them.
+
+### F3. Auth method removals are benign — document only
+
+1.14.4 drops `GenerateSSOToken` (5), so tavern's session-restore handler is
+unreachable for that build and restore must go through
+Generate/VerifyWebCredentials (8/7). Nothing to remove; the handler simply
+never fires. Already noted in `docs/bgs-protocol-versions.md`.
+
+### F4. WPP: dedicated 1.14.2 and 1.14.3 opcode modules
+
+WPP has only three 1.14 modules (`V1_14_0_40237`, `V1_14_1_40688`,
+`V1_14_4_51146`) and instead maps Era builds onto **other games**:
+
+- 1.14.2 (41858 – 42597) → `V2_5_3_41812` (TBC Classic)
+- 1.14.3 (42770 – 49821) → `V2_5_4_42695` (WotLK Classic)
+
+The management RE docs already hold verified, distinct tables for both
+(`1.14.2/42597/opcode-space.md`, `1.14.3/49821/opcode-space.md`): base range
+`0x32A → 0x32B → 0x32E`, `0x28FA` `0x009 → 0x009 → 0x008`, own jump tables.
+So the borrow is an unverified assumption that existing evidence can
+replace. Build `V1_14_2_42597` and `V1_14_3_49821` and repoint the mapping.
+
+### F5. WPP: register 1.14.4.51829
+
+Only 51146 and 51535 are registered; 51829 is on disk and unregistered. Add
+it to `ClientVersionBuild.cs` and cohort it with `V1_14_4_51146`, then
+verify 51829 against the 51146 table (1.14.4 grew several ranges — see
+`1.14.4/51829/index.md`).
+
+### F6. management RE: promote the 1.14.4 index
+
+`1.14.4/51829/` holds one 300-line `index.md`; its four siblings each have a
+`coverage-state.md`, `opcode-space.md` and `file-formats-map.md`. Split the
+index into that structure so 1.14.4 matches the rest of the line.
+
 ## Verification
 
 Per-dialect acceptance, in order:
