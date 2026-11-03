@@ -185,13 +185,13 @@ ProcessTaskResponse { repeated bgs.protocol.v2.Attribute result = 1; }
 ```
 
 `bgs.protocol.v2.Attribute` is `{string name = 1, Variant value = 2}`.
-`bgs.protocol.v2.Variant` uses field numbers 1-6 (`bool`, `int64`,
+`bgs.protocol.v2.Variant` uses field numbers 1-6 (`bool`, `uint32`,
 `double`, `string`, `blob`, `uint64`), unlike v1's 2-10. The v1
 `Variant` message cannot be reused for v2.
 
-`bgs.protocol.account.v2.GameAccountHandle` is `{fixed32 id = 1,
-uint32 title_id = 2, uint32 region = 3}`. Field 2 is a varint, unlike
-v1's fixed32 `program`.
+`bgs.protocol.account.v2.GameAccountHandle` is `{int64 id = 1,
+uint32 title_id = 2, uint32 region = 3}`. Fields 1 and 2 are varints,
+unlike v1's fixed32 `id` and fixed32 `program`.
 
 ## Protocol detection
 
