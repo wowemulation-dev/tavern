@@ -5,6 +5,20 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2026-11-02] — BGS Dialect Documentation Correction
+
+### Changed
+
+- `docs/bgs-protocol-versions.md` now separates three dialects (v1 game
+  client, v2 game client, v2 desktop app) and records the verified
+  boundary: the v2 game client set starts at 1.15.9.69722, 1.60.1.70009,
+  and 5.5.4.70032, not at 1.14.0. Service hashes, method IDs, and v2
+  message shapes were extracted from the shipped client descriptors.
+- The document lists the v2 game-client gaps: missing account and
+  game-utilities hashes, v2 `LogonRequest`/`LogonCompleteNotification`
+  shapes, `ProcessTask` realm carrier, `ExternalChallenge` handoff, and
+  the realm-version tuple.
+
 ## [2026-09-08] — Tavern Logo in Web UI and Emails
 
 ### Added
