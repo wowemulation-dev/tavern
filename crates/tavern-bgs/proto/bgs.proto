@@ -133,7 +133,7 @@ message LogonRequest {
   optional string locale = 3;
   optional string email = 4;
   optional string version = 5;
-  optional int32 application_version = 6;
+  optional uint64 application_version = 6;
   optional bool public_computer = 7;
   optional bool allow_logon_queue_notifications = 10 [default = false];
   optional bytes cached_web_credentials = 12;
