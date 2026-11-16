@@ -311,6 +311,68 @@ message ProcessTaskResponse {
   repeated AttributeV2 result = 1;
 }
 
+// --- v2 AccountService (bgs.protocol.account.v2.client) ---
+// FNV-1a hash: 0x22DC2464
+// Field numbers verified in the 1.15.9.69722 client descriptors
+// (account_service.proto + account_types.proto from protobuf-decompiler).
+
+message GetSignedAccountStateRequest {}
+
+message GetSignedAccountStateResponse {
+  optional string token = 1;
+}
+
+message GetAccountInfoRequest {}
+
+// AccountInfo — bgs.protocol.account.v2.AccountInfo
+message AccountInfo {
+  optional uint64 account_id = 1;
+  optional uint32 home_region = 2;
+  optional string email = 3;
+  optional string full_name = 4;
+  optional string battle_tag = 5;
+  optional string phone_number = 6;
+  optional string country = 7;
+  optional uint32 legal_region = 8;
+  optional string legal_locale = 9;
+  optional string default_currency = 10;
+  optional uint32 preferred_region = 11;
+  optional string birthdate = 12;
+  optional uint32 ratings_board_minimum_age = 13;
+  repeated uint32 flags = 14;
+}
+
+message GetAccountInfoResponse {
+  optional AccountInfo info = 1;
+}
+
+// GameAccountInfo — bgs.protocol.account.v2.GameAccountInfo
+message GameAccountInfo {
+  optional uint64 account_id = 1;
+  optional string name = 2;
+}
+
+message GetGameAccountInfoResponse {
+  optional GameAccountInfo info = 1;
+}
+
+// Restriction — bgs.protocol.account.v2.Restriction
+message Restriction {
+  optional uint32 restriction_id = 1;
+  optional uint32 title_id = 2;
+  optional uint32 type = 3;
+  optional uint64 created_time_ms = 5;
+  optional uint64 expire_time_ms = 6;
+}
+
+message GetGameAccountRestrictionRequest {
+  optional GameAccountHandleV2 game_account = 1;
+}
+
+message GetGameAccountRestrictionResponse {
+  repeated Restriction restrictions = 1;
+}
+
 message GameAccountHandle {
   required fixed32 id = 1;
   required fixed32 program = 2;

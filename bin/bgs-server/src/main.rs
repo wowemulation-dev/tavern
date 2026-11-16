@@ -1768,17 +1768,68 @@ fn build_account_response(
             .unwrap_or_else(|| session.licenses.clone())
     };
 
-    // v2 AccountService methods map to the closest v1 response shapes.
-    // (v2 shapes not fully RE'd — bgs-dialects.md gap.)
-    let effective_method = match method_id {
-        method_id::account::GET_SIGNED_ACCOUNT_STATE_V2 => method_id::account::GET_ACCOUNT_STATE,
-        method_id::account::GET_ACCOUNT_INFO => method_id::account::GET_ACCOUNT_STATE,
-        method_id::account::GET_GAME_ACCOUNT_INFO => method_id::account::GET_GAME_ACCOUNT_STATE,
-        method_id::account::GET_GAME_ACCOUNT_RESTRICTION => method_id::account::GET_GAME_ACCOUNT_STATE,
-        m => m,
-    };
+    // v2 AccountService methods use dedicated v2 response shapes
+    // (verified in the 1.15.9.69722 client descriptors).
+    match method_id {
+        method_id::account::GET_SIGNED_ACCOUNT_STATE_V2 => {
+            // GetSignedAccountStateResponse { token = 1 }
+            let resp = tavern_bgs::GetSignedAccountStateResponse {
+                token: session.battle_tag.clone(),
+            };
+            return Some(resp.encode_to_vec());
+        }
+        method_id::account::GET_ACCOUNT_INFO => {
+            // GetAccountInfoResponse { info = AccountInfo }
+            let info = tavern_bgs::AccountInfo {
+                account_id: session._account_id,
+                home_region: Some(1),
+                email: None,
+                full_name: None,
+                battle_tag: session.battle_tag.clone(),
+                phone_number: None,
+                country: None,
+                legal_region: Some(1),
+                legal_locale: None,
+                default_currency: None,
+                preferred_region: Some(1),
+                birthdate: None,
+                ratings_board_minimum_age: None,
+                flags: vec![],
+            };
+            let resp = tavern_bgs::GetAccountInfoResponse {
+                info: Some(info),
+            };
+            return Some(resp.encode_to_vec());
+        }
+        method_id::account::GET_GAME_ACCOUNT_INFO => {
+            // GetGameAccountInfoResponse { info = GameAccountInfo }
+            let ga_info = session
+                .game_account_info
+                .iter()
+                .find(|g| g.id == first_ga.id as i64)
+                .or_else(|| session.game_account_info.first());
+            let info = tavern_bgs::GameAccountInfo {
+                account_id: Some(first_ga.id as u64),
+                name: Some(ga_info.map(|g| g.name.clone()).unwrap_or_default()),
+            };
+            let resp = tavern_bgs::GetGameAccountInfoResponse {
+                info: Some(info),
+            };
+            return Some(resp.encode_to_vec());
+        }
+        method_id::account::GET_GAME_ACCOUNT_RESTRICTION => {
+            // GetGameAccountRestrictionResponse { restrictions = repeated Restriction }
+            // No restrictions for a normal account.
+            let resp = tavern_bgs::GetGameAccountRestrictionResponse {
+                restrictions: vec![],
+            };
+            return Some(resp.encode_to_vec());
+        }
+        _ => {}
+    }
 
-    match effective_method {
+    // v1 AccountService methods.
+    match method_id {
         method_id::account::RESOLVE_ACCOUNT => {
             // ResolveAccountResponse { AccountId id = 12 }
             let resp = ResolveAccountResponse {
