@@ -18,7 +18,7 @@ node = "24"
 # ── Linting and auditing ─────────────────────
 "cargo:cargo-deny" = "latest"
 "cargo:https://github.com/akiomik/mado" = { version = "tag:v0.3.2", crate = "mado", bin = "mado" }
-actionlint = "latest"
+jactionlint = "latest"
 
 # ── Documentation ─────────────────────────────
 "cargo:mdbook" = "latest"
