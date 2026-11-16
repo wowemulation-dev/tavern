@@ -16,7 +16,6 @@ sqlx = { workspace = true }
 tokio = { workspace = true }
 axum = { workspace = true, features = ["ws"] }
 futures-util = { workspace = true }
-tokio-tungstenite = { workspace = true }
 tracing = { workspace = true }
 tracing-subscriber = { workspace = true }
 tavern-observability = { workspace = true }

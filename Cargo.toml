@@ -83,8 +83,6 @@ lettre = { version = "0.11", default-features = false, features = [
 
 # BGS WebSocket / protobuf
 prost = "0.13"
-bytes = "1"
-tokio-tungstenite = "0.24"
 futures-util = "0.3"
 # TLS provider: ring only. tokio-rustls's default features pull in
 # aws-lc-rs (and its -sys C/asm build); sqlx (runtime-tokio-rustls →
