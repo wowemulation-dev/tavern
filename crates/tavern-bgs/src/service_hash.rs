@@ -72,7 +72,6 @@ pub const RESOURCES_V1: u32 = 0xECBE75BA;
 
 /// `bnet.protocol.club.v1.ClubMembershipService`.
 pub const CLUB_MEMBERSHIP_SERVICE_V1: u32 = 0x94B94786;
-
 /// `bnet.protocol.club.v1.ClubMembershipListener`.
 pub const CLUB_MEMBERSHIP_LISTENER_V1: u32 = 0x2B34597B;
 
@@ -81,13 +80,10 @@ pub const CLUB_MEMBERSHIP_LISTENER_V1: u32 = 0x2B34597B;
 pub const CONNECTION_SERVICE: u32 = 0x65446991;
 pub const AUTHENTICATION_SERVICE: u32 = 0x7F55071D;
 pub const AUTHENTICATION_LISTENER: u32 = 0x55776BBA;
-pub const GAME_UTILITIES_SERVICE: u32 = 0xA64D6CAC;
 pub const ACCOUNT_SERVICE: u32 = 0x62DA0891;
 pub const ACCOUNT_LISTENER: u32 = 0x98F9BD46;
-pub const SESSION_SERVICE: u32 = 0x7E9859A3;
-pub const SESSION_LISTENER: u32 = 0xBC27D188;
 
-// ---- BGS v2 (1.14.0 / 2.5.1 game client) ----
+// ---- BGS v2 (v2 game client: 1.15.9+, 1.60.1.x, 5.5.4+) ----
 
 /// `bnet.protocol.authentication.v2.client.AuthenticationService`
 pub const AUTHENTICATION_SERVICE_V2: u32 = 0xC02F8216;
@@ -95,7 +91,12 @@ pub const AUTHENTICATION_SERVICE_V2: u32 = 0xC02F8216;
 pub const AUTHENTICATION_LISTENER_V2: u32 = 0x9DA8116B;
 /// `bnet.protocol.session.v2.client.SessionService`
 pub const SESSION_SERVICE_V2: u32 = 0x7B37D770;
-
+/// `bnet.protocol.session.v2.client.SessionListener` — desktop pushes.
+pub const SESSION_LISTENER_V2: u32 = 0xBCA72135;
+/// `bnet.protocol.account.v2.client.AccountService`
+pub const ACCOUNT_SERVICE_V2: u32 = 0x22DC2464;
+/// `bnet.protocol.game_utilities.v2.client.GameUtilities`
+pub const GAME_UTILITIES_V2: u32 = 0x5DBB51C2;
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -218,5 +219,45 @@ mod tests {
         assert_eq!(fnv1a_32(""), 0x811c9dc5);
         assert_eq!(fnv1a_32("a"), 0xe40c292c);
         assert_eq!(fnv1a_32("foobar"), 0xbf9cf968);
+    }
+
+    #[test]
+    fn account_service_v2_hash() {
+        assert_eq!(
+            fnv1a_32("bnet.protocol.account.v2.client.AccountService"),
+            0x22DC2464
+        );
+    }
+
+    #[test]
+    fn game_utilities_v2_hash() {
+        assert_eq!(
+            fnv1a_32("bnet.protocol.game_utilities.v2.client.GameUtilities"),
+            0x5DBB51C2
+        );
+    }
+
+    #[test]
+    fn session_listener_v2_hash() {
+        assert_eq!(
+            fnv1a_32("bnet.protocol.session.v2.client.SessionListener"),
+            0xBCA72135
+        );
+    }
+
+    #[test]
+    fn session_service_v2_hash() {
+        assert_eq!(
+            fnv1a_32("bnet.protocol.session.v2.client.SessionService"),
+            0x7B37D770
+        );
+    }
+
+    #[test]
+    fn authentication_listener_v2_hash() {
+        assert_eq!(
+            fnv1a_32("bnet.protocol.authentication.v2.client.AuthenticationListener"),
+            0x9DA8116B
+        );
     }
 }

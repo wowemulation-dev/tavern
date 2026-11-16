@@ -93,7 +93,7 @@ where
     S: AsyncRead + AsyncWrite + Unpin,
 {
     let session_id = uuid::Uuid::new_v4().to_string();
-    let mut session = super::BgsSession::new(session_id.clone());
+    let mut session = super::BgsSession::new(session_id.clone(), super::Transport::Tcp);
 
     // --- Step 1: Banner exchange ---
     let banner = b"WORLD OF WARCRAFT CONNECTION - SERVER TO CLIENT - V2";

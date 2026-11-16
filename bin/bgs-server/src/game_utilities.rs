@@ -1,10 +1,13 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
-//! `GameUtilities::ProcessClientRequest` handler for the realm-list flow.
+//! `GameUtilities` realm-list handler, shared across BGS dialects.
 //!
-//! The WoW Classic 1.13.2 / 1.14.0 clients send `Command_*_v1` attributes
-//! inside `ClientRequest` messages to negotiate realm-list access (the
-//! command set is identical in both builds; 1.14.0/40618 doc:
+//! v1 clients send `Command_*_v1` attributes inside
+//! `bgs::GameUtilities::ProcessClientRequest` (carrier `ClientRequest`);
+//! v2 clients send the same command names inside
+//! `bgs::GameUtilities::ProcessTask` (carrier `ProcessTaskRequest`). The
+//! command set is identical across 1.13.2 / 1.14.0 / 1.15.9 / 1.60.1
+//! (bgs-dialects.md §v2 realm flow; 1.14.0/40618 doc:
 //! gameutilities-realmlist-flow.md). This module implements the full
 //! pre-realm-join handoff:
 //!
@@ -18,11 +21,13 @@
 //!    parameters: `Param_ServerAddresses` (zlib JSON), `Param_JoinSecret`
 //!    (32 bytes), `Param_RealmJoinTicket`, `Param_BnetSessionKey`. Tavern
 //!    stops at this handoff; the realm server is an external integration.
+//! 5. `Command_FetchBleepProxiesRequest_v1` — empty stub (no proxies).
 //!
-//! The carrier protos (`ClientRequest`, `ClientResponse`, `Attribute`,
-//! `Variant`) are identical across BGS v1 and v2, so this handler is
-//! version-agnostic. Wire shapes cross-referenced against
-//! protobuf-decompiler/output/1.13.2.31650/bgs/low/pb/client/
+//! The command logic is carrier-agnostic: it reads a command name and a
+//! `Param_RealmAddress` value, and returns a list of named attribute
+//! values. The v1 and v2 carriers serialize those values with their own
+//! `Variant` numbering (v1: 2-10, v2: 1-6). Wire shapes cross-referenced
+//! against protobuf-decompiler/output/1.13.2.31650/bgs/low/pb/client/
 //! (game_utilities_service.proto, attribute_types.proto).
 
 use std::sync::Arc;
@@ -32,7 +37,10 @@ use flate2::write::ZlibEncoder;
 use prost::Message as _;
 use rand::RngCore;
 use tavern_bgs::frame::serialize_frame;
-use tavern_bgs::{Attribute, ClientRequest, ClientResponse, Header, Variant};
+use tavern_bgs::{
+    Attribute, AttributeV2, ClientRequest, ClientResponse, Header, ProcessTaskRequest,
+    ProcessTaskResponse, Variant, VariantV2,
+};
 use tracing::{info, warn};
 
 use prost::bytes::Bytes;
@@ -41,12 +49,17 @@ use prost::bytes::Bytes;
 /// `(region << 24) | (site << 16) | (realm << 8) | flags` — region 1
 /// (US), site 1, realm 1, no flags. Must match `wowRealmAddress` in the
 /// realm-list JSON.
-const REALM_ADDRESS: u32 = 0x0101_0100;
+const REALM_ID: u32 = 0x0101_0100;
 
-/// Build a response to `GameUtilities::ProcessClientRequest`.
-///
-/// Parses the `ClientRequest` attributes, routes to the matching command
-/// handler, and returns zero or more response frames.
+/// A command attribute value, independent of the BGS dialect carrier.
+#[derive(Clone)]
+#[allow(dead_code)]
+enum AttrValue {
+    Uint(u64),
+    Blob(Vec<u8>),
+}
+
+/// Build a response to `GameUtilities::ProcessClientRequest` (v1 carrier).
 pub async fn handle_process_client_request(
     state: &Arc<super::BgsState>,
     session: &mut super::BgsSession,
@@ -56,87 +69,126 @@ pub async fn handle_process_client_request(
     let sid = &session.id;
     let request = ClientRequest::decode(body)?;
 
-    // Find the first `Command_*_v1` attribute.
-    let command_attr = request
-        .attribute
-        .iter()
-        .find(|a| a.name.starts_with("Command_"));
+    let (command_name, realm_address) = extract_command_v1(&request.attribute, sid);
+    let attrs = handle_command(command_name.as_deref(), realm_address, session, state)?;
 
-    let command_name = match command_attr {
-        Some(a) => a.name.as_str(),
-        None => {
-            warn!(
-                session_id = %sid,
-                "ProcessClientRequest with no Command_* attribute"
-            );
-            return Ok(vec![build_empty_response(header)?]);
-        }
+    let response = ClientResponse {
+        attribute: attrs
+            .into_iter()
+            .map(|(name, value)| Attribute {
+                name,
+                value: to_variant(value),
+            })
+            .collect(),
     };
+    build_response(header, &response)
+}
 
-    info!(session_id = %sid, command_name, "ProcessClientRequest");
+/// Build a response to `GameUtilities::ProcessTask` (v2 carrier).
+pub async fn handle_process_task(
+    state: &Arc<super::BgsState>,
+    session: &mut super::BgsSession,
+    header: &Header,
+    body: &[u8],
+) -> anyhow::Result<Vec<Bytes>> {
+    let sid = &session.id;
+    let request = ProcessTaskRequest::decode(body)?;
 
-    match command_name {
-        "Command_RealmListTicketRequest_v1" => {
-            handle_realm_list_ticket_request(session, header, &request)
-        }
-        "Command_RealmListRequest_v1" => handle_realm_list_request(session, header, &request),
-        "Command_LastCharPlayedRequest_v1" => {
-            info!(session_id = %sid, "LastCharPlayed — returning empty");
-            Ok(vec![build_empty_response(header)?])
-        }
-        "Command_RealmJoinRequest_v1" => {
-            handle_realm_join_request(&state.realm_ip, state.realm_port, session, header, &request)
-        }
-        "Command_CharacterListRequest_v1" => {
-            info!(session_id = %sid, "CharacterList — returning empty");
-            Ok(vec![build_empty_response(header)?])
-        }
-        _ => {
-            info!(
-                session_id = %sid,
-                command_name, "unknown command — returning empty"
-            );
-            Ok(vec![build_empty_response(header)?])
-        }
+    let (command_name, realm_address) = extract_command_v2(&request.attribute, sid);
+    let attrs = handle_command(command_name.as_deref(), realm_address, session, state)?;
+
+    let response = ProcessTaskResponse {
+        result: attrs
+            .into_iter()
+            .map(|(name, value)| AttributeV2 {
+                name: Some(name),
+                value: Some(to_variant_v2(value)),
+            })
+            .collect(),
+    };
+    build_response_v2(header, &response)
+}
+
+/// Find the first `Command_*_v1` attribute in a v1 `ClientRequest` and
+/// the `Param_RealmAddress` value (if present).
+fn extract_command_v1(
+    attributes: &[Attribute],
+    sid: &str,
+) -> (Option<String>, Option<u64>) {
+    let command = attributes
+        .iter()
+        .find(|a| a.name.starts_with("Command_"))
+        .map(|a| a.name.clone());
+    let realm_address = attributes
+        .iter()
+        .find(|a| a.name == "Param_RealmAddress")
+        .and_then(|a| a.value.uint_value);
+    log_command(command.as_deref(), sid);
+    (command, realm_address)
+}
+
+/// Find the first `Command_*_v1` attribute in a v2 `ProcessTaskRequest`
+/// and the `Param_RealmAddress` value (if present).
+fn extract_command_v2(
+    attributes: &[AttributeV2],
+    sid: &str,
+) -> (Option<String>, Option<u64>) {
+    let command = attributes
+        .iter()
+        .find(|a| a.name.as_deref().map_or(false, |n| n.starts_with("Command_")))
+        .and_then(|a| a.name.clone());
+    let realm_address = attributes
+        .iter()
+        .find(|a| a.name.as_deref() == Some("Param_RealmAddress"))
+        .and_then(|a| a.value.as_ref().and_then(|v| v.uint_value));
+    log_command(command.as_deref(), sid);
+    (command, realm_address)
+}
+
+fn log_command(command: Option<&str>, sid: &str) {
+    match command {
+        Some(name) => info!(session_id = %sid, command_name = name, "ProcessTask/ClientRequest"),
+        None => warn!(session_id = %sid, "no Command_* attribute"),
     }
 }
 
-/// Handle `Command_RealmListTicketRequest_v1`.
-///
-/// Parses `Param_Identity` (JSON-encoded identity blob) and `Param_ClientInfo`
-/// (JSON-encoded client info with `secret`) and returns `Param_RealmListTicket`
-/// as an opaque string blob. TrinityCore uses the literal string
-/// "AuthRealmListTicket"; the 1.13.2 client accepts it.
-fn handle_realm_list_ticket_request(
+/// Route a command name to its response attributes. Carrier-agnostic.
+fn handle_command(
+    command_name: Option<&str>,
+    realm_address: Option<u64>,
     session: &super::BgsSession,
-    header: &Header,
-    request: &ClientRequest,
-) -> anyhow::Result<Vec<Bytes>> {
-    let identity_blob = request
-        .attribute
-        .iter()
-        .find(|a| a.name == "Param_Identity")
-        .and_then(|a| a.value.blob_value.as_deref());
-
-    info!(
-        session_id = %session.id,
-        identity = ?identity_blob.map(|b| String::from_utf8_lossy(b).to_string()),
-        "RealmListTicketRequest"
-    );
-
-    let ticket = b"AuthRealmListTicket";
-
-    let response = ClientResponse {
-        attribute: vec![Attribute {
-            name: "Param_RealmListTicket".to_string(),
-            value: Variant {
-                blob_value: Some(ticket.to_vec()),
-                ..Default::default()
-            },
-        }],
-    };
-
-    build_response(header, &response)
+    state: &Arc<super::BgsState>,
+) -> anyhow::Result<Vec<(String, AttrValue)>> {
+    match command_name {
+        Some("Command_RealmListTicketRequest_v1") => {
+            info!(session_id = %session.id, "RealmListTicketRequest");
+            Ok(vec![(
+                "Param_RealmListTicket".to_string(),
+                AttrValue::Blob(b"AuthRealmListTicket".to_vec()),
+            )])
+        }
+        Some("Command_RealmListRequest_v1") => handle_realm_list(session),
+        Some("Command_RealmJoinRequest_v1") => {
+            handle_realm_join(state, session, realm_address)
+        }
+        Some("Command_LastCharPlayedRequest_v1") => {
+            info!(session_id = %session.id, "LastCharPlayed — returning empty");
+            Ok(vec![])
+        }
+        Some("Command_CharacterListRequest_v1") => {
+            info!(session_id = %session.id, "CharacterList — returning empty");
+            Ok(vec![])
+        }
+        Some("Command_FetchBleepProxiesRequest_v1") => {
+            info!(session_id = %session.id, "FetchBleepProxies — returning empty");
+            Ok(vec![])
+        }
+        Some(name) => {
+            info!(session_id = %session.id, command_name = name, "unknown command — returning empty");
+            Ok(vec![])
+        }
+        None => Ok(vec![]),
+    }
 }
 
 /// Handle `Command_RealmListRequest_v1`.
@@ -149,13 +201,9 @@ fn handle_realm_list_ticket_request(
 /// — the client deserializes with protoc-gen-json field-name matching
 /// (realmlist-flow.md; reference RealmList.proto). The realm version is
 /// served per client build: 1.14.0/40618 clients get the 1.14.0 version
-/// tuple, everything else the 1.13.2 one, so the realm never shows a
-/// version mismatch.
-fn handle_realm_list_request(
-    session: &super::BgsSession,
-    header: &Header,
-    _request: &ClientRequest,
-) -> anyhow::Result<Vec<Bytes>> {
+/// tuple, 1.15.9 and 1.60.1 get their own, everything else the 1.13.2 one,
+/// so the realm never shows a version mismatch.
+fn handle_realm_list(session: &super::BgsSession) -> anyhow::Result<Vec<(String, AttrValue)>> {
     info!(session_id = %session.id, "RealmListRequest");
 
     let (major, minor, revision, build) = realm_version(session.build);
@@ -163,7 +211,7 @@ fn handle_realm_list_request(
     let realm_list_json = serde_json::json!({
         "updates": [{
             "update": {
-                "wowRealmAddress": REALM_ADDRESS,
+                "wowRealmAddress": REALM_ID,
                 "cfgTimezonesID": 1,
                 "populationState": 1,
                 "cfgCategoriesID": 1,
@@ -188,26 +236,10 @@ fn handle_realm_list_request(
     let count_json = serde_json::json!({ "counts": [] });
     let count_blob = zlib_blob(&format!("JSONRealmCharacterCountList:{count_json}"))?;
 
-    let response = ClientResponse {
-        attribute: vec![
-            Attribute {
-                name: "Param_RealmList".to_string(),
-                value: Variant {
-                    blob_value: Some(realm_blob),
-                    ..Default::default()
-                },
-            },
-            Attribute {
-                name: "Param_CharacterCountList".to_string(),
-                value: Variant {
-                    blob_value: Some(count_blob),
-                    ..Default::default()
-                },
-            },
-        ],
-    };
-
-    build_response(header, &response)
+    Ok(vec![
+        ("Param_RealmList".to_string(), AttrValue::Blob(realm_blob)),
+        ("Param_CharacterCountList".to_string(), AttrValue::Blob(count_blob)),
+    ])
 }
 
 /// Handle `Command_RealmJoinRequest_v1`.
@@ -225,46 +257,38 @@ fn handle_realm_list_request(
 ///   (`SHA256(clientSecret ‖ serverSecret ‖ osAuthSeed)`).
 /// - `Param_RealmJoinTicket` — opaque account handle the client echoes in
 ///   `CMSG_AUTH_SESSION.RealmJoinTicket`; the realm server resolves it.
-/// - `Param_BnetSessionKey` — the BGS session key from VerifyWebCredentials
-///   (1.14.0 world auth TLS material).
+/// - `Param_BnetSessionKey` — the BGS session key from the credential-verify
+///   step (1.14.0 world auth TLS material).
 ///
 /// The client reads named params, so unknown extras are ignored; the set
 /// above covers both builds (1.14.0 never uses `JoinSecret`, per the
 /// 1.14.0 param table).
-fn handle_realm_join_request(
-    realm_ip: &str,
-    realm_port: u16,
+fn handle_realm_join(
+    state: &Arc<super::BgsState>,
     session: &super::BgsSession,
-    header: &Header,
-    request: &ClientRequest,
-) -> anyhow::Result<Vec<Bytes>> {
-    let realm_address = request
-        .attribute
-        .iter()
-        .find(|a| a.name == "Param_RealmAddress")
-        .and_then(|a| a.value.uint_value);
-
+    realm_address: Option<u64>,
+) -> anyhow::Result<Vec<(String, AttrValue)>> {
     let Some(realm_address) = realm_address else {
         warn!(
             session_id = %session.id,
             "RealmJoinRequest without Param_RealmAddress"
         );
-        return Ok(vec![build_error_response(header)?]);
+        return Err(anyhow::anyhow!("missing Param_RealmAddress"));
     };
 
-    if realm_address != u64::from(REALM_ADDRESS) {
+    if realm_address != u64::from(REALM_ID) {
         warn!(
             session_id = %session.id,
             realm_address, "RealmJoinRequest for unknown realm"
         );
-        return Ok(vec![build_error_response(header)?]);
+        return Err(anyhow::anyhow!("unknown realm"));
     }
 
-    let family = if realm_ip.contains(':') { 2 } else { 1 };
+    let family = if state.realm_ip.contains(':') { 2 } else { 1 };
     let addresses_json = serde_json::json!({
         "families": [{
             "family": family,
-            "addresses": [{ "ip": realm_ip, "port": realm_port }]
+            "addresses": [{ "ip": state.realm_ip, "port": state.realm_port }]
         }]
     });
     let addresses_blob = zlib_blob(&format!("JSONRealmListServerIPAddresses:{addresses_json}"))?;
@@ -281,57 +305,47 @@ fn handle_realm_join_request(
         .map(|id| id.to_string())
         .unwrap_or_else(|| "unknown".to_string());
 
-    let mut attributes = vec![
-        Attribute {
-            name: "Param_ServerAddresses".to_string(),
-            value: Variant {
-                blob_value: Some(addresses_blob),
-                ..Default::default()
-            },
-        },
-        Attribute {
-            name: "Param_JoinSecret".to_string(),
-            value: Variant {
-                blob_value: Some(join_secret.to_vec()),
-                ..Default::default()
-            },
-        },
-        Attribute {
-            name: "Param_RealmJoinTicket".to_string(),
-            value: Variant {
-                blob_value: Some(ticket.into_bytes()),
-                ..Default::default()
-            },
-        },
+    let mut attrs = vec![
+        ("Param_ServerAddresses".to_string(), AttrValue::Blob(addresses_blob)),
+        ("Param_JoinSecret".to_string(), AttrValue::Blob(join_secret.to_vec())),
+        ("Param_RealmJoinTicket".to_string(), AttrValue::Blob(ticket.into_bytes())),
     ];
 
     if let Some(key) = &session.session_key {
-        attributes.push(Attribute {
-            name: "Param_BnetSessionKey".to_string(),
-            value: Variant {
-                blob_value: Some(key.to_vec()),
-                ..Default::default()
-            },
-        });
+        attrs.push(("Param_BnetSessionKey".to_string(), AttrValue::Blob(key.to_vec())));
     }
 
     info!(session_id = %session.id, realm_address, "RealmJoinRequest answered");
-    build_response(
-        header,
-        &ClientResponse {
-            attribute: attributes,
-        },
-    )
+    Ok(attrs)
+}
+
+/// Convert a dialect-agnostic value to the v1 `Variant` (field numbers 2-10).
+fn to_variant(value: AttrValue) -> Variant {
+    match value {
+        AttrValue::Uint(v) => Variant { uint_value: Some(v), ..Default::default() },
+        AttrValue::Blob(b) => Variant { blob_value: Some(b), ..Default::default() },
+    }
+}
+
+/// Convert a dialect-agnostic value to the v2 `Variant` (field numbers 1-6).
+fn to_variant_v2(value: AttrValue) -> VariantV2 {
+    match value {
+        AttrValue::Uint(v) => VariantV2 { uint_value: Some(v), ..Default::default() },
+        AttrValue::Blob(b) => VariantV2 { blob_value: Some(b), ..Default::default() },
+    }
 }
 
 /// Version tuple for the advertised realm, per client build.
 ///
-/// 1.14.0/40618 is a Shadowlands rebase (major/minor/revision/build
-/// 1/14/0/40618); every other build gets the 1.13.2 tuple with the
-/// client's own build number so the realm never shows a version mismatch.
+/// 1.14.0/40618 is a Shadowlands rebase (1/14/0/40618); 1.15.9/69722 and
+/// 1.60.1/70245 get their own tuples; every other build gets the 1.13.2
+/// tuple with the client's own build number so the realm never shows a
+/// version mismatch.
 fn realm_version(build: Option<i32>) -> (u32, u32, u32, u32) {
     match build {
         Some(40618) => (1, 14, 0, 40618),
+        Some(69722) => (1, 15, 9, 69722),
+        Some(70245) => (1, 60, 1, 70245),
         Some(b) => (1, 13, 2, b as u32),
         None => (1, 13, 2, 31650),
     }
@@ -353,7 +367,7 @@ fn zlib_blob(json_payload: &str) -> anyhow::Result<Vec<u8>> {
     Ok(blob)
 }
 
-/// Build a response frame for a `ClientResponse`.
+/// Build a response frame for a v1 `ClientResponse`.
 fn build_response(header: &Header, response: &ClientResponse) -> anyhow::Result<Vec<Bytes>> {
     let resp_header = Header {
         service_id: header.service_id,
@@ -368,9 +382,8 @@ fn build_response(header: &Header, response: &ClientResponse) -> anyhow::Result<
     Ok(vec![frame])
 }
 
-/// Build an empty success response frame.
-fn build_empty_response(header: &Header) -> anyhow::Result<Bytes> {
-    let response = ClientResponse::default();
+/// Build a response frame for a v2 `ProcessTaskResponse`.
+fn build_response_v2(header: &Header, response: &ProcessTaskResponse) -> anyhow::Result<Vec<Bytes>> {
     let resp_header = Header {
         service_id: header.service_id,
         method_id: header.method_id,
@@ -380,21 +393,8 @@ fn build_empty_response(header: &Header) -> anyhow::Result<Bytes> {
         status: Some(0),
         ..Default::default()
     };
-    serialize_frame(&resp_header, Some(&response.encode_to_vec())).map_err(Into::into)
-}
-
-/// Build an error response frame (non-zero status, empty body).
-fn build_error_response(header: &Header) -> anyhow::Result<Bytes> {
-    let resp_header = Header {
-        service_id: header.service_id,
-        method_id: header.method_id,
-        token: header.token,
-        service_hash: header.service_hash,
-        is_response: Some(true),
-        status: Some(1),
-        ..Default::default()
-    };
-    serialize_frame(&resp_header, None).map_err(Into::into)
+    let frame = serialize_frame(&resp_header, Some(&response.encode_to_vec()))?;
+    Ok(vec![frame])
 }
 
 #[cfg(test)]
@@ -422,7 +422,7 @@ mod tests {
         let json = serde_json::json!({
             "updates": [{
                 "update": {
-                    "wowRealmAddress": REALM_ADDRESS,
+                    "wowRealmAddress": REALM_ID,
                     "cfgTimezonesID": 1,
                     "populationState": 1,
                     "cfgCategoriesID": 1,
@@ -453,6 +453,8 @@ mod tests {
     fn realm_version_maps_builds() {
         assert_eq!(realm_version(Some(31650)), (1, 13, 2, 31650));
         assert_eq!(realm_version(Some(40618)), (1, 14, 0, 40618));
+        assert_eq!(realm_version(Some(69722)), (1, 15, 9, 69722));
+        assert_eq!(realm_version(Some(70245)), (1, 60, 1, 70245));
         assert_eq!(realm_version(Some(12345)), (1, 13, 2, 12345));
         assert_eq!(realm_version(None), (1, 13, 2, 31650));
     }
@@ -466,51 +468,45 @@ mod tests {
         );
     }
 
-    #[test]
-    fn realm_join_response_carries_all_params() {
-        let mut session = super::super::BgsSession::new("test-session".to_string());
+    #[tokio::test]
+    async fn realm_join_response_carries_all_params() {
+        let mut session =
+            super::super::BgsSession::new("test-session".to_string(), super::super::Transport::Tcp);
         session._account_id = Some(42);
         session.session_key = Some([7u8; 64]);
 
         let request = ClientRequest {
-            attribute: vec![Attribute {
-                name: "Param_RealmAddress".to_string(),
-                value: Variant {
-                    uint_value: Some(u64::from(REALM_ADDRESS)),
-                    ..Default::default()
+            attribute: vec![
+                Attribute {
+                    name: "Command_RealmJoinRequest_v1".to_string(),
+                    value: Variant::default(),
                 },
-            }],
+                Attribute {
+                    name: "Param_RealmAddress".to_string(),
+                    value: Variant {
+                        uint_value: Some(u64::from(REALM_ID)),
+                        ..Default::default()
+                    },
+                },
+            ],
             ..Default::default()
         };
-        let header = Header {
-            service_id: 1,
-            method_id: Some(1),
-            token: 7,
-            service_hash: Some(tavern_bgs::service_hash::GAME_UTILITIES_V1),
-            ..Default::default()
-        };
+        let (command_name, realm_address) = extract_command_v1(&request.attribute, "test");
+        assert_eq!(realm_address, Some(u64::from(REALM_ID)));
+        assert_eq!(command_name.as_deref(), Some("Command_RealmJoinRequest_v1"));
 
-        let frames =
-            handle_realm_join_request("127.0.0.1", 8085, &session, &header, &request).unwrap();
-        assert_eq!(frames.len(), 1);
-
-        // Re-parse the frame body and inspect the attributes.
-        let frame =
-            tavern_bgs::frame::parse_frame(&mut prost::bytes::BytesMut::from(frames[0].as_ref()))
-                .expect("frame parses")
-                .expect("complete frame");
-        let response = ClientResponse::decode(frame.body.unwrap()).unwrap();
+        let state = make_test_state().await;
+        let attrs = handle_command(command_name.as_deref(), realm_address, &session, &state).unwrap();
 
         let mut by_name = std::collections::HashMap::new();
-        for attr in &response.attribute {
-            by_name.insert(
-                attr.name.as_str(),
-                attr.value.blob_value.as_deref().unwrap_or(&[]),
-            );
+        for (name, value) in &attrs {
+            if let AttrValue::Blob(b) = value {
+                by_name.insert(name.clone(), b.clone());
+            }
         }
 
         // ServerAddresses decompresses to a valid JSONRealmListServerIPAddresses doc.
-        let addresses = decompress_blob(by_name["Param_ServerAddresses"]);
+        let addresses = decompress_blob(&by_name["Param_ServerAddresses"]);
         assert!(addresses.starts_with("JSONRealmListServerIPAddresses:"));
         let json_text = addresses.trim_start_matches("JSONRealmListServerIPAddresses:");
         let json: serde_json::Value = serde_json::from_str(json_text).unwrap();
@@ -528,34 +524,31 @@ mod tests {
         assert_eq!(by_name["Param_BnetSessionKey"], &[7u8; 64]);
     }
 
-    #[test]
-    fn realm_join_rejects_unknown_realm() {
-        let session = super::super::BgsSession::new("test-session".to_string());
-        let request = ClientRequest {
-            attribute: vec![Attribute {
-                name: "Param_RealmAddress".to_string(),
-                value: Variant {
-                    uint_value: Some(0xFFFF_FFFF),
-                    ..Default::default()
-                },
-            }],
-            ..Default::default()
-        };
-        let header = Header {
-            service_id: 1,
-            method_id: Some(1),
-            token: 7,
-            service_hash: Some(tavern_bgs::service_hash::GAME_UTILITIES_V1),
-            ..Default::default()
-        };
-        let frames =
-            handle_realm_join_request("127.0.0.1", 8085, &session, &header, &request).unwrap();
-        let frame =
-            tavern_bgs::frame::parse_frame(&mut prost::bytes::BytesMut::from(frames[0].as_ref()))
-                .expect("frame parses")
-                .expect("complete frame");
-        assert!(frame.header.is_response.unwrap_or(false));
-        assert_eq!(frame.header.status, Some(1));
-        assert!(frame.body.is_none());
+    #[tokio::test]
+    async fn realm_join_rejects_unknown_realm() {
+        let session =
+            super::super::BgsSession::new("test-session".to_string(), super::super::Transport::Tcp);
+        let state = make_test_state().await;
+        let result = handle_command(
+            Some("Command_RealmJoinRequest_v1"),
+            Some(0xFFFF_FFFF),
+            &session,
+            &state,
+        );
+        assert!(result.is_err());
+    }
+
+    async fn make_test_state() -> Arc<super::super::BgsState> {
+        Arc::new(super::super::BgsState {
+            active_logins: std::sync::atomic::AtomicU64::new(0),
+            max_logins: 5000,
+            login_queue: std::sync::Mutex::new(std::collections::VecDeque::new()),
+            push_channels: dashmap::DashMap::new(),
+            active_accounts: dashmap::DashMap::new(),
+            realm_ip: "127.0.0.1".to_string(),
+            realm_port: 8085,
+            web_login_base_url: "http://127.0.0.1:8080".to_string(),
+            db: sqlx::PgPool::connect_lazy("postgres://localhost/test").unwrap(),
+        })
     }
 }

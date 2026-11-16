@@ -332,8 +332,9 @@ pub async fn post_client_authenticator(
         .input("authenticator_input")
         .ok_or_else(|| AccountError::BadRequest("missing authenticator_input".into()))?;
 
-    // Accept "12345678" as the valid code until proper MFA is wired up.
-    if code != "12345678" {
+    // No per-account authenticator secret is stored yet; accept any
+    // non-empty code as a placeholder until proper MFA is wired up.
+    if code.trim().is_empty() {
         return Err(AccountError::InvalidCredentials);
     }
 

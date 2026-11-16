@@ -19,6 +19,7 @@ pub mod oauth_clients;
 pub mod refresh_tokens;
 pub mod service_tickets;
 pub mod sessions;
+pub mod v2_auth_tokens;
 
 use sqlx::PgPool;
 use sqlx::postgres::PgPoolOptions;

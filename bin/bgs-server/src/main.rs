@@ -25,12 +25,14 @@ use tavern_bgs::method_id;
 use tavern_bgs::service_hash;
 use tavern_bgs::{
     AccountLevelInfo, AccountState, ConnectRequest, ConnectResponse, CreateSessionRequest,
-    CreateSessionResponse, DestroySessionRequest, DisconnectNotification, GameAccountHandle,
-    GameAccountList, GameAccountState, GameLevelInfo, GameSessionInfo, GameStatus, GameTimeInfo,
-    GetAccountStateResponse, GetGameAccountStateResponse, GetGameTimeRemainingInfoResponse,
-    GetLicensesResponse, Header, LogonQueueUpdateRequest, LogonRequest, LogonResponse3,
-    LogonResult, ProcessId, ResolveAccountResponse, SessionId, SessionVariables,
-    VerifyWebCredentialsRequest,
+    CreateSessionResponse, DestroySessionRequest, DisconnectNotification,
+    ExternalChallengeNotification, GenerateAuthTokenResponse,
+    GameAccountHandle, GameAccountHandleV2, GameAccountList, GameAccountState, GameLevelInfo,
+    GameSessionInfo, GameStatus, GameTimeInfo, GetAccountStateResponse,
+    GetGameAccountStateResponse, GetGameTimeRemainingInfoResponse, GetLicensesResponse,
+    Header, LogonCompleteNotification, LogonQueueUpdateRequest, LogonRecord, LogonRequest,
+    LogonRequestV2, LogonResult, ProcessId, ResolveAccountResponse, SessionId, SessionVariables,
+    VerifyAuthTokenRequest, VerifyWebCredentialsRequest,
 };
 use tokio::net::TcpListener;
 use tracing::{info, warn};
@@ -49,6 +51,35 @@ static GAME_TIME_HISTOGRAM: std::sync::OnceLock<opentelemetry::metrics::Histogra
     std::sync::OnceLock::new();
 static STATUS_COUNTER: std::sync::OnceLock<opentelemetry::metrics::Counter<u64>> =
     std::sync::OnceLock::new();
+
+/// Transport a BGS session arrived over.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Transport {
+    /// Raw TCP/TLS 1119 (WoW banner + opcode multiplexer).
+    Tcp,
+    /// `v1.rpc.battle.net` WebSocket (desktop app).
+    WebSocket,
+}
+
+/// The client dialect a session speaks. Drives the message shapes,
+/// listener hashes, and push frames — not a version number.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Dialect {
+    /// v1 game client (1.13.0-1.15.8, 2.5.3, 3.4.3, 4.4.2, 5.5.3).
+    V1Game,
+    /// v2 game client (1.15.9+, 1.60.1.x Forever, 5.5.4+).
+    V2Game,
+    /// v2 desktop app (bna 2.50.6 Phoenix).
+    V2Desktop,
+}
+
+impl Dialect {
+    /// True for both v2 dialects (game client and desktop app).
+    fn is_v2(self) -> bool {
+        self != Dialect::V1Game
+    }
+}
+
 /// Per-game-account state loaded from the database at auth time.
 #[derive(Debug, Clone)]
 pub struct GameAccountInfo {
@@ -77,7 +108,13 @@ pub struct BgsSession {
     pub locale: Option<String>,
     pub build: Option<i32>,
     pub queued: bool,
-    pub protocol_version: Option<u8>,
+    /// Detected client dialect (v1 game, v2 game, v2 desktop).
+    pub dialect: Option<Dialect>,
+    /// Transport the session arrived over.
+    pub transport: Transport,
+    /// v2: the auth token minted at `LogonRequestV2` and carried in the
+    /// `OnExternalChallenge` push. Consumed at `VerifyAuthToken`.
+    pub pending_auth_token: Option<String>,
     /// BGS session key (64 bytes) generated at VerifyWebCredentials. Sent
     /// back to the client as `Param_BnetSessionKey` in the realm-join
     /// response (game-server TLS material for the world handshake).
@@ -85,7 +122,7 @@ pub struct BgsSession {
 }
 
 impl BgsSession {
-    fn new(id: String) -> Self {
+    fn new(id: String, transport: Transport) -> Self {
         Self {
             id,
             client_id: None,
@@ -100,7 +137,9 @@ impl BgsSession {
             locale: None,
             build: None,
             queued: false,
-            protocol_version: None,
+            dialect: None,
+            transport,
+            pending_auth_token: None,
             session_key: None,
         }
     }
@@ -111,7 +150,7 @@ impl BgsSession {
 pub struct QueueEntry {
     push_tx: tokio::sync::mpsc::UnboundedSender<prost::bytes::Bytes>,
     on_logon_complete: Option<prost::bytes::Bytes>,
-    protocol_version: u8,
+    dialect: Dialect,
     /// SSO token for RestoreSession dequeues (TODO: complete in dequeue_next).
     #[allow(dead_code)]
     sso_id: Option<Vec<u8>>,
@@ -132,6 +171,9 @@ pub struct BgsState {
     /// tavern stops at the join handoff.
     pub realm_ip: String,
     pub realm_port: u16,
+    /// Base URL of the account server's web login, used to build the v2
+    /// `OnExternalChallenge` login URL (env `WEB_LOGIN_BASE_URL`).
+    pub web_login_base_url: String,
 }
 
 /// Build a rustls server config from a PEM certificate chain and private key.
@@ -164,7 +206,7 @@ async fn ws_handler(
 /// Handle an individual BGS WebSocket connection.
 async fn handle_connection(ws: WebSocket, state: Arc<BgsState>) {
     let session_id = uuid::Uuid::new_v4().to_string();
-    let mut session = BgsSession::new(session_id.clone());
+    let mut session = BgsSession::new(session_id.clone(), Transport::WebSocket);
     let (mut sender, mut receiver) = ws.split();
     info!(session_id, "BGS connection established");
 
@@ -277,17 +319,11 @@ pub async fn dispatch_frame(
     let service_hash = header.service_hash.unwrap_or(0);
     let method_id = header.method_id.unwrap_or(0);
 
-    // Protocol version detection: v2 uses different service hashes.
-    if session.protocol_version.is_none() {
-        if service_hash == service_hash::AUTHENTICATION_SERVICE_V2
-            || service_hash == service_hash::AUTHENTICATION_LISTENER_V2
-            || service_hash == service_hash::SESSION_SERVICE_V2
-        {
-            session.protocol_version = Some(2);
-        } else if service_hash == service_hash::AUTHENTICATION_SERVER_V1 {
-            session.protocol_version = Some(1);
-        }
-    }
+    // Dialect detection: v1 and v2 use different service hashes and
+    // message shapes. A differentiating frame refines a tentative v2
+    // dialect (SessionService marks the desktop app; the v2 account and
+    // game-utilities hashes mark the game client).
+    update_dialect(session, service_hash);
 
     match service_hash {
         // ConnectionService — same hash in v1 and v2.
@@ -300,16 +336,17 @@ pub async fn dispatch_frame(
         | service_hash::AUTHENTICATION_SERVICE_V2 => {
             handle_authentication_service(state, session, header, method_id, body).await
         }
-        // GameUtilities — v1 (game client) and v2 (desktop app).
-        service_hash::GAME_UTILITIES_V1 | service_hash::GAME_UTILITIES_SERVICE => {
+        // GameUtilities — v1 (game client) and v2 (game client).
+        service_hash::GAME_UTILITIES_V1 | service_hash::GAME_UTILITIES_V2 => {
             handle_game_utilities(state, session, header, method_id, body).await
         }
-        // AccountService — same hash in v1 and v2.
-        service_hash::ACCOUNT_SERVICE => {
+        // AccountService — v1 and v2 desktop share the hash; the v2 game
+        // client uses the v2 account service.
+        service_hash::ACCOUNT_SERVICE | service_hash::ACCOUNT_SERVICE_V2 => {
             handle_account_service(state, session, header, method_id, body).await
         }
         // SessionService — v2 only (desktop app).
-        service_hash::SESSION_SERVICE | service_hash::SESSION_SERVICE_V2 => {
+        service_hash::SESSION_SERVICE_V2 => {
             handle_session_service(state, session, header, method_id, body).await
         }
         // ChallengeNotify — S→C listener, no C→S messages expected.
@@ -346,7 +383,9 @@ pub async fn dispatch_frame(
         | service_hash::REPORT_SERVICE_V1
         | service_hash::RESOURCES_V1
         | service_hash::CLUB_MEMBERSHIP_SERVICE_V1
-        | service_hash::CLUB_MEMBERSHIP_LISTENER_V1 => {
+        | service_hash::CLUB_MEMBERSHIP_LISTENER_V1
+        // SessionListener — v2 desktop push frames, no C->S messages.
+        | service_hash::SESSION_LISTENER_V2 => {
             info!(
                 session_id = %session.id,
                 method_id, service_hash, "known v1 service (not implemented)"
@@ -356,6 +395,56 @@ pub async fn dispatch_frame(
         _ => {
             warn!(service_hash, method_id, "unknown service");
             Ok(Vec::new())
+        }
+    }
+}
+
+/// Detect (or refine) the session dialect from an incoming service hash.
+///
+/// The v2 auth hash (`0xC02F8216`) is shared by the v2 game client and the
+/// desktop app, so a tentative dialect is refined as differentiating frames
+/// arrive: a `SessionService` frame marks the desktop app, and the v2
+/// account / game-utilities hashes mark the game client.
+fn update_dialect(session: &mut BgsSession, service_hash: u32) {
+    use tavern_bgs::service_hash as sh;
+
+    // Refine a tentative v2 dialect with a differentiating frame.
+    if let Some(current) = session.dialect {
+        match (current, service_hash) {
+            (Dialect::V2Game, sh::SESSION_SERVICE_V2) => {
+                session.dialect = Some(Dialect::V2Desktop);
+            }
+            (Dialect::V2Desktop, sh::ACCOUNT_SERVICE_V2 | sh::GAME_UTILITIES_V2) => {
+                session.dialect = Some(Dialect::V2Game);
+            }
+            _ => {}
+        }
+    }
+
+    if session.dialect.is_none() {
+        // Only definitive hashes set the dialect. Shared hashes
+        // (ConnectionService, the v1/v2-shared AccountService) leave it
+        // unset until a differentiating frame arrives.
+        let definitive = match service_hash {
+            sh::AUTHENTICATION_SERVER_V1 | sh::GAME_UTILITIES_V1 => Some(Dialect::V1Game),
+            // Desktop-only session services.
+            sh::SESSION_SERVICE_V2 | sh::SESSION_LISTENER_V2 => Some(Dialect::V2Desktop),
+            // Game-client-only v2 services.
+            sh::ACCOUNT_SERVICE_V2 | sh::GAME_UTILITIES_V2 => Some(Dialect::V2Game),
+            // Shared v2 auth hash — game or desktop. WebSocket transport
+            // marks the desktop app; otherwise assume the game client and
+            // refine when a differentiating frame arrives.
+            sh::AUTHENTICATION_SERVICE_V2 | sh::AUTHENTICATION_LISTENER_V2 => {
+                Some(if session.transport == Transport::WebSocket {
+                    Dialect::V2Desktop
+                } else {
+                    Dialect::V2Game
+                })
+            }
+            _ => None,
+        };
+        if let Some(d) = definitive {
+            session.dialect = Some(d);
         }
     }
 }
@@ -468,21 +557,30 @@ async fn handle_authentication_service(
     }
 
     match method_id {
-        // Logon (v1:1, v2:1) — lean request, returns NoData.
+        // Logon — v1 and v2 both use method 1, but the request shapes
+        // differ (v1 `string program`, v2 `uint32 title_id`).
         method_id::authentication::LOGON => handle_logon(state, session, header, body).await,
-        // VerifyWebCredentials (v1:7) / VerifyAuthToken (v2:2).
-        m @ (method_id::authentication::VERIFY_CREDENTIALS | 2) => {
-            let _ = m;
+        // v1: VerifyWebCredentials (method 7).
+        method_id::authentication::VERIFY_CREDENTIALS => {
             handle_verify_web_credentials(state, session, header, body).await
         }
-        // GenerateSSOToken (v1:5) / GenerateAuthToken (v2:3).
-        m @ (method_id::authentication::GENERATE_TOKEN | 3) => {
-            let _ = m;
+        // v2: VerifyAuthToken (method 2).
+        method_id::authentication::VERIFY_AUTH_TOKEN => {
+            handle_verify_auth_token(state, session, header, body).await
+        }
+        // v1: GenerateSSOToken (method 5).
+        method_id::authentication::GENERATE_TOKEN => {
             handle_generate_sso_token(state, session, header, body).await
         }
+        // v2: GenerateAuthToken (method 3).
+        method_id::authentication::GENERATE_AUTH_TOKEN => {
+            handle_generate_auth_token(state, session, header, body).await
+        }
+        // v1: GenerateWebCredentials (method 8) — launcher-login handoff.
         method_id::authentication::GENERATE_WEB_CREDENTIALS => {
             handle_generate_web_credentials(state, session, header, body).await
         }
+        // v1: SelectGameAccount (method 6, deprecated).
         method_id::authentication::SELECT_GAME_ACCOUNT => {
             handle_select_game_account(state, session, header, body).await
         }
@@ -503,62 +601,118 @@ async fn handle_logon(
     header: &Header,
     body: Option<&[u8]>,
 ) -> anyhow::Result<Vec<Bytes>> {
-    let req = if let Some(b) = body {
-        LogonRequest::decode(b)?
+    let dialect = session.dialect.unwrap_or(Dialect::V1Game);
+    let (platform, locale, build, allow_queue) = if dialect.is_v2() {
+        let req = if let Some(b) = body {
+            LogonRequestV2::decode(b)?
+        } else {
+            LogonRequestV2::default()
+        };
+        info!(
+            session_id = %session.id,
+            title_id = ?req.title_id,
+            platform = ?req.platform,
+            locale = ?req.locale,
+            build = req.application_version,
+            "LogonRequestV2"
+        );
+        // Validate title (only the WoW program FourCC "WoW" is supported).
+        if req.title_id != Some(0x00576F57) {
+            let resp_header = Header {
+                service_id: header.service_id,
+                method_id: header.method_id,
+                token: header.token,
+                service_hash: header.service_hash,
+                is_response: Some(true),
+                status: Some(1),
+                ..Default::default()
+            };
+            let frame = serialize_frame(&resp_header, None)?;
+            return Ok(vec![frame]);
+        }
+        if req.application_version.is_none() || req.platform.is_none() || req.locale.is_none() {
+            warn!(
+                session_id = %session.id,
+                "LogonRequestV2 missing mandatory client metadata"
+            );
+            let resp_header = Header {
+                service_id: header.service_id,
+                method_id: header.method_id,
+                token: header.token,
+                service_hash: header.service_hash,
+                is_response: Some(true),
+                status: Some(1),
+                ..Default::default()
+            };
+            let frame = serialize_frame(&resp_header, None)?;
+            return Ok(vec![frame]);
+        }
+        (
+            req.platform,
+            req.locale,
+            req.application_version.map(|v| v as i32),
+            // v2 LogonOptions has no allow_logon_queue_notifications field.
+            false,
+        )
     } else {
-        LogonRequest::default()
+        let req = if let Some(b) = body {
+            LogonRequest::decode(b)?
+        } else {
+            LogonRequest::default()
+        };
+        info!(
+            session_id = %session.id,
+            program = ?req.program,
+            platform = ?req.platform,
+            locale = ?req.locale,
+            email = ?req.email,
+            build = req.application_version,
+            "LogonRequest (lean, returning NoData)"
+        );
+        // Validate program (only "WoW" is supported).
+        if req.program.as_deref() != Some("WoW") {
+            let resp_header = Header {
+                service_id: header.service_id,
+                method_id: header.method_id,
+                token: header.token,
+                service_hash: header.service_hash,
+                is_response: Some(true),
+                status: Some(1),
+                ..Default::default()
+            };
+            let frame = serialize_frame(&resp_header, None)?;
+            return Ok(vec![frame]);
+        }
+        if req.application_version.is_none() || req.platform.is_none() || req.locale.is_none() {
+            warn!(
+                session_id = %session.id,
+                "LogonRequest missing mandatory client metadata"
+            );
+            let resp_header = Header {
+                service_id: header.service_id,
+                method_id: header.method_id,
+                token: header.token,
+                service_hash: header.service_hash,
+                is_response: Some(true),
+                status: Some(1),
+                ..Default::default()
+            };
+            let frame = serialize_frame(&resp_header, None)?;
+            return Ok(vec![frame]);
+        }
+        (
+            req.platform,
+            req.locale,
+            req.application_version,
+            req.allow_logon_queue_notifications.unwrap_or(false),
+        )
     };
 
-    info!(
-        session_id = %session.id,
-        program = ?req.program,
-        platform = ?req.platform,
-        locale = ?req.locale,
-        email = ?req.email,
-        build = req.application_version,
-        "LogonRequest (lean, returning NoData)"
-    );
-
-    // Validate program (only "WoW" is supported).
-    if req.program.as_deref() != Some("WoW") {
-        let resp_header = Header {
-            service_id: header.service_id,
-            method_id: header.method_id,
-            token: header.token,
-            service_hash: header.service_hash,
-            is_response: Some(true),
-            status: Some(1),
-            ..Default::default()
-        };
-        let frame = serialize_frame(&resp_header, None)?;
-        return Ok(vec![frame]);
-    }
-
-    // Validate mandatory client metadata.
-    if req.application_version.is_none() || req.platform.is_none() || req.locale.is_none() {
-        warn!(
-            session_id = %session.id,
-            "LogonRequest missing mandatory client metadata"
-        );
-        let resp_header = Header {
-            service_id: header.service_id,
-            method_id: header.method_id,
-            token: header.token,
-            service_hash: header.service_hash,
-            is_response: Some(true),
-            status: Some(1),
-            ..Default::default()
-        };
-        let frame = serialize_frame(&resp_header, None)?;
-        return Ok(vec![frame]);
-    }
-
-    // Store the logon metadata in the session for later use by
-    // VerifyWebCredentials.
+    // Store the logon metadata in the session for later use by the
+    // credential-verify step.
     if let Some(c) = BUILD_COUNTER.get() {
-        let b = req.application_version.unwrap_or(0);
-        let p = req
-            .platform
+        let b = build.unwrap_or(0);
+        let p = platform
             .clone()
             .unwrap_or_else(|| "unknown".to_string());
         c.add(
@@ -569,12 +723,12 @@ async fn handle_logon(
             ],
         );
     }
-    session.platform = req.platform;
-    session.locale = req.locale;
-    session.build = req.application_version;
+    session.platform = platform;
+    session.locale = locale;
+    session.build = build;
 
     // Queue check: if opted in and at capacity, push queue update and enqueue.
-    let queued = if req.allow_logon_queue_notifications.unwrap_or(false) {
+    let queued = if allow_queue {
         let active = state
             .active_logins
             .load(std::sync::atomic::Ordering::Acquire);
@@ -590,7 +744,7 @@ async fn handle_logon(
                     push_tx,
                     on_logon_complete: None,
                     sso_id: None,
-                    protocol_version: session.protocol_version.unwrap_or(1),
+                    dialect: session.dialect.unwrap_or(Dialect::V1Game),
                 });
                 q.len()
             };
@@ -599,7 +753,7 @@ async fn handle_logon(
                 estimated_time: Some((position * 5) as u64),
                 eta_deviation_in_sec: Some(10),
             };
-            let (lh, um, _) = queue_push_params(session.protocol_version.unwrap_or(1));
+            let (lh, um, _) = queue_push_params(session.dialect.unwrap_or(Dialect::V1Game));
             let push_header = Header {
                 service_id: 1,
                 method_id: Some(um),
@@ -628,6 +782,37 @@ async fn handle_logon(
         false
     };
     let _ = queued;
+
+    // v2: mint an auth token and push OnExternalChallenge with the web
+    // login URL. The account server binds the token to the account when
+    // the web login completes; the client returns it via VerifyAuthToken.
+    if dialect.is_v2() {
+        let token = hex::encode(rand::random::<[u8; 16]>());
+        session.pending_auth_token = Some(token.clone());
+        let url = format!(
+            "{}/client/login/external?externalChallenge=login&app=wow&authToken={}",
+            state.web_login_base_url.trim_end_matches('/'),
+            token
+        );
+        let (lh, _, _) = queue_push_params(dialect);
+        let push_header = Header {
+            service_id: 1,
+            method_id: Some(method_id::authentication_listener::ON_EXTERNAL_CHALLENGE),
+            token: 0,
+            service_hash: Some(lh),
+            is_response: Some(false),
+            ..Default::default()
+        };
+        let body = ExternalChallengeNotification {
+            request_token: Some(token),
+            payload_type: Some("web_auth_url".to_string()),
+            payload: Some(url.into_bytes()),
+        };
+        if let Ok(frame) = serialize_frame(&push_header, Some(&body.encode_to_vec())) {
+            let _ = state.push_channels.get(&session.id).map(|r| r.send(frame));
+        }
+        info!(session_id = %session.id, "OnExternalChallenge pushed (v2)");
+    }
 
     // Always return NoData — the LogonRequest is accepted.
     let resp_header = Header {
@@ -701,7 +886,7 @@ fn dequeue_next(state: &Arc<BgsState>) {
         q.pop_front()
     };
     if let Some(entry) = entry {
-        let (_, _, em) = queue_push_params(entry.protocol_version);
+        let (_, _, em) = queue_push_params(entry.dialect);
         let end_header = Header {
             service_id: 1,
             method_id: Some(em),
@@ -723,11 +908,19 @@ fn dequeue_next(state: &Arc<BgsState>) {
     }
 }
 
-fn queue_push_params(version: u8) -> (u32, u32, u32) {
-    if version == 2 {
-        (tavern_bgs::service_hash::AUTHENTICATION_LISTENER_V2, 2, 3)
+fn queue_push_params(dialect: Dialect) -> (u32, u32, u32) {
+    if dialect.is_v2() {
+        (
+            tavern_bgs::service_hash::AUTHENTICATION_LISTENER_V2,
+            method_id::authentication_listener::ON_LOGON_QUEUE_UPDATE_V2,
+            method_id::authentication_listener::ON_LOGON_QUEUE_END_V2,
+        )
     } else {
-        (tavern_bgs::service_hash::AUTHENTICATION_CLIENT_V1, 12, 13)
+        (
+            tavern_bgs::service_hash::AUTHENTICATION_CLIENT_V1,
+            method_id::authentication_listener::ON_LOGON_QUEUE_UPDATE,
+            method_id::authentication_listener::ON_LOGON_QUEUE_END,
+        )
     }
 }
 
@@ -743,7 +936,7 @@ fn spawn_queue_ticker(state: Arc<BgsState>) {
                     estimated_time: Some(((i + 1) * 5) as u64),
                     eta_deviation_in_sec: Some(10),
                 };
-                let (lh, um, _) = queue_push_params(entry.protocol_version);
+                let (lh, um, _) = queue_push_params(entry.dialect);
                 let push_header = Header {
                     service_id: 1,
                     method_id: Some(um),
@@ -833,6 +1026,21 @@ async fn handle_verify_web_credentials(
         }
     };
 
+    complete_authentication(state, session, account_id, header).await
+}
+
+/// Complete a successful authentication for a session: mint the session
+/// key, load the account's game accounts and licenses, enforce account
+/// status, and push `OnLogonComplete`. Returns the NoData response frame
+/// plus the OnLogonComplete push frame (or just the NoData frame if the
+/// client is queued). Shared by `VerifyWebCredentials` (v1) and
+/// `VerifyAuthToken` (v2).
+async fn complete_authentication(
+    state: &Arc<BgsState>,
+    session: &mut BgsSession,
+    account_id: i64,
+    header: &Header,
+) -> anyhow::Result<Vec<Bytes>> {
     // Generate session key and complete the authentication.
     let mut session_key = [0u8; 64];
     rand::thread_rng().fill_bytes(&mut session_key);
@@ -999,7 +1207,7 @@ async fn handle_verify_web_credentials(
         return Ok(vec![kick_frame]);
     }
 
-    // Build the NoData response for VerifyWebCredentials.
+    // Build the NoData response for the credential-verify call.
     let verify_resp_header = Header {
         service_id: header.service_id,
         method_id: header.method_id,
@@ -1032,10 +1240,96 @@ async fn handle_verify_web_credentials(
     } else {
         info!(
             session_id = %session.id,
-            "OnLogonComplete pushed after VerifyWebCredentials"
+            "OnLogonComplete pushed"
         );
         Ok(vec![verify_response, on_complete_frame])
     }
+}
+
+/// Handle `VerifyAuthToken` (v2 method 2): validate the auth token minted
+/// at `LogonRequestV2` and complete the authentication.
+///
+/// The token was bound to an account by the account server when the web
+/// login completed. Consuming it here completes the BGS logon.
+async fn handle_verify_auth_token(
+    state: &Arc<BgsState>,
+    session: &mut BgsSession,
+    header: &Header,
+    body: Option<&[u8]>,
+) -> anyhow::Result<Vec<Bytes>> {
+    let req = if let Some(b) = body {
+        VerifyAuthTokenRequest::decode(b)?
+    } else {
+        warn!(session_id = %session.id, "VerifyAuthToken with empty body");
+        return Ok(Vec::new());
+    };
+
+    let token = req
+        .auth_token
+        .as_deref()
+        .map(|b| String::from_utf8_lossy(b).to_string())
+        .unwrap_or_default();
+    info!(session_id = %session.id, "VerifyAuthToken");
+
+    // Consume the token against the v2_auth_tokens table.
+    let account_id = match tavern_db::v2_auth_tokens::consume(&state.db, &token).await? {
+        Some(id) => {
+            info!(session_id = %session.id, account_id = id, "token validated");
+            if let Some(c) = AUTH_SUCCESS.get() {
+                c.add(1, &[]);
+            }
+            id
+        }
+        None => {
+            warn!(
+                session_id = %session.id,
+                "VerifyAuthToken: token not found, expired, or already used"
+            );
+            if let Some(c) = AUTH_FAILURE.get() {
+                c.add(1, &[]);
+            }
+            let err_header = Header {
+                service_id: header.service_id,
+                method_id: header.method_id,
+                token: header.token,
+                service_hash: header.service_hash,
+                is_response: Some(true),
+                status: Some(1),
+                ..Default::default()
+            };
+            let frame = serialize_frame(&err_header, None)?;
+            return Ok(vec![frame]);
+        }
+    };
+
+    complete_authentication(state, session, account_id, header).await
+}
+
+/// Handle `GenerateAuthToken` (v2 method 3): re-issue a pending auth token
+/// for the session (used when the web login URL needs refreshing).
+async fn handle_generate_auth_token(
+    _state: &Arc<BgsState>,
+    session: &mut BgsSession,
+    header: &Header,
+    body: Option<&[u8]>,
+) -> anyhow::Result<Vec<Bytes>> {
+    let _ = body;
+    let token = hex::encode(rand::random::<[u8; 16]>());
+    session.pending_auth_token = Some(token.clone());
+    let resp = GenerateAuthTokenResponse {
+        auth_token: Some(token.into_bytes()),
+    };
+    let resp_header = Header {
+        service_id: header.service_id,
+        method_id: header.method_id,
+        token: header.token,
+        service_hash: header.service_hash,
+        is_response: Some(true),
+        status: Some(0),
+        ..Default::default()
+    };
+    let frame = serialize_frame(&resp_header, Some(&resp.encode_to_vec()))?;
+    Ok(vec![frame])
 }
 
 /// Handle `GenerateSSOToken` (method 5): issues SSO session credentials.
@@ -1233,49 +1527,62 @@ async fn build_on_logon_complete(
     serialize_frame(&on_complete_header, Some(&result.encode_to_vec())).map_err(Into::into)
 }
 
-/// Build the v2 LogonResponse3 push frame.
-fn build_logon_response_v3(
+/// Build the v2 `LogonCompleteNotification` push body.
+///
+/// The v2 game client and the desktop app both parse
+/// `LogonCompleteNotification`/`LogonRecord` (bgs-dialects.md). Field
+/// numbers verified in the client descriptors.
+fn build_logon_complete_notification(
     session: &BgsSession,
     error_code: u32,
     session_key: Option<&[u8; 64]>,
-) -> LogonResponse3 {
-    let mut result = LogonResponse3 {
-        error_code: Some(error_code),
-        ping_timeout: Some(50),
-        region: Some(1),
-        account_flags: Some(0),
-        game_account_region: Some(1),
-        game_account_name: session
-            .game_accounts
-            .first()
-            .map(|_| "WoW1".to_string())
-            .or_else(|| Some("WoW1".to_string())),
-        game_account_flags: Some(0),
-        logon_failures: Some(0),
-        ..Default::default()
-    };
-    if error_code == 0 {
+) -> LogonCompleteNotification {
+    let record = if error_code == 0 {
+        let mut record = LogonRecord {
+            account_id: session._account_id,
+            battle_tag: session.battle_tag.clone(),
+            ..Default::default()
+        };
         if let Some(key) = session_key {
-            result.session_key = Some(key.to_vec());
+            record.session_key = Some(key.to_vec());
         }
-        result.battle_tag = session.battle_tag.clone();
+        // One GameAccountHandleV2 per game account of the battle.net
+        // account. title_id is the program FourCC "WoW".
+        for ga in &session.game_accounts {
+            record.game_account.push(GameAccountHandleV2 {
+                id: Some(ga.id as u64),
+                title_id: Some(0x00576F57),
+                region: Some(ga.region),
+            });
+        }
+        Some(record)
+    } else {
+        None
+    };
+    LogonCompleteNotification {
+        error_code: Some(error_code),
+        record,
     }
-    result
 }
 
-/// Dispatch to the correct response builder based on protocol version.
+/// Dispatch to the correct OnLogonComplete push shape based on dialect.
+///
+/// v1 game clients receive `LogonResult` on the v1 listener
+/// (`0x71240E35`, method 5). Both v2 dialects receive
+/// `LogonCompleteNotification` on the v2 listener (`0x9DA8116B`, method 1).
 async fn push_on_logon_complete(
     state: &Arc<BgsState>,
     session: &BgsSession,
     error_code: u32,
     session_key: Option<&[u8; 64]>,
 ) -> anyhow::Result<Bytes> {
-    if session.protocol_version == Some(2) {
-        let result = build_logon_response_v3(session, error_code, session_key);
-        let (lh, _, _) = queue_push_params(2);
+    let dialect = session.dialect.unwrap_or(Dialect::V1Game);
+    if dialect.is_v2() {
+        let result = build_logon_complete_notification(session, error_code, session_key);
+        let (lh, _, _) = queue_push_params(dialect);
         let hdr = Header {
             service_id: 1,
-            method_id: Some(1),
+            method_id: Some(method_id::authentication_listener::ON_LOGON_COMPLETE_V2),
             token: 0,
             service_hash: Some(lh),
             is_response: Some(false),
@@ -1301,10 +1608,15 @@ async fn handle_game_utilities(
     }
 
     match method_id {
-        // ProcessClientRequest (method 1) — realm list, realm join, etc.
+        // ProcessClientRequest (v1 method 1) — realm list, realm join, etc.
         method_id::game_utilities::PROCESS_CLIENT_REQUEST => {
             let body = body.unwrap_or(&[]);
             game_utilities::handle_process_client_request(state, session, header, body).await
+        }
+        // ProcessTask (v2 method 1) — same realm commands, v2 carrier.
+        method_id::game_utilities::PROCESS_TASK => {
+            let body = body.unwrap_or(&[]);
+            game_utilities::handle_process_task(state, session, header, body).await
         }
         // Removed in 1.14.0:
         method_id::game_utilities::GET_PLAYER_VARIABLES => {
@@ -1401,6 +1713,13 @@ async fn handle_account_service(
         method_id::account::GET_CAIS_INFO => "GetCAISInfo",
         method_id::account::GET_AUTHORIZED_DATA => "GetAuthorizedData",
         method_id::account::GET_SIGNED_ACCOUNT_STATE => "GetSignedAccountState",
+        // v2 AccountService (0x22DC2464) — distinct numbering. The v2
+        // response shapes are not fully reverse-engineered; we serve the
+        // closest v1 shape as a best-effort (bgs-dialects.md gap).
+        method_id::account::GET_SIGNED_ACCOUNT_STATE_V2 => "GetSignedAccountState (v2)",
+        method_id::account::GET_ACCOUNT_INFO => "GetAccountInfo (v2)",
+        method_id::account::GET_GAME_ACCOUNT_INFO => "GetGameAccountInfo (v2)",
+        method_id::account::GET_GAME_ACCOUNT_RESTRICTION => "GetGameAccountRestriction (v2)",
         _ => "unknown",
     };
     info!(session_id = %session.id, method_id, method_name, "AccountService");
@@ -1449,7 +1768,17 @@ fn build_account_response(
             .unwrap_or_else(|| session.licenses.clone())
     };
 
-    match method_id {
+    // v2 AccountService methods map to the closest v1 response shapes.
+    // (v2 shapes not fully RE'd — bgs-dialects.md gap.)
+    let effective_method = match method_id {
+        method_id::account::GET_SIGNED_ACCOUNT_STATE_V2 => method_id::account::GET_ACCOUNT_STATE,
+        method_id::account::GET_ACCOUNT_INFO => method_id::account::GET_ACCOUNT_STATE,
+        method_id::account::GET_GAME_ACCOUNT_INFO => method_id::account::GET_GAME_ACCOUNT_STATE,
+        method_id::account::GET_GAME_ACCOUNT_RESTRICTION => method_id::account::GET_GAME_ACCOUNT_STATE,
+        m => m,
+    };
+
+    match effective_method {
         method_id::account::RESOLVE_ACCOUNT => {
             // ResolveAccountResponse { AccountId id = 12 }
             let resp = ResolveAccountResponse {
@@ -1681,7 +2010,7 @@ async fn handle_session_service(
 async fn handle_restore_session(
     state: &Arc<BgsState>,
     session: &mut BgsSession,
-    _header: &Header,
+    header: &Header,
     body: Option<&[u8]>,
 ) -> anyhow::Result<Vec<Bytes>> {
     let sid = if let Some(b) = body {
@@ -1691,7 +2020,7 @@ async fn handle_restore_session(
     };
 
     // v1: instance_id is hex-encoded. v2: instance_id is raw bytes.
-    let sso_id = if session.protocol_version == Some(2) {
+    let sso_id = if session.dialect.map_or(false, |d| d.is_v2()) {
         sid.instance_id
             .as_deref()
             .map(|s| s.as_bytes().to_vec())
@@ -1718,7 +2047,7 @@ async fn handle_restore_session(
                 q.push_back(QueueEntry {
                     push_tx,
                     on_logon_complete: None,
-                    protocol_version: session.protocol_version.unwrap_or(1),
+                    dialect: session.dialect.unwrap_or(Dialect::V1Game),
                     sso_id: Some(sso_id.clone()),
                 });
                 q.len()
@@ -1728,7 +2057,7 @@ async fn handle_restore_session(
                 estimated_time: Some((position * 5) as u64),
                 eta_deviation_in_sec: Some(10),
             };
-            let (lh, um, _) = queue_push_params(session.protocol_version.unwrap_or(1));
+            let (lh, um, _) = queue_push_params(session.dialect.unwrap_or(Dialect::V1Game));
             let push_header = Header {
                 service_id: 1,
                 method_id: Some(um),
@@ -1745,7 +2074,7 @@ async fn handle_restore_session(
                     service_id: 1,
                     method_id: Some(2),
                     token: 0,
-                    service_hash: Some(tavern_bgs::service_hash::SESSION_SERVICE),
+                    service_hash: header.service_hash,
                     is_response: Some(true),
                     status: Some(0),
                     ..Default::default()
@@ -1778,7 +2107,7 @@ async fn handle_restore_session(
                 service_id: 1,
                 method_id: Some(2),
                 token: 0,
-                service_hash: Some(tavern_bgs::service_hash::SESSION_SERVICE),
+                service_hash: header.service_hash,
                 is_response: Some(true),
                 status: Some(0),
                 ..Default::default()
@@ -1911,6 +2240,8 @@ fn main() -> anyhow::Result<()> {
                     .ok()
                     .and_then(|v| v.parse().ok())
                     .unwrap_or(8085),
+                web_login_base_url: std::env::var("WEB_LOGIN_BASE_URL")
+                    .unwrap_or_else(|_| "http://127.0.0.1:8080".to_string()),
                 db,
             });
             spawn_queue_ticker(state.clone());

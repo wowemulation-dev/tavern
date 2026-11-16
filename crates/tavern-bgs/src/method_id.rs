@@ -20,9 +20,13 @@ pub mod connection {
 /// AuthenticationServer (v1: 0x0DECFC01, v2: 0xC02F8216).
 pub mod authentication {
     pub const LOGON: u32 = 1;
-    /// v1: GenerateSSOToken, v2: GenerateAuthToken.
+    /// v2 only: VerifyAuthToken.
+    pub const VERIFY_AUTH_TOKEN: u32 = 2;
+    /// v2 only: GenerateAuthToken.
+    pub const GENERATE_AUTH_TOKEN: u32 = 3;
+    /// v1: GenerateSSOToken.
     pub const GENERATE_TOKEN: u32 = 5;
-    /// v1: VerifyWebCredentials, v2: VerifyAuthToken.
+    /// v1: VerifyWebCredentials.
     pub const VERIFY_CREDENTIALS: u32 = 7;
     pub const GENERATE_WEB_CREDENTIALS: u32 = 8;
     /// v1: SelectGameAccount (method 6, deprecated) — the 1.13.2 client
@@ -42,9 +46,15 @@ pub mod authentication_listener {
     pub const ON_LOGON_COMPLETE: u32 = 5;
     pub const ON_LOGON_QUEUE_UPDATE: u32 = 12;
     pub const ON_LOGON_QUEUE_END: u32 = 13;
+    /// v2 listener (0x9DA8116B) ids — distinct numbering from the v1
+    /// listener (0x71240E35). Verified in the v2 client descriptors.
+    pub const ON_LOGON_COMPLETE_V2: u32 = 1;
+    pub const ON_LOGON_QUEUE_UPDATE_V2: u32 = 2;
+    pub const ON_LOGON_QUEUE_END_V2: u32 = 3;
+    pub const ON_EXTERNAL_CHALLENGE: u32 = 4;
 }
 
-/// AccountService (0x62DA0891) — v1 and v2 identical.
+/// AccountService (v1: 0x62DA0891, v2: 0x22DC2464).
 pub mod account {
     pub const RESOLVE_ACCOUNT: u32 = 13;
     pub const SUBSCRIBE: u32 = 25;
@@ -57,6 +67,12 @@ pub mod account {
     pub const GET_CAIS_INFO: u32 = 35;
     pub const GET_AUTHORIZED_DATA: u32 = 37;
     pub const GET_SIGNED_ACCOUNT_STATE: u32 = 44;
+    /// v2 AccountService (0x22DC2464) method ids — distinct numbering
+    /// from the v1 service. Verified in the v2 client descriptors.
+    pub const GET_SIGNED_ACCOUNT_STATE_V2: u32 = 1;
+    pub const GET_ACCOUNT_INFO: u32 = 101;
+    pub const GET_GAME_ACCOUNT_INFO: u32 = 201;
+    pub const GET_GAME_ACCOUNT_RESTRICTION: u32 = 203;
 }
 
 /// SessionService (v2: 0x7B37D770) — desktop app only.
@@ -66,9 +82,12 @@ pub mod session {
     pub const DESTROY_SESSION: u32 = 3;
 }
 
-/// GameUtilities (v1: 0x3FC1274D, v2 hash computed at runtime) — bidir.
+/// GameUtilities (v1: 0x3FC1274D, v2: 0x5DBB51C2) — bidir.
 pub mod game_utilities {
     pub const PROCESS_CLIENT_REQUEST: u32 = 1;
+    /// v2 GameUtilities (0x5DBB51C2): realm commands travel on
+    /// ProcessTask instead of ProcessClientRequest.
+    pub const PROCESS_TASK: u32 = 1;
     pub const GET_PLAYER_VARIABLES: u32 = 3;
     pub const GET_ACHIEVEMENTS_FILE: u32 = 9;
     pub const REGISTER_UTILITIES: u32 = 11;
