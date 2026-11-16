@@ -111,10 +111,7 @@ pub async fn handle_process_task(
 
 /// Find the first `Command_*_v1` attribute in a v1 `ClientRequest` and
 /// the `Param_RealmAddress` value (if present).
-fn extract_command_v1(
-    attributes: &[Attribute],
-    sid: &str,
-) -> (Option<String>, Option<u64>) {
+fn extract_command_v1(attributes: &[Attribute], sid: &str) -> (Option<String>, Option<u64>) {
     let command = attributes
         .iter()
         .find(|a| a.name.starts_with("Command_"))
@@ -129,13 +126,10 @@ fn extract_command_v1(
 
 /// Find the first `Command_*_v1` attribute in a v2 `ProcessTaskRequest`
 /// and the `Param_RealmAddress` value (if present).
-fn extract_command_v2(
-    attributes: &[AttributeV2],
-    sid: &str,
-) -> (Option<String>, Option<u64>) {
+fn extract_command_v2(attributes: &[AttributeV2], sid: &str) -> (Option<String>, Option<u64>) {
     let command = attributes
         .iter()
-        .find(|a| a.name.as_deref().map_or(false, |n| n.starts_with("Command_")))
+        .find(|a| a.name.as_deref().is_some_and(|n| n.starts_with("Command_")))
         .and_then(|a| a.name.clone());
     let realm_address = attributes
         .iter()
@@ -168,9 +162,7 @@ fn handle_command(
             )])
         }
         Some("Command_RealmListRequest_v1") => handle_realm_list(session),
-        Some("Command_RealmJoinRequest_v1") => {
-            handle_realm_join(state, session, realm_address)
-        }
+        Some("Command_RealmJoinRequest_v1") => handle_realm_join(state, session, realm_address),
         Some("Command_LastCharPlayedRequest_v1") => {
             info!(session_id = %session.id, "LastCharPlayed — returning empty");
             Ok(vec![])
@@ -238,7 +230,10 @@ fn handle_realm_list(session: &super::BgsSession) -> anyhow::Result<Vec<(String,
 
     Ok(vec![
         ("Param_RealmList".to_string(), AttrValue::Blob(realm_blob)),
-        ("Param_CharacterCountList".to_string(), AttrValue::Blob(count_blob)),
+        (
+            "Param_CharacterCountList".to_string(),
+            AttrValue::Blob(count_blob),
+        ),
     ])
 }
 
@@ -306,13 +301,25 @@ fn handle_realm_join(
         .unwrap_or_else(|| "unknown".to_string());
 
     let mut attrs = vec![
-        ("Param_ServerAddresses".to_string(), AttrValue::Blob(addresses_blob)),
-        ("Param_JoinSecret".to_string(), AttrValue::Blob(join_secret.to_vec())),
-        ("Param_RealmJoinTicket".to_string(), AttrValue::Blob(ticket.into_bytes())),
+        (
+            "Param_ServerAddresses".to_string(),
+            AttrValue::Blob(addresses_blob),
+        ),
+        (
+            "Param_JoinSecret".to_string(),
+            AttrValue::Blob(join_secret.to_vec()),
+        ),
+        (
+            "Param_RealmJoinTicket".to_string(),
+            AttrValue::Blob(ticket.into_bytes()),
+        ),
     ];
 
     if let Some(key) = &session.session_key {
-        attrs.push(("Param_BnetSessionKey".to_string(), AttrValue::Blob(key.to_vec())));
+        attrs.push((
+            "Param_BnetSessionKey".to_string(),
+            AttrValue::Blob(key.to_vec()),
+        ));
     }
 
     info!(session_id = %session.id, realm_address, "RealmJoinRequest answered");
@@ -322,16 +329,28 @@ fn handle_realm_join(
 /// Convert a dialect-agnostic value to the v1 `Variant` (field numbers 2-10).
 fn to_variant(value: AttrValue) -> Variant {
     match value {
-        AttrValue::Uint(v) => Variant { uint_value: Some(v), ..Default::default() },
-        AttrValue::Blob(b) => Variant { blob_value: Some(b), ..Default::default() },
+        AttrValue::Uint(v) => Variant {
+            uint_value: Some(v),
+            ..Default::default()
+        },
+        AttrValue::Blob(b) => Variant {
+            blob_value: Some(b),
+            ..Default::default()
+        },
     }
 }
 
 /// Convert a dialect-agnostic value to the v2 `Variant` (field numbers 1-6).
 fn to_variant_v2(value: AttrValue) -> VariantV2 {
     match value {
-        AttrValue::Uint(v) => VariantV2 { uint_value: Some(v), ..Default::default() },
-        AttrValue::Blob(b) => VariantV2 { blob_value: Some(b), ..Default::default() },
+        AttrValue::Uint(v) => VariantV2 {
+            uint_value: Some(v),
+            ..Default::default()
+        },
+        AttrValue::Blob(b) => VariantV2 {
+            blob_value: Some(b),
+            ..Default::default()
+        },
     }
 }
 
@@ -383,7 +402,10 @@ fn build_response(header: &Header, response: &ClientResponse) -> anyhow::Result<
 }
 
 /// Build a response frame for a v2 `ProcessTaskResponse`.
-fn build_response_v2(header: &Header, response: &ProcessTaskResponse) -> anyhow::Result<Vec<Bytes>> {
+fn build_response_v2(
+    header: &Header,
+    response: &ProcessTaskResponse,
+) -> anyhow::Result<Vec<Bytes>> {
     let resp_header = Header {
         service_id: header.service_id,
         method_id: header.method_id,
@@ -496,7 +518,8 @@ mod tests {
         assert_eq!(command_name.as_deref(), Some("Command_RealmJoinRequest_v1"));
 
         let state = make_test_state().await;
-        let attrs = handle_command(command_name.as_deref(), realm_address, &session, &state).unwrap();
+        let attrs =
+            handle_command(command_name.as_deref(), realm_address, &session, &state).unwrap();
 
         let mut by_name = std::collections::HashMap::new();
         for (name, value) in &attrs {

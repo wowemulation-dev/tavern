@@ -26,13 +26,13 @@ use tavern_bgs::service_hash;
 use tavern_bgs::{
     AccountLevelInfo, AccountState, ConnectRequest, ConnectResponse, CreateSessionRequest,
     CreateSessionResponse, DestroySessionRequest, DisconnectNotification,
-    ExternalChallengeNotification, GenerateAuthTokenResponse,
-    GameAccountHandle, GameAccountHandleV2, GameAccountList, GameAccountState, GameLevelInfo,
-    GameSessionInfo, GameStatus, GameTimeInfo, GetAccountStateResponse,
-    GetGameAccountStateResponse, GetGameTimeRemainingInfoResponse, GetLicensesResponse,
-    Header, LogonCompleteNotification, LogonQueueUpdateRequest, LogonRecord, LogonRequest,
-    LogonRequestV2, LogonResult, ProcessId, ResolveAccountResponse, SessionId, SessionVariables,
-    VerifyAuthTokenRequest, VerifyWebCredentialsRequest,
+    ExternalChallengeNotification, GameAccountHandle, GameAccountHandleV2, GameAccountList,
+    GameAccountState, GameLevelInfo, GameSessionInfo, GameStatus, GameTimeInfo,
+    GenerateAuthTokenResponse, GetAccountStateResponse, GetGameAccountStateResponse,
+    GetGameTimeRemainingInfoResponse, GetLicensesResponse, Header, LogonCompleteNotification,
+    LogonQueueUpdateRequest, LogonRecord, LogonRequest, LogonRequestV2, LogonResult, ProcessId,
+    ResolveAccountResponse, SessionId, SessionVariables, VerifyAuthTokenRequest,
+    VerifyWebCredentialsRequest,
 };
 use tokio::net::TcpListener;
 use tracing::{info, warn};
@@ -338,7 +338,7 @@ pub async fn dispatch_frame(
         }
         // GameUtilities — v1 (game client) and v2 (game client).
         service_hash::GAME_UTILITIES_V1 | service_hash::GAME_UTILITIES_V2 => {
-            handle_game_utilities(state, session, header, method_id, body).await
+            handle_game_utilities(state, session, header, service_hash, method_id, body).await
         }
         // AccountService — v1 and v2 desktop share the hash; the v2 game
         // client uses the v2 account service.
@@ -712,9 +712,7 @@ async fn handle_logon(
     // credential-verify step.
     if let Some(c) = BUILD_COUNTER.get() {
         let b = build.unwrap_or(0);
-        let p = platform
-            .clone()
-            .unwrap_or_else(|| "unknown".to_string());
+        let p = platform.clone().unwrap_or_else(|| "unknown".to_string());
         c.add(
             1,
             &[
@@ -1600,6 +1598,7 @@ async fn handle_game_utilities(
     state: &Arc<BgsState>,
     session: &mut BgsSession,
     header: &Header,
+    service_hash: u32,
     method_id: u32,
     body: Option<&[u8]>,
 ) -> anyhow::Result<Vec<Bytes>> {
@@ -1607,28 +1606,30 @@ async fn handle_game_utilities(
         return Ok(Vec::new());
     }
 
-    match method_id {
-        // ProcessClientRequest (v1 method 1) — realm list, realm join, etc.
-        method_id::game_utilities::PROCESS_CLIENT_REQUEST => {
+    match (service_hash, method_id) {
+        // ProcessClientRequest (v1 GameUtilities, method 1) — realm list,
+        // realm join, etc.
+        (service_hash::GAME_UTILITIES_V1, method_id::game_utilities::PROCESS_CLIENT_REQUEST) => {
             let body = body.unwrap_or(&[]);
             game_utilities::handle_process_client_request(state, session, header, body).await
         }
-        // ProcessTask (v2 method 1) — same realm commands, v2 carrier.
-        method_id::game_utilities::PROCESS_TASK => {
+        // ProcessTask (v2 GameUtilities, method 1) — same realm commands,
+        // v2 carrier.
+        (service_hash::GAME_UTILITIES_V2, method_id::game_utilities::PROCESS_TASK) => {
             let body = body.unwrap_or(&[]);
             game_utilities::handle_process_task(state, session, header, body).await
         }
         // Removed in 1.14.0:
-        method_id::game_utilities::GET_PLAYER_VARIABLES => {
+        (service_hash::GAME_UTILITIES_V1, method_id::game_utilities::GET_PLAYER_VARIABLES) => {
             info!(session_id = %session.id, "GetPlayerVariables (removed in 1.14.0)");
             Ok(Vec::new())
         }
-        method_id::game_utilities::GET_ACHIEVEMENTS_FILE => {
+        (service_hash::GAME_UTILITIES_V1, method_id::game_utilities::GET_ACHIEVEMENTS_FILE) => {
             info!(session_id = %session.id, "GetAchievementsFile (removed in 1.14.0)");
             Ok(Vec::new())
         }
         // Added in 1.14.0:
-        method_id::game_utilities::REGISTER_UTILITIES => {
+        (service_hash::GAME_UTILITIES_V2, method_id::game_utilities::REGISTER_UTILITIES) => {
             info!(session_id = %session.id, "RegisterUtilities");
             // Return a client_id string for instance routing.
             let client_id = uuid::Uuid::new_v4().to_string();
@@ -1653,7 +1654,7 @@ async fn handle_game_utilities(
             let frame = serialize_frame(&resp_header, Some(&response.encode_to_vec()))?;
             Ok(vec![frame])
         }
-        method_id::game_utilities::UNREGISTER_UTILITIES => {
+        (service_hash::GAME_UTILITIES_V2, method_id::game_utilities::UNREGISTER_UTILITIES) => {
             info!(session_id = %session.id, "UnregisterUtilities");
             let resp_header = Header {
                 service_id: header.service_id,
@@ -1796,9 +1797,7 @@ fn build_account_response(
                 ratings_board_minimum_age: None,
                 flags: vec![],
             };
-            let resp = tavern_bgs::GetAccountInfoResponse {
-                info: Some(info),
-            };
+            let resp = tavern_bgs::GetAccountInfoResponse { info: Some(info) };
             return Some(resp.encode_to_vec());
         }
         method_id::account::GET_GAME_ACCOUNT_INFO => {
@@ -1812,9 +1811,7 @@ fn build_account_response(
                 account_id: Some(first_ga.id as u64),
                 name: Some(ga_info.map(|g| g.name.clone()).unwrap_or_default()),
             };
-            let resp = tavern_bgs::GetGameAccountInfoResponse {
-                info: Some(info),
-            };
+            let resp = tavern_bgs::GetGameAccountInfoResponse { info: Some(info) };
             return Some(resp.encode_to_vec());
         }
         method_id::account::GET_GAME_ACCOUNT_RESTRICTION => {
@@ -2071,7 +2068,7 @@ async fn handle_restore_session(
     };
 
     // v1: instance_id is hex-encoded. v2: instance_id is raw bytes.
-    let sso_id = if session.dialect.map_or(false, |d| d.is_v2()) {
+    let sso_id = if session.dialect.is_some_and(|d| d.is_v2()) {
         sid.instance_id
             .as_deref()
             .map(|s| s.as_bytes().to_vec())
