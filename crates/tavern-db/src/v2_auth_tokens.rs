@@ -12,17 +12,14 @@
 //! builds without a live `DATABASE_URL`; the query cache is regenerated
 //! by `cargo sqlx prepare` when a database is available.
 
-use chrono::{DateTime, Utc};
+use chrono::Utc;
 use sqlx::Executor;
 
 use crate::DbError;
 
 #[derive(sqlx::FromRow)]
 struct TokenRow {
-    token: String,
     account_id: i64,
-    expires_at: DateTime<Utc>,
-    used: bool,
 }
 
 /// Bind a pending v2 auth token to the account that completed the web
@@ -58,7 +55,7 @@ where
         r#"
         UPDATE v2_auth_tokens SET used = TRUE
         WHERE token = $1 AND used = FALSE AND expires_at > NOW()
-        RETURNING token, account_id, expires_at, used
+        RETURNING account_id
         "#,
     )
     .bind(token)
