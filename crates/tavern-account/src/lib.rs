@@ -51,8 +51,10 @@ pub struct AppState {
     pub bnet_sessions: dashmap::DashMap<String, crate::bnet::BnetSrpSession>,
     /// Pending authenticator logins: session_id → account_id.
     pub pending_authenticators: dashmap::DashMap<String, i64>,
-    /// Pending ToS acceptances (LEGAL state): session_id → account_id.
-    pub pending_legal: dashmap::DashMap<String, i64>,
+    /// Pending ToS acceptances (LEGAL state): session_id → (account_id,
+    /// optional v2 auth token). The token is bound when the ToS accept
+    /// completes the login.
+    pub pending_legal: dashmap::DashMap<String, (i64, Option<String>)>,
     /// Current required Terms-of-Service version (env `TOS_VERSION`).
     /// Accounts whose `tos_version` differs must accept before login.
     pub tos_version: String,

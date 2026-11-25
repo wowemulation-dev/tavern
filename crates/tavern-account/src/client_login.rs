@@ -29,6 +29,11 @@ use crate::{AccountError, AppState};
 pub struct LoginExternalQuery {
     #[serde(default, rename = "targetRegion")]
     pub target_region: String,
+    /// v2: the auth token minted at `LogonRequestV2` and carried in the
+    /// `OnExternalChallenge` login URL. Bound to the account when the web
+    /// login completes; consumed by BGS `VerifyAuthToken`.
+    #[serde(default, rename = "authToken")]
+    pub auth_token: Option<String>,
 }
 
 /// `POST /client/login/external` — handles the 1.13.2 in-client login flow.
@@ -74,7 +79,7 @@ pub async fn post_client_login(
     // login_ticket (tavern-interop-analysis.md §4.11a).
     if !account_has_accepted_tos(&state.pool, account.id, &state.tos_version).await? {
         let session_id = uuid::Uuid::new_v4().to_string();
-        state.pending_legal.insert(session_id.clone(), account.id);
+        state.pending_legal.insert(session_id.clone(), (account.id, query.auth_token));
         return Ok(build_legal_challenge(
             account.id,
             &session_id,
@@ -83,7 +88,7 @@ pub async fn post_client_login(
         ));
     }
 
-    finish_client_login(state.as_ref(), account.id).await
+    finish_client_login(state.as_ref(), account.id, query.auth_token).await
 }
 
 /// True when the account's accepted ToS version matches the current one.
@@ -135,6 +140,7 @@ fn build_legal_challenge(
 async fn finish_client_login(
     state: &AppState,
     account_id: i64,
+    auth_token: Option<String>,
 ) -> Result<axum::response::Response, AccountError> {
     // Check if the account has an authenticator.
     let has_2fa: bool = sqlx::query_scalar("SELECT has_authenticator FROM accounts WHERE id = $1")
@@ -153,6 +159,16 @@ async fn finish_client_login(
             &session_id,
             &state.base_url,
         ));
+    }
+
+    // v2: bind the auth token to this account now that the web login has
+    // completed (DONE). BGS `VerifyAuthToken` consumes it to complete the
+    // BGS session. A missing token is a no-op (v1 in-client login).
+    if let Some(token) = auth_token {
+        tavern_db::v2_auth_tokens::bind(&state.pool, &token, account_id)
+            .await
+            .map_err(|e| AccountError::Internal(format!("v2 token bind failed: {e}")))?;
+        tracing::info!(account_id, "v2 auth token bound");
     }
 
     done_response(state, account_id).await
@@ -245,7 +261,7 @@ pub async fn post_client_accept_tos(
 
     let session_id = extract_jsessionid(&headers)
         .ok_or_else(|| AccountError::BadRequest("missing JSESSIONID cookie".into()))?;
-    let (_, account_id) = state
+    let (_, (account_id, auth_token)) = state
         .pending_legal
         .remove(&session_id)
         .ok_or_else(|| AccountError::BadRequest("unknown or expired session".into()))?;
@@ -259,7 +275,7 @@ pub async fn post_client_accept_tos(
         .map_err(|e| AccountError::Internal(format!("DB error: {e}")))?;
     tracing::info!(account_id, tos_version = %state.tos_version, "ToS accepted");
 
-    finish_client_login(state.as_ref(), account_id).await
+    finish_client_login(state.as_ref(), account_id, auth_token).await
 }
 
 /// `GET /legal/agreement/{version}` — the agreement document the client
