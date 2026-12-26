@@ -45,8 +45,10 @@ Live-install hashes (SHA-256, read 2026-12-26):
 
 ## Coverage limits
 
-The checks cover the 32 game builds with a decompiler output tree plus bna
-2.50.6. Builds without extracted descriptors are not covered; examples:
+The checks cover the 32 game builds with a decompiler output tree plus the
+desktop trees (bna 2.50.6.16125, the live Wine-prefix bna 2.54.2.18141, and
+the bna-core-framework copy). Builds without extracted descriptors are not
+covered; examples:
 1.13.0/1.13.1, 1.15.4-1.15.7, 2.5.4/2.5.5, 3.4.4/3.4.5, 4.4.0/4.4.1, and
 1.60.1 builds other than 70009/70170/70245/70707/71619.
 
@@ -180,6 +182,24 @@ adds AccountService 99, FriendsService labels +4, FriendsListener +3). All
 | ReportService v3 `0xC341E463` | 1 | known, logged (not implemented) |
 
 Gaps found by the coverage check:
+
+**Live desktop app / agent extraction (WINE prefix, 2026-12-26).** The live
+wine-prefix desktop app is bna **2.54.2.18141** (`Battle.net.18141/
+battle.net.dll`, SHA-256 `7ad883816f6d210ebcd124f5c10183d8c73561960c76a98b237c0f36df8b86fa`,
+plus `Battle.net Helper.dll`, `8182cd1f22966ef942027c5ed76a7f37c5a3ac8cf7d2feee43665e6867940c0b`);
+the live agent is **2.42.2.9922** (`Agent/Agent.9922/Agent.exe`, SHA-256
+`0f08c8e92bb8dac9b672c51c31e9fb66cf187db8bf44a8b1aab4cd03e7f76981`, plus
+`AgentHelper.exe`, `783c3b64367145102391ecf853ea68d689fb9bb17eeb57e0f5d6a07bd8b634c0`).
+Descriptors extracted to `protobuf-decompiler/output/`: `battle.net-18141`
+(171 protos, from `battle.net.dll`), `battle.net-helper-18141` (32, from
+`Battle.net Helper.dll`), `agent-9922-windows-win64` (39, from `Agent.exe`),
+`agenthelper-9922-windows-win64` (5, from `AgentHelper.exe`). The
+live bna's BGS schema is **identical** to 2.50.6.16125 (32 services, 610
+messages, no method changes), so the desktop coverage list below applies
+unchanged. The live agent differs from 2.39.4.9464 only in extraction shape
+(`VersionFetch` split into `VersionFetchCommon`/`Failure`/`Heartbeat`/
+`Recovery`, added `tact/OrphanedFileDeletion.proto`, dropped two telemetry
+extension protos).
 
 - **No missing service constant in the four live branches.**
 - **v1 game builds**: `bnet.protocol.report.v2.ReportService` `0x3A4218FB`
