@@ -29,9 +29,9 @@ use tavern_bgs::{
     ExternalChallengeNotification, GameAccountHandle, GameAccountHandleV2, GameAccountList,
     GameAccountState, GameLevelInfo, GameSessionInfo, GameStatus, GameTimeInfo,
     GenerateAuthTokenResponse, GetAccountStateResponse, GetGameAccountStateResponse,
-    GetGameTimeRemainingInfoResponse, GetLicensesResponse, Header, LogonCompleteNotification,
-    LogonQueueUpdateRequest, LogonRecord, LogonRequest, LogonRequestV2, LogonResult, ProcessId,
-    ResolveAccountResponse, RestoreSessionRequest, RestoreSessionResponse,
+    GetGameSessionInfoResponse, GetGameTimeRemainingInfoResponse, GetLicensesResponse, Header,
+    LogonCompleteNotification, LogonQueueUpdateRequest, LogonRecord, LogonRequest, LogonRequestV2,
+    LogonResult, ProcessId, ResolveAccountResponse, RestoreSessionRequest, RestoreSessionResponse,
     SessionCreatedNotification, SessionDestroyedNotification, SessionId, SessionKey,
     SessionVariables, VerifyAuthTokenRequest, VerifyWebCredentialsRequest,
 };
@@ -408,7 +408,6 @@ pub async fn dispatch_frame(
         | service_hash::PRESENCE_SERVICE_V1
         | service_hash::PRESENCE_LISTENER_V1
         | service_hash::REPORT_SERVICE_V1
-        | service_hash::RESOURCES_V1
         | service_hash::CLUB_MEMBERSHIP_SERVICE_V1
         | service_hash::CLUB_MEMBERSHIP_LISTENER_V1 => {
             info!(
@@ -417,6 +416,10 @@ pub async fn dispatch_frame(
             );
             Ok(Vec::new())
         }
+        // Resources — v1 title icons (1.14.4+). GetTitleIcons (2) gets
+        // a valid empty response; other methods keep the not-implemented
+        // behavior.
+        service_hash::RESOURCES_V1 => handle_resources_service(session, header, method_id).await,
         // SessionListener — v2 desktop push service (S→C only). The
         // server sends OnSessionCreated/OnSessionDestroyed on this
         // hash; frames arriving on it are ignored.
@@ -1886,6 +1889,7 @@ async fn handle_account_service(
 
     let method_name = match method_id {
         method_id::account::RESOLVE_ACCOUNT => "ResolveAccount",
+        method_id::account::IS_IGR_ADDRESS => "IsIgrAddress (v1, 1.13.2-1.14.3)",
         method_id::account::SUBSCRIBE => "Subscribe",
         method_id::account::UNSUBSCRIBE => "Unsubscribe",
         method_id::account::GET_ACCOUNT_STATE => "GetAccountState",
@@ -1896,6 +1900,10 @@ async fn handle_account_service(
         method_id::account::GET_CAIS_INFO => "GetCAISInfo",
         method_id::account::GET_AUTHORIZED_DATA => "GetAuthorizedData",
         method_id::account::GET_SIGNED_ACCOUNT_STATE => "GetSignedAccountState",
+        method_id::account::GET_ACCOUNT_INFO_V1 => "GetAccountInfo (v1, 1.14.4+)",
+        method_id::account::GET_ACCOUNT_PLATFORM_RESTRICTIONS_V1 => {
+            "GetAccountPlatformRestrictions (v1, 1.14.4+)"
+        }
         // v2 AccountService (0x22DC2464) — distinct numbering. The v2
         // response shapes are not fully reverse-engineered; we serve the
         // closest v1 shape as a best-effort (bgs-dialects.md gap).
@@ -1978,13 +1986,14 @@ async fn build_account_response(
                 Some(tavern_bgs::GetAuthorizedDataResponse::default().encode_to_vec())
             }
             method_id::account::GET_ACCOUNT_INFO => {
-                // GetAccountInfoResponse { info = AccountInfo }, populated
+                // GetAccountInfoResponseV2 { info = AccountInfoV2 },
+                // populated
                 // from the account row where the data exists. `country` is
                 // the stored alpha-3 code; `legal_region` reuses the
                 // account region (the row does not distinguish); there is
                 // no source for default_currency, ratings_board_minimum_age,
                 // or flags, so they stay unset.
-                let mut info = tavern_bgs::AccountInfo {
+                let mut info = tavern_bgs::AccountInfoV2 {
                     account_id: session._account_id,
                     home_region: None,
                     email: None,
@@ -2018,7 +2027,7 @@ async fn build_account_response(
                         _ => None,
                     };
                 }
-                let resp = tavern_bgs::GetAccountInfoResponse { info: Some(info) };
+                let resp = tavern_bgs::GetAccountInfoResponseV2 { info: Some(info) };
                 Some(resp.encode_to_vec())
             }
             method_id::account::GET_OPT_INS_V2 => {
@@ -2263,7 +2272,10 @@ async fn build_account_response(
             Some(resp.encode_to_vec())
         }
         method_id::account::GET_GAME_TIME_REMAINING_INFO => {
-            // GetGameTimeRemainingInfoResponse { minutes_remaining = 1 }
+            // GetGameTimeRemainingInfoResponse { game_time_remaining_info = 1 }
+            // wraps GameTimeRemainingInfo (1.13.2 and 1.14.4 descriptors
+            // agree). The pre-C1 handler sent the inner scalars at the
+            // top level — a shape no client descriptor defines.
             let minutes = session
                 .game_account_info
                 .first()
@@ -2277,24 +2289,135 @@ async fn build_account_response(
                 })
                 .unwrap_or(0);
             let resp = GetGameTimeRemainingInfoResponse {
-                minutes_remaining: Some(minutes as u32),
-                parental_daily_minutes_remaining: None,
-                parental_weekly_minutes_remaining: None,
+                game_time_remaining_info: Some(tavern_bgs::GameTimeRemainingInfo {
+                    minutes_remaining: Some(minutes as u32),
+                    parental_daily_minutes_remaining: None,
+                    parental_weekly_minutes_remaining: None,
+                }),
             };
             Some(resp.encode_to_vec())
         }
         method_id::account::GET_GAME_SESSION_INFO => {
-            // GetGameSessionInfo
-            let resp = GameSessionInfo {
-                session_count: Some(1),
+            // GetGameSessionInfoResponse { session_info = 2 } — the
+            // wrapper, not the bare GameSessionInfo the pre-C1 handler
+            // sent. Tavern has no session-data source (start time,
+            // benefactor, IGR), so the info is present but empty; the
+            // fabricated session_count matched no descriptor.
+            let resp = GetGameSessionInfoResponse {
+                session_info: Some(GameSessionInfo::default()),
             };
             Some(resp.encode_to_vec())
         }
-        // Subscribe(25), Unsubscribe(26), GetCAISInfo(35),
-        // GetAuthorizedData(37), GetSignedAccountState(44): NoData
+        method_id::account::IS_IGR_ADDRESS => {
+            // IsIgrAddress (1.13.2-1.14.3) returns NoData per the
+            // descriptor; Tavern has no IGR address model, so the
+            // NoData frame is the whole answer.
+            None
+        }
+        method_id::account::GET_CAIS_INFO => {
+            // GetCAISInfoResponse { cais_info = 1 } — no CAIS model in
+            // Tavern; valid empty response (cais_info unset). prost
+            // renders the acronym as `Cais`.
+            Some(tavern_bgs::GetCaisInfoResponse::default().encode_to_vec())
+        }
+        method_id::account::GET_AUTHORIZED_DATA => {
+            // GetAuthorizedDataResponse { repeated data = 1 } — no
+            // authorized-data source; valid empty.
+            Some(tavern_bgs::GetAuthorizedDataResponse::default().encode_to_vec())
+        }
+        method_id::account::GET_SIGNED_ACCOUNT_STATE => {
+            // GetSignedAccountStateResponse { token = 1 } — same REA
+            // principle as the v2 method 1: left unset.
+            Some(tavern_bgs::GetSignedAccountStateResponse::default().encode_to_vec())
+        }
+        method_id::account::GET_ACCOUNT_INFO_V1 => {
+            // GetAccountInfoResponse { account_info = 1 } (1.14.4+).
+            // Populate from the account row where the data exists;
+            // fields with no Tavern source (default_currency, ratings
+            // board age, parental/SMS/headless/employee/test flags,
+            // privacy setting) stay unset.
+            let requested = body.and_then(|b| {
+                tavern_bgs::GetAccountInfoRequest::decode(b)
+                    .ok()
+                    .and_then(|r| r.account_id)
+                    .map(|e| e.low as i64)
+            });
+            let account_id = requested.or(session._account_id.map(|a| a as i64));
+            let mut info = tavern_bgs::AccountInfo::default();
+            if let Some(id) = account_id
+                && let Some(account) = tavern_db::accounts::find_by_id(&state.db, id).await?
+            {
+                info.battle_tag = Some(account.battletag);
+                info.email = Some(account.email);
+                info.phone_number = account.mobile_number;
+                info.country = Some(account.country_code);
+                info.preferred_region = Some(account.region as u32);
+                info.birthdate = account.birth_date;
+                info.is_email_verified = Some(account.email_verified);
+                info.full_name = match (&account.first_name, &account.last_name) {
+                    (Some(first), Some(last)) => Some(format!("{first} {last}")),
+                    (Some(first), None) => Some(first.clone()),
+                    _ => None,
+                };
+            }
+            let resp = tavern_bgs::GetAccountInfoResponse {
+                account_info: Some(info),
+            };
+            Some(resp.encode_to_vec())
+        }
+        method_id::account::GET_ACCOUNT_PLATFORM_RESTRICTIONS_V1 => {
+            // GetAccountPlatformRestrictionsResponse { restriction_info
+            // = 1 } (1.14.4+). Tavern models no squelch or legal-country
+            // restrictions, so restriction_info stays unset — a valid
+            // empty response. Whether the client treats unset as "none"
+            // is a capture question (PLAN §C1).
+            Some(tavern_bgs::GetAccountPlatformRestrictionsResponse::default().encode_to_vec())
+        }
+        // Subscribe(25) and Unsubscribe(26) stay NoData: Unsubscribe
+        // returns NoData per the descriptor, and Subscribe's empty
+        // SubscriptionUpdateResponse is wire-identical to NoData.
         _ => None,
     })
 }
+// --- Resources (v1) ---
+
+/// Resources dispatch: GetTitleIcons (2, 1.14.4+) returns a valid empty
+/// title-icon list — Tavern serves no title content and the realm list
+/// does not reference title icons. Other methods keep the
+/// not-implemented behavior (no response frame).
+async fn handle_resources_service(
+    session: &BgsSession,
+    header: &Header,
+    method_id: u32,
+) -> anyhow::Result<Vec<Bytes>> {
+    if header.is_response.unwrap_or(false) {
+        return Ok(Vec::new());
+    }
+    match method_id {
+        method_id::resources::GET_TITLE_ICONS => {
+            let resp = tavern_bgs::GetTitleIconsResponse::default();
+            let resp_header = Header {
+                service_id: header.service_id,
+                method_id: header.method_id,
+                token: header.token,
+                service_hash: header.service_hash,
+                is_response: Some(true),
+                status: Some(0),
+                ..Default::default()
+            };
+            let frame = serialize_frame(&resp_header, Some(&resp.encode_to_vec()))?;
+            Ok(vec![frame])
+        }
+        _ => {
+            info!(
+                session_id = %session.id,
+                method_id, "Resources method not implemented"
+            );
+            Ok(Vec::new())
+        }
+    }
+}
+
 // --- SessionService (v2, desktop app) ---
 //
 // Shapes verified against the bna 2.50.6 session_service.proto,
@@ -3022,5 +3145,98 @@ mod tests {
         let note = tavern_bgs::SessionCreatedNotification::decode(body.as_ref()).unwrap();
         let key = note.session_key.expect("session key issued");
         assert_eq!(key.key.as_deref(), Some(&[9u8; 64][..]));
+    }
+
+    /// GetGameTimeRemainingInfoResponse wraps the inner message at
+    /// field 1 (1.13.2 and 1.14.4 descriptors agree); the pre-C1
+    /// top-level scalars matched no descriptor.
+    #[test]
+    fn game_time_remaining_info_is_wrapped() {
+        let resp = GetGameTimeRemainingInfoResponse {
+            game_time_remaining_info: Some(tavern_bgs::GameTimeRemainingInfo {
+                minutes_remaining: Some(42),
+                parental_daily_minutes_remaining: None,
+                parental_weekly_minutes_remaining: None,
+            }),
+        };
+        let mut buf = Vec::new();
+        resp.encode(&mut buf).unwrap();
+        // field 1 (message, wire type 2) -> 0x0a, length 2, then the
+        // inner minutes_remaining (field 1, varint) -> 0x08 0x2a.
+        assert_eq!(buf, vec![0x0a, 0x02, 0x08, 42]);
+        let decoded = GetGameTimeRemainingInfoResponse::decode(buf.as_slice()).unwrap();
+        assert_eq!(
+            decoded.game_time_remaining_info.unwrap().minutes_remaining,
+            Some(42)
+        );
+    }
+
+    /// GetGameSessionInfoResponse carries session_info at field 2 (not
+    /// 1); an empty GameSessionInfo encodes as field 2, length 0.
+    #[test]
+    fn game_session_info_response_uses_field_2() {
+        let resp = GetGameSessionInfoResponse {
+            session_info: Some(GameSessionInfo::default()),
+        };
+        let mut buf = Vec::new();
+        resp.encode(&mut buf).unwrap();
+        assert_eq!(buf, vec![0x12, 0x00]);
+    }
+
+    /// v1 AccountInfo field 1 is battle_tag (string, wire type 2); the
+    /// v2 AccountInfoV2 field 1 is account_id (varint). The two
+    /// messages must not be confused on the wire.
+    #[test]
+    fn account_info_v1_and_v2_field_1_differ() {
+        let v1 = tavern_bgs::AccountInfo {
+            battle_tag: Some("tag".to_string()),
+            ..Default::default()
+        };
+        let mut buf = Vec::new();
+        v1.encode(&mut buf).unwrap();
+        assert_eq!(buf, vec![0x0a, 0x03, b't', b'a', b'g']);
+
+        let v2 = tavern_bgs::AccountInfoV2 {
+            account_id: Some(1),
+            ..Default::default()
+        };
+        let mut buf = Vec::new();
+        v2.encode(&mut buf).unwrap();
+        assert_eq!(buf, vec![0x08, 0x01]);
+    }
+
+    /// GetTitleIcons (Resources 2, 1.14.4+) gets a response frame with
+    /// an empty title-icon list (the default response encodes to zero
+    /// bytes); other Resources methods get no frame.
+    #[tokio::test]
+    async fn resources_title_icons_empty_response() {
+        let session = BgsSession::new("sess-1".to_string(), Transport::Tcp);
+        let header = Header {
+            service_id: 1,
+            method_id: Some(method_id::resources::GET_TITLE_ICONS),
+            token: 0,
+            service_hash: Some(service_hash::RESOURCES_V1),
+            is_response: Some(false),
+            ..Default::default()
+        };
+        let frames =
+            handle_resources_service(&session, &header, method_id::resources::GET_TITLE_ICONS)
+                .await
+                .unwrap();
+        assert_eq!(frames.len(), 1);
+        let mut buf = BytesMut::from(frames[0].as_ref());
+        let parsed = parse_frame(&mut buf).unwrap().unwrap();
+        assert_eq!(parsed.header.is_response, Some(true));
+        assert_eq!(parsed.header.status, Some(0));
+        assert!(
+            parsed.body.is_none(),
+            "empty title-icon list encodes to no body bytes"
+        );
+
+        let frames =
+            handle_resources_service(&session, &header, method_id::resources::GET_CONTENT_HANDLE)
+                .await
+                .unwrap();
+        assert!(frames.is_empty());
     }
 }

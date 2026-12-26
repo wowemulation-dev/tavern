@@ -57,6 +57,8 @@ pub mod authentication_listener {
 /// AccountService (v1: 0x62DA0891, v2: 0x22DC2464).
 pub mod account {
     pub const RESOLVE_ACCOUNT: u32 = 13;
+    /// 1.13.2-1.14.3 only; returns NoData. Dropped in 1.14.4.
+    pub const IS_IGR_ADDRESS: u32 = 15;
     pub const SUBSCRIBE: u32 = 25;
     pub const UNSUBSCRIBE: u32 = 26;
     pub const GET_ACCOUNT_STATE: u32 = 30;
@@ -67,6 +69,10 @@ pub mod account {
     pub const GET_CAIS_INFO: u32 = 35;
     pub const GET_AUTHORIZED_DATA: u32 = 37;
     pub const GET_SIGNED_ACCOUNT_STATE: u32 = 44;
+    /// 1.14.4+ only (51829 descriptor); 1.13.2-1.14.3 do not have it.
+    pub const GET_ACCOUNT_INFO_V1: u32 = 45;
+    /// 1.14.4+ only; 1.13.2-1.14.3 do not have it.
+    pub const GET_ACCOUNT_PLATFORM_RESTRICTIONS_V1: u32 = 46;
     /// v2 AccountService (0x22DC2464) method ids — distinct numbering
     /// from the v1 service. Verified in the v2 client descriptors.
     pub const GET_SIGNED_ACCOUNT_STATE_V2: u32 = 1;
@@ -81,6 +87,13 @@ pub mod account {
     pub const GET_GAME_ACCOUNT_LINKS_V2: u32 = 108;
     pub const GET_GAME_ACCOUNT_INFO: u32 = 201;
     pub const GET_GAME_ACCOUNT_RESTRICTION: u32 = 203;
+}
+
+/// Resources (v1: 0xECBE75BA) — title icons. GetTitleIcons is 1.14.4+
+/// only; 1.13.2/1.14.3 carry GetContentHandle (1) alone.
+pub mod resources {
+    pub const GET_CONTENT_HANDLE: u32 = 1;
+    pub const GET_TITLE_ICONS: u32 = 2;
 }
 
 /// SessionService (v2: 0x7B37D770) — desktop app only.

@@ -25,6 +25,27 @@ message ContentHandle {
   optional string proto_url = 4;
 }
 
+// --- Resources (v1: 0xECBE75BA) ---
+//
+// GetTitleIcons is 1.14.4+ only (1.13.2/1.14.3 carry GetContentHandle
+// alone). Tavern serves no title content, so the handler returns an
+// empty title-icon list; the realm list does not reference title icons.
+
+message GetTitleIconsRequest {
+  repeated uint32 title_ids = 1 [packed = true];
+  optional uint32 usage = 2;
+  optional uint32 version = 3;
+}
+
+message TitleIconContentHandle {
+  optional uint32 title_id = 1;
+  optional ContentHandle content_handle = 2;
+}
+
+message GetTitleIconsResponse {
+  repeated TitleIconContentHandle title_icon_content_handles = 1;
+}
+
 // --- RPC frame header ---
 //
 // Authoritative wire format from protobuf-decompiler FileDescriptorProto
@@ -356,7 +377,9 @@ message GetSignedAccountStateRequest {}
 message GetSignedAccountStateResponse {
   // Unset by Tavern: what the client does with a signed state token is
   // unproven (REA/capture question — PLAN §A4). Sending battle_tag here
-  // asserted a meaning no descriptor or trace supports.
+  // asserted a meaning no descriptor or trace supports. The v1 line
+  // (1.13.2-1.15.8, method 44) has the identical shape; the v1 handler
+  // reuses this message.
   optional string token = 1;
 }
 
@@ -377,6 +400,9 @@ message GetAuthorizedDataRequest {
 }
 
 message GetAuthorizedDataResponse {
+  // The v1 line (1.13.2-1.15.8, method 37) has the identical shape
+  // (repeated account.v1.AuthorizedData, which matches account.v2
+  // AuthorizedData field-for-field); the v1 handler reuses this message.
   repeated AuthorizedData data = 1;
 }
 
@@ -417,7 +443,10 @@ message CAISPlayTimeInfo {
   optional uint64 last_heard_time_ms = 3;
 }
 
-message CAIS {
+// CAISV2 — bgs.protocol.account.v2.CAIS. Named with the V2 suffix
+// because the v1 line has its own CAIS (played_minutes/rested_minutes/
+// last_heard_time) with different field numbers.
+message CAISV2 {
   optional bool is_under_cais = 1;
   optional uint32 identity_verification = 2;
   optional CAISPlayTimeInfo play_time = 10;
@@ -426,7 +455,7 @@ message CAIS {
 message GetCAISRequest {}
 
 message GetCAISResponse {
-  optional CAIS cais = 1;
+  optional CAISV2 cais = 1;
 }
 
 message ParentalControlSchedule {
@@ -462,13 +491,14 @@ message GetGameAccountLinksResponse {
   optional GameAccountLinks links = 1;
 }
 
-message GetAccountInfoRequest {}
+message GetAccountInfoRequestV2 {}
 
-// AccountInfo — bgs.protocol.account.v2.AccountInfo
-// AccountInfo — bgs.protocol.account.v2.AccountInfo. Field 15
+// AccountInfoV2 — bgs.protocol.account.v2.AccountInfo. Field 15
 // (`age_verification`) exists in the descriptor but Tavern does not model
-// it; responses leave it unset (proto2-legal).
-message AccountInfo {
+// it; responses leave it unset (proto2-legal). The V2 suffix frees the
+// plain `AccountInfo` name for the v1 message (1.14.4+, different field
+// numbers).
+message AccountInfoV2 {
   optional uint64 account_id = 1;
   optional uint32 home_region = 2;
   optional string email = 3;
@@ -485,8 +515,8 @@ message AccountInfo {
   repeated uint32 flags = 14;
 }
 
-message GetAccountInfoResponse {
-  optional AccountInfo info = 1;
+message GetAccountInfoResponseV2 {
+  optional AccountInfoV2 info = 1;
 }
 
 // GameAccountInfo — bgs.protocol.account.v2.GameAccountInfo
@@ -726,14 +756,143 @@ message GetLicensesResponse {
   repeated AccountLicense licenses = 1;
 }
 
-message GetGameTimeRemainingInfoResponse {
+// GetGameTimeRemainingInfoResponse — field 1 wraps GameTimeRemainingInfo
+// (1.13.2 and 1.14.4 account_service.proto agree). The pre-C1 top-level
+// scalars matched no descriptor. The deprecated
+// seconds_remaining_until_kick = 4 is not modeled (tavern never sets
+// it; prost would mark it #[deprecated]).
+message GameTimeRemainingInfo {
   optional uint32 minutes_remaining = 1;
   optional uint32 parental_daily_minutes_remaining = 2;
   optional uint32 parental_weekly_minutes_remaining = 3;
 }
 
+message GetGameTimeRemainingInfoResponse {
+  optional GameTimeRemainingInfo game_time_remaining_info = 1;
+}
+
+// GameSessionInfo — account.v1.GameSessionInfo. 1.13.2 carries fields
+// 3-9; 1.14.4 adds platform_id = 10 and igr_paid = 11 (modeled as the
+// superset; 1.13.2 clients skip the unknown fields). The deprecated
+// start_time = 3 is not modeled. The pre-C1 tavern-invented
+// `session_count = 1` matched no descriptor.
 message GameSessionInfo {
-  optional uint32 session_count = 1;
+  optional GameSessionLocation location = 4;
+  optional bool has_benefactor = 5;
+  optional bool is_using_igr = 6;
+  optional bool parental_controls_active = 7;
+  optional uint64 start_time_sec = 8;
+  optional IgrId igr_id = 9;
+  optional fixed32 platform_id = 10;
+  optional bool igr_paid = 11;
+}
+
+message GameSessionLocation {
+  optional string ip_address = 1;
+  optional uint32 country = 2;
+  optional string city = 3;
+}
+
+// IgrId — account.v1.IgrId. The deprecated game_account = 1 oneof
+// member is not modeled.
+message IgrId {
+  oneof type {
+    fixed32 external_id = 2;
+    string uuid = 3;
+  }
+}
+
+message GetGameSessionInfoRequest {
+  optional EntityId entity_id = 1;
+}
+
+message GetGameSessionInfoResponse {
+  optional GameSessionInfo session_info = 2;
+}
+
+// --- v1 AccountService 15/35/37/44/45/46 ---
+//
+// 15 (IsIgrAddress) exists in 1.13.2-1.14.3 and returns NoData;
+// 1.14.4 drops it. 35/37/44 exist across the v1 line; tavern has no
+// CAIS/authorized-data/signed-state source and returns valid empty
+// responses (37/44 shapes are identical in v1 and v2 — the v2 messages
+// below serve both; 35 needs the v1 CAIS, which differs from the v2
+// CAISV2). 45/46 exist in 1.14.4+ only.
+
+// CAIS — account.v1.CAIS (1.13.2/1.14.4 account_types.proto). Distinct
+// from the v2 CAISV2 below.
+message CAIS {
+  optional uint32 played_minutes = 1;
+  optional uint32 rested_minutes = 2;
+  optional uint64 last_heard_time = 3;
+}
+
+message GetCAISInfoRequest {
+  optional EntityId entity_id = 1;
+}
+
+message GetCAISInfoResponse {
+  optional CAIS cais_info = 1;
+}
+
+message IsIgrAddressRequest {
+  optional string client_address = 1;
+  optional uint32 region = 2;
+}
+
+// v1 AccountInfo — account.v1.AccountInfo (1.14.4+ account_types.proto).
+// Distinct message from the v2 AccountInfoV2 below: different field
+// numbers and types. 1.13.2-1.14.3 do not have GetAccountInfo.
+message AccountInfo {
+  optional string battle_tag = 1;
+  optional string email = 2;
+  optional string phone_number = 3;
+  optional string full_name = 4;
+  optional string birthdate = 5;
+  optional string country = 6;
+  optional string default_currency = 7;
+  optional uint32 preferred_region = 8;
+  optional uint32 ratings_board_minimum_age = 9;
+  optional bool has_parental_control = 10;
+  optional bool is_email_verified = 11;
+  optional bool is_sms_protected = 12;
+  optional bool is_headless_account = 13;
+  optional bool is_employee = 14;
+  optional bool is_test_account = 15;
+  optional AccountPrivacySetting privacy_setting = 16;
+}
+
+message AccountPrivacySetting {
+  optional bool is_using_rid = 1;
+  optional bool is_visible_for_view_friends = 2;
+  optional bool is_hidden_from_friend_finder = 3;
+  optional bool only_allow_friend_whispers = 4;
+}
+
+message GetAccountInfoRequest {
+  optional EntityId account_id = 1;
+}
+
+message GetAccountInfoResponse {
+  optional AccountInfo account_info = 1;
+}
+
+message RestrictionStatus {
+  optional bool active = 1;
+  optional uint64 expiration_us = 2;
+}
+
+message AccountPlatformRestrictionInfo {
+  optional RestrictionStatus squelched = 2;
+  optional RestrictionStatus legal_country_feature_restrictions_applied = 3;
+}
+
+message GetAccountPlatformRestrictionsRequest {
+  optional EntityId account_id = 1;
+}
+
+message GetAccountPlatformRestrictionsResponse {
+  optional AccountPlatformRestrictionInfo restriction_info = 1;
 }
 
 // --- GameUtilitiesService (from game_utilities_service.proto) ---

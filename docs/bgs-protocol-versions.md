@@ -109,6 +109,15 @@ table. They are dead constants; remove them from `service_hash.rs` (see
 | VerifyWebCredentials | 7 | kept |
 | GenerateWebCredentials | 8 | kept |
 
+The 1.14.4+ removals are benign for Tavern: the client simply stops
+dispatching those ids, so the corresponding handler arms never fire on
+those builds — no handler removal is needed. `GenerateSSOToken` (5) is
+the notable one: 1.13.x-1.14.3 session restore uses it, while 1.14.4+
+restores through `VerifyWebCredentials` (7) / `GenerateWebCredentials`
+(8), both kept. The same removal set applies to 1.15.0-1.15.8 and
+3.4.3/4.4.2/5.5.3 (descriptor-verified in the per-build
+`account_service.proto`/`authentication_service.proto` outputs).
+
 ### v1 AuthenticationClient (verified in 1.13.2)
 
 | Function | ID | 1.14.4+ |
