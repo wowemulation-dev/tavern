@@ -80,6 +80,19 @@ pub const CLUB_MEMBERSHIP_SERVICE_V1: u32 = 0x94B94786;
 /// `bnet.protocol.club.v1.ClubMembershipListener`.
 pub const CLUB_MEMBERSHIP_LISTENER_V1: u32 = 0x2B34597B;
 
+// Binary-only service declarations: service-only .proto files are not
+// embedded in descriptor trees; hashes verified from bna 2.50.6/2.54.2
+// registration code and 1.14.0+ client routing keys (PLAN §E7).
+
+/// `bnet.protocol.club.v1.ClubService` — full club CRUD/stream service.
+pub const CLUB_SERVICE_V1: u32 = 0xE273DE0E;
+/// `bnet.protocol.club.v1.ClubListener` — club listener push service.
+pub const CLUB_LISTENER_V1: u32 = 0x80909D73;
+/// `bnet.protocol.notification.NotificationService` — legacy v1 service.
+pub const NOTIFICATION_SERVICE_V1_LEGACY: u32 = 0x0CBE3C43;
+/// `bnet.protocol.notification.NotificationListener` — legacy v1 push.
+pub const NOTIFICATION_LISTENER_V1_LEGACY: u32 = 0xE1CB2EA8;
+
 // Shared aliases (identical descriptors in v1 and v2).
 
 pub const CONNECTION_SERVICE: u32 = 0x65446991;
@@ -258,6 +271,26 @@ mod tests {
         assert_eq!(
             fnv1a_32("bnet.protocol.club.v1.ClubMembershipListener"),
             0x2B34597B
+        );
+    }
+
+    #[test]
+    fn binary_only_service_hashes() {
+        assert_eq!(
+            fnv1a_32("bnet.protocol.club.v1.ClubService"),
+            CLUB_SERVICE_V1
+        );
+        assert_eq!(
+            fnv1a_32("bnet.protocol.club.v1.ClubListener"),
+            CLUB_LISTENER_V1
+        );
+        assert_eq!(
+            fnv1a_32("bnet.protocol.notification.NotificationService"),
+            NOTIFICATION_SERVICE_V1_LEGACY
+        );
+        assert_eq!(
+            fnv1a_32("bnet.protocol.notification.NotificationListener"),
+            NOTIFICATION_LISTENER_V1_LEGACY
         );
     }
 

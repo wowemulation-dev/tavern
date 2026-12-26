@@ -303,6 +303,111 @@ pub mod club_membership_listener {
     pub const ON_STREAM_MENTION_ADVANCE_VIEW_TIME: u32 = 8;
 }
 
+/// ClubService v1 (0xE273DE0E) — binary-only service (bna + G1-G5
+/// routing keys; PLAN §E7). Method ids verified from bna 2.50.6
+/// registration code.
+pub mod club {
+    pub const SUBSCRIBE: u32 = 1;
+    pub const UNSUBSCRIBE: u32 = 2;
+    pub const CREATE: u32 = 3;
+    pub const DESTROY: u32 = 4;
+    pub const GET_DESCRIPTION: u32 = 5;
+    pub const GET_CLUB_TYPE: u32 = 6;
+    pub const UPDATE_CLUB_STATE: u32 = 7;
+    pub const UPDATE_CLUB_SETTINGS: u32 = 8;
+    pub const ADD_MEMBER: u32 = 0x1d;
+    pub const JOIN: u32 = 0x1e;
+    pub const LEAVE: u32 = 0x1f;
+    pub const KICK: u32 = 0x20;
+    pub const GET_MEMBER: u32 = 0x21;
+    pub const GET_MEMBERS: u32 = 0x22;
+    pub const UPDATE_MEMBER_STATE: u32 = 0x23;
+    pub const UPDATE_SUBSCRIBER_STATE: u32 = 0x24;
+    pub const ASSIGN_ROLE: u32 = 0x25;
+    pub const UNASSIGN_ROLE: u32 = 0x26;
+    pub const SEND_INVITATION: u32 = 0x32;
+    pub const ACCEPT_INVITATION: u32 = 0x33;
+    pub const DECLINE_INVITATION: u32 = 0x34;
+    pub const REVOKE_INVITATION: u32 = 0x35;
+    pub const GET_INVITATION: u32 = 0x36;
+    pub const GET_INVITATIONS: u32 = 0x37;
+    pub const SEND_SUGGESTION: u32 = 0x3c;
+    pub const ACCEPT_SUGGESTION: u32 = 0x3d;
+    pub const DECLINE_SUGGESTION: u32 = 0x3e;
+    pub const GET_SUGGESTION: u32 = 0x3f;
+    pub const GET_SUGGESTIONS: u32 = 0x40;
+    pub const CREATE_TICKET: u32 = 0x46;
+    pub const DESTROY_TICKET: u32 = 0x47;
+    pub const REDEEM_TICKET: u32 = 0x48;
+    pub const GET_TICKET: u32 = 0x49;
+    pub const GET_TICKETS: u32 = 0x4a;
+    pub const ADD_BAN: u32 = 0x50;
+    pub const REMOVE_BAN: u32 = 0x51;
+    pub const GET_BAN: u32 = 0x52;
+    pub const GET_BANS: u32 = 0x53;
+    pub const SUBSCRIBE_STREAM: u32 = 0x64;
+    pub const UNSUBSCRIBE_STREAM: u32 = 0x65;
+    pub const CREATE_STREAM: u32 = 0x66;
+    pub const DESTROY_STREAM: u32 = 0x67;
+    pub const GET_STREAM: u32 = 0x68;
+    pub const GET_STREAMS: u32 = 0x69;
+    pub const UPDATE_STREAM_STATE: u32 = 0x6a;
+    pub const SET_STREAM_FOCUS: u32 = 0x6b;
+    pub const GET_STREAM_VOICE_TOKEN: u32 = 0x6c;
+    pub const KICK_FROM_STREAM_VOICE: u32 = 0x6d;
+    pub const CREATE_MESSAGE: u32 = 0x96;
+    pub const DESTROY_MESSAGE: u32 = 0x97;
+    pub const EDIT_MESSAGE: u32 = 0x98;
+    pub const SET_MESSAGE_PINNED: u32 = 0x99;
+    pub const SET_TYPING_INDICATOR: u32 = 0x9a;
+    pub const ADVANCE_STREAM_VIEW_TIME: u32 = 0x9b;
+    pub const GET_STREAM_HISTORY: u32 = 0x9c;
+    pub const GET_STREAM_MESSAGE: u32 = 0x9d;
+}
+
+/// ClubListener v1 (0x80909D73) — binary-only push service (S→C),
+/// bna + G1-G5 routing keys; PLAN §E7.
+pub mod club_listener {
+    pub const ON_SUBSCRIBE: u32 = 1;
+    pub const ON_UNSUBSCRIBE: u32 = 2;
+    pub const ON_STATE_CHANGED: u32 = 3;
+    pub const ON_SETTINGS_CHANGED: u32 = 4;
+    pub const ON_MEMBER_ADDED: u32 = 0x1e;
+    pub const ON_MEMBER_REMOVED: u32 = 0x1f;
+    pub const ON_MEMBER_STATE_CHANGED: u32 = 0x20;
+    pub const ON_SUBSCRIBER_STATE_CHANGED: u32 = 0x21;
+    pub const ON_MEMBER_ROLE_CHANGED: u32 = 0x22;
+    pub const ON_INVITATION_ADDED: u32 = 0x32;
+    pub const ON_INVITATION_REMOVED: u32 = 0x33;
+    pub const ON_SUGGESTION_ADDED: u32 = 0x46;
+    pub const ON_SUGGESTION_REMOVED: u32 = 0x47;
+    pub const ON_STREAM_ADDED: u32 = 0x64;
+    pub const ON_STREAM_REMOVED: u32 = 0x65;
+    pub const ON_STREAM_STATE_CHANGED: u32 = 0x66;
+    pub const ON_STREAM_MESSAGE_ADDED: u32 = 0x96;
+    pub const ON_STREAM_MESSAGE_UPDATED: u32 = 0x98;
+    pub const ON_STREAM_TYPING_INDICATOR: u32 = 0x99;
+    pub const ON_STREAM_UNREAD_INDICATOR: u32 = 0x9a;
+    pub const ON_STREAM_ADVANCE_VIEW_TIME: u32 = 0x9b;
+}
+
+/// Legacy NotificationService v1 (0x0CBE3C43) — binary-only legacy
+/// service; registered with plain method ids (no 0x40000000 routing flag).
+/// bna and G1-G3 routing keys; PLAN §E7.
+pub mod notification_v1 {
+    pub const SEND_NOTIFICATION: u32 = 1;
+    pub const SUBSCRIBE: u32 = 6;
+    pub const UNSUBSCRIBE: u32 = 7;
+    pub const PUBLISH: u32 = 8;
+}
+
+/// Legacy NotificationListener v1 (0xE1CB2EA8) — binary-only push.
+/// OnNotificationReceived uses routing key 0x80000001 (not 0xC0000000).
+/// bna and G1-G3 routing keys; PLAN §E7.
+pub mod notification_listener_v1 {
+    pub const ON_NOTIFICATION_RECEIVED: u32 = 1;
+}
+
 /// ReportService v1 (0x7CAF61C9) — v1 game client (G0-G2).
 pub mod report_v1 {
     pub const SEND_REPORT: u32 = 1;

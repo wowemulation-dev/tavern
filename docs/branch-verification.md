@@ -233,7 +233,9 @@ remaining E4 work is behavioral depth plus the postponed capture-dependent
 items in PLAN §A/D2. REA analysis of bna 2.50.6/2.54.2 also found four
 service-only proto declarations that the descriptor extraction omits
 (ClubService, ClubListener, notification v1 NotificationService/Listener):
-actual total 50 services, tracked in PLAN §E7.
+actual total 50 services. Their constants, method-id tables, and dispatch
+stubs are registered; handlers remain tracked in PLAN §E7 (verifier reports
+50 services: 46 implemented, 4 known-not-implemented).
 
 ## 7. Findings ledger
 

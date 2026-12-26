@@ -966,12 +966,12 @@ Ribbit/TACT/CDN stays in cascette-rs — this plan does not duplicate it.
   non-exact, 0 failures).
 - Unit tests per handler; synthetic client flows for each new service;
   descriptor-shape tests matching this plan's generation matrix.
-  **Status:** 138 tests pass across the workspace (handler flows for every
+  **Status:** 139 tests pass across the workspace (handler flows for every
   service area, BGS frame/descriptor shape tests, endpoint inventory tests).
-  **Pending §E7:** the coverage gate currently reads only descriptors; it
-  does not see the four service-only proto declarations that are not
-  embedded in clients (ClubService, ClubListener, notification v1
-  NotificationService/Listener).
+  **§E7:** the verifier now carries a manual binary-only-service table for
+  the four service-only proto declarations that descriptors cannot prove
+  (ClubService, ClubListener, legacy notification NotificationService and
+  NotificationListener).
 - Endpoint inventory tests: every host in the E5 table resolves to a
   Tavern handler or is documented as out of scope. **Status:** tests in
   `crates/tavern-account/tests/infra_endpoints.rs` cover Nydus paths, CN
@@ -1168,16 +1168,17 @@ targets before implementation:
 
 Work:
 
-- **Four service constants and method-id tables (REA-gated):** add the
-  four hashes + FNV tests and method-id modules (ClubService 56,
-  ClubListener 21, legacy NotificationService 4, legacy
-  NotificationListener 1); extend the verifier with a manual
-  binary-only-service list because descriptors cannot prove these service
-  declarations. First prove each method's request/response binding from
-  bna RTTI/registration code and game-client call sites; record any
-  unresolved binding instead of guessing it. Legacy notification v1
-  Subscribe/Unsubscribe/Publish payload/reply types are explicitly
-  unverified and must be established before those arms are implemented.
+- **Four service constants and method-id tables (REA-gated) — landed
+  2026-12-26:** added the four service hashes + FNV tests (`CLUB_SERVICE_V1`
+  `0xE273DE0E`, `CLUB_LISTENER_V1` `0x80909D73`,
+  `NOTIFICATION_SERVICE_V1_LEGACY` `0x0CBE3C43`,
+  `NOTIFICATION_LISTENER_V1_LEGACY` `0xE1CB2EA8`), method-id modules
+  (ClubService 56, ClubListener 21, legacy NotificationService 4, legacy
+  NotificationListener 1), dispatch arms (known-not-implemented logs), and
+  the verifier's manual binary-only-service table + dispatch check. Method
+  request/response bindings are **not** yet audited for every method; legacy
+  notification v1 Subscribe/Unsubscribe/Publish payload/reply types remain
+  unverified and those arms must not be implemented until proven.
 - **ClubService/ClubListener:** implement only after the per-method
   binding audit above; start with the methods bna actually calls/listens
   to (50 outbound, 21 listener notifications) and the existing imported

@@ -53,6 +53,76 @@ SCALARS = {
 }
 LABELS = {1: "optional", 2: "required", 3: "repeated"}
 
+# Binary-only BGS services: the service-only .proto declarations are not
+# embedded in any descriptor tree. Hashes and method ids are verified from
+# bna 2.50.6/2.54.2 registration code and client routing-key immediates
+# (PLAN §E7). Keep these tables in sync with service_hash.rs/method_id.rs;
+# descriptor-based checks cannot prove them.
+BINARY_ONLY_SERVICES = {
+    "bnet.protocol.club.v1.ClubService": {
+        "hash": 0xE273DE0E,
+        "methods": [
+            ("Subscribe", 1), ("Unsubscribe", 2), ("Create", 3),
+            ("Destroy", 4), ("GetDescription", 5), ("GetClubType", 6),
+            ("UpdateClubState", 7), ("UpdateClubSettings", 8),
+            ("AddMember", 0x1D), ("Join", 0x1E), ("Leave", 0x1F),
+            ("Kick", 0x20), ("GetMember", 0x21), ("GetMembers", 0x22),
+            ("UpdateMemberState", 0x23), ("UpdateSubscriberState", 0x24),
+            ("AssignRole", 0x25), ("UnassignRole", 0x26),
+            ("SendInvitation", 0x32), ("AcceptInvitation", 0x33),
+            ("DeclineInvitation", 0x34), ("RevokeInvitation", 0x35),
+            ("GetInvitation", 0x36), ("GetInvitations", 0x37),
+            ("SendSuggestion", 0x3C), ("AcceptSuggestion", 0x3D),
+            ("DeclineSuggestion", 0x3E), ("GetSuggestion", 0x3F),
+            ("GetSuggestions", 0x40), ("CreateTicket", 0x46),
+            ("DestroyTicket", 0x47), ("RedeemTicket", 0x48),
+            ("GetTicket", 0x49), ("GetTickets", 0x4A),
+            ("AddBan", 0x50), ("RemoveBan", 0x51), ("GetBan", 0x52),
+            ("GetBans", 0x53), ("SubscribeStream", 0x64),
+            ("UnsubscribeStream", 0x65), ("CreateStream", 0x66),
+            ("DestroyStream", 0x67), ("GetStream", 0x68),
+            ("GetStreams", 0x69), ("UpdateStreamState", 0x6A),
+            ("SetStreamFocus", 0x6B), ("GetStreamVoiceToken", 0x6C),
+            ("KickFromStreamVoice", 0x6D), ("CreateMessage", 0x96),
+            ("DestroyMessage", 0x97), ("EditMessage", 0x98),
+            ("SetMessagePinned", 0x99), ("SetTypingIndicator", 0x9A),
+            ("AdvanceStreamViewTime", 0x9B), ("GetStreamHistory", 0x9C),
+            ("GetStreamMessage", 0x9D),
+        ],
+    },
+    "bnet.protocol.club.v1.ClubListener": {
+        "hash": 0x80909D73,
+        "methods": [
+            ("OnSubscribe", 1), ("OnUnsubscribe", 2),
+            ("OnStateChanged", 3), ("OnSettingsChanged", 4),
+            ("OnMemberAdded", 0x1E), ("OnMemberRemoved", 0x1F),
+            ("OnMemberStateChanged", 0x20),
+            ("OnSubscriberStateChanged", 0x21),
+            ("OnMemberRoleChanged", 0x22), ("OnInvitationAdded", 0x32),
+            ("OnInvitationRemoved", 0x33), ("OnSuggestionAdded", 0x46),
+            ("OnSuggestionRemoved", 0x47), ("OnStreamAdded", 0x64),
+            ("OnStreamRemoved", 0x65), ("OnStreamStateChanged", 0x66),
+            ("OnStreamMessageAdded", 0x96),
+            ("OnStreamMessageUpdated", 0x98),
+            ("OnStreamTypingIndicator", 0x99),
+            ("OnStreamUnreadIndicator", 0x9A),
+            ("OnStreamAdvanceViewTime", 0x9B),
+        ],
+    },
+    "bnet.protocol.notification.NotificationService": {
+        "hash": 0x0CBE3C43,
+        "methods": [
+            ("SendNotification", 1), ("Subscribe", 6),
+            ("Unsubscribe", 7), ("Publish", 8),
+        ],
+    },
+    "bnet.protocol.notification.NotificationListener": {
+        "hash": 0xE1CB2EA8,
+        "methods": [("OnNotificationReceived", 1)],
+    },
+}
+
+
 
 # ----------------------------- wire helpers -----------------------------
 def read_varint(b, i):
@@ -260,6 +330,13 @@ def check_service_hashes(builds):
         for s in b.services:
             if s["hash"]:
                 known.setdefault(s["hash"], set()).add(bn)
+    known_names = {
+        s["descriptor_name"] for b in builds.values() for s in b.services
+        if s["descriptor_name"]
+    }
+    for dn, info in BINARY_ONLY_SERVICES.items():
+        known.setdefault(info["hash"], set()).add("binary-only-rea")
+        known_names.add(dn)
     failures = 0
     for i, line in enumerate(lines):
         m = re.match(r'\s*pub const (\w+): u32 = 0x([0-9A-Fa-f]+);', line)
@@ -278,7 +355,7 @@ def check_service_hashes(builds):
                 dn = mm.group(1)
                 break
         if dn and fnv1a_32(dn) == val:
-            if dn not in {s["descriptor_name"] for b in builds.values() for s in b.services}:
+            if dn not in known_names:
                 print(f"FAIL {name} 0x{val:08X}: {dn} not in any client")
                 failures += 1
         # else: alias without a matching doc comment; the value is in `known`
@@ -328,6 +405,10 @@ def check_method_ids(builds):
         "user_manager_notify": [0xBC872C22],
         "club_membership": [0x94B94786],
         "club_membership_listener": [0x2B34597B],
+        "club": [0xE273DE0E],
+        "club_listener": [0x80909D73],
+        "notification_v1": [0x0CBE3C43],
+        "notification_listener_v1": [0xE1CB2EA8],
         "channel": [0x798D39D1],
         "channel_listener": [0x1AE52686],
         "channel_membership": [0x7E525E99],
@@ -349,6 +430,10 @@ def check_method_ids(builds):
                 if s["hash"] in hashes:
                     for meth in s["methods"]:
                         rpcs.setdefault((s["descriptor_name"], meth["id"]), meth["name"])
+        for dn, info in BINARY_ONLY_SERVICES.items():
+            if info["hash"] in hashes:
+                for name, mid in info["methods"]:
+                    rpcs.setdefault((dn, mid), name)
         for cname, cid in consts:
             want = "".join(p.capitalize() for p in cname.lower().split("_"))
             for suffix in ("V1", "V2"):
@@ -525,6 +610,8 @@ def check_service_dispatch(builds):
         for s in b.services:
             if s["hash"]:
                 client_hashes.setdefault(s["hash"], set()).add(bn)
+    for info in BINARY_ONLY_SERVICES.values():
+        client_hashes.setdefault(info["hash"], set()).add("binary-only-rea")
     implemented = known = 0
     failures = 0
     for h in sorted(client_hashes):

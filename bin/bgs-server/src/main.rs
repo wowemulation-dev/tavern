@@ -634,6 +634,22 @@ pub async fn dispatch_frame(
             );
             Ok(Vec::new())
         }
+        // ClubService — binary-only service (PLAN §E7; not implemented).
+        service_hash::CLUB_SERVICE_V1 => {
+            info!(
+                session_id = %session.id,
+                method_id, "ClubService not implemented (PLAN §E7)"
+            );
+            Ok(Vec::new())
+        }
+        // ClubListener — binary-only push service (S→C only; not implemented).
+        service_hash::CLUB_LISTENER_V1 => {
+            info!(
+                session_id = %session.id,
+                method_id, "ClubListener not implemented (PLAN §E7)"
+            );
+            Ok(Vec::new())
+        }
         // Presence — v1 game client (G0-G3).
         service_hash::PRESENCE_SERVICE_V1 => {
             handle_presence_v1_service(state, session, header, method_id, body).await
@@ -758,6 +774,26 @@ pub async fn dispatch_frame(
             info!(
                 session_id = %session.id,
                 method_id, "NotificationListener (S→C, ignoring)"
+            );
+            Ok(Vec::new())
+        }
+        // Legacy Notification v1 — binary-only service (PLAN §E7; not
+        // implemented).
+        service_hash::NOTIFICATION_SERVICE_V1_LEGACY => {
+            info!(
+                session_id = %session.id,
+                method_id,
+                "legacy NotificationService v1 not implemented (PLAN §E7)"
+            );
+            Ok(Vec::new())
+        }
+        // Legacy NotificationListener v1 — binary-only push service (S→C
+        // only; not implemented).
+        service_hash::NOTIFICATION_LISTENER_V1_LEGACY => {
+            info!(
+                session_id = %session.id,
+                method_id,
+                "legacy NotificationListener v1 not implemented (PLAN §E7)"
             );
             Ok(Vec::new())
         }
