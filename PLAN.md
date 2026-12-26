@@ -880,8 +880,9 @@ and storage per service before implementing.
 
 - All 32 descriptor-backed G6 BGS services: every service now has a Tavern
   handler or push sender (E1-E3); four binary-only G6 services are listed
-  in §E7; **Channel v2 behavioral depth landed 2026-12-26**:
-  in-memory channels keyed by ChannelId.id, members, messages, channel
+  in §E7 (follow the §E7 REA gate for any behavioral-depth change);
+  **Channel v2 behavioral depth landed 2026-12-26**: in-memory channels
+  keyed by ChannelId.id, members, messages, channel
   and membership subscriptions, invitations, roles, member attributes,
   suggestions; ChannelListener/ChannelMembershipListener pushes; disconnect
   cleanup extended. **ClubMembership behavioral depth landed 2026-12-26**:
@@ -1138,28 +1139,71 @@ NotificationListener (0xE1CB2EA8): 1 OnNotificationReceived
     GetGameAccountState, GetGameTimeRemainingInfo, GetAuthorizedData, and
     SubscriptionUpdate (Subscribe/Unsubscribe).
 
+#### REA gate for implementation
+
+Every §E7 code change — and every remaining E3/E4 behavioral-depth change —
+must verify the specific service against the client/tool generation it
+targets before implementation:
+
+1. **Name the evidence target.** Record the exact build/tool binary and its
+   SHA-256 (representative descriptor tree per generation, plus bna 2.50.6
+   and, where relevant, bna 2.54.2/macOS 2.50.6).
+2. **Prove the wire contract.** Verify service hash, method ID, request
+   message, response message, field numbers/labels/oneofs, and whether the
+   client actually instantiates the send path or listener. Use embedded
+   descriptors plus REA strings/RTTI/registration code/call sites; do not
+   infer request/response pairings from method names, message names,
+   management prose, or another generation.
+3. **Do not invent unproven fields.** If a method binding, response field,
+   or reply semantic cannot be proved in a client/tool binary, leave it
+   unimplemented/unset and record the open question here; do not fabricate
+   fields, replies, or behavior.
+4. **Pin the result.** Add descriptor-shape/method/hash/handler tests that
+   match the verified shapes and update `docs/bgs-service-map.md` with the
+   generation result.
+5. **Closure rule.** Mark a work item landed only when the REA check, code,
+   tests, and docs are complete. Capture-only details stay open until
+   captured; a bounded scan or timeout is recorded as unverified, never as
+   absence.
+
 Work:
 
-- Add the four service constants + FNV tests and method-id modules
-  (ClubService 56, ClubListener 21, legacy NotificationService 4,
-  legacy NotificationListener 1); extend the verifier's service-dispatch
-  table with a manual binary-only-service list because descriptors cannot
-  prove these service declarations.
-- Implement ClubService/ClubListener with the existing club message
-  shapes (currently imported but no handler); extend the in-memory club
-  backend beyond ClubMembership (streams, members, invitations,
-  suggestions, tickets, bans, messages, voice tokens).
-- Implement legacy notification v1 handlers (`SendNotification` with
-  `Notification`, Subscribe/Unsubscribe/Publish, `OnNotificationReceived`
-  on `0xE1CB2EA8` with routing key `0x80000001`), keeping v2 notification
-  behavior intact; gate generation-specific behavior by service hash, not
-  by guessing dialect.
-- Update `docs/bgs-service-map.md`: total 50 services, G6 36 services /
-  251 methods, note the descriptor blind spot for service-only protos,
-  and the G1-G3 extra legacy notification v1 presence vs G4-G5 absence.
+- **Four service constants and method-id tables (REA-gated):** add the
+  four hashes + FNV tests and method-id modules (ClubService 56,
+  ClubListener 21, legacy NotificationService 4, legacy
+  NotificationListener 1); extend the verifier with a manual
+  binary-only-service list because descriptors cannot prove these service
+  declarations. First prove each method's request/response binding from
+  bna RTTI/registration code and game-client call sites; record any
+  unresolved binding instead of guessing it. Legacy notification v1
+  Subscribe/Unsubscribe/Publish payload/reply types are explicitly
+  unverified and must be established before those arms are implemented.
+- **ClubService/ClubListener:** implement only after the per-method
+  binding audit above; start with the methods bna actually calls/listens
+  to (50 outbound, 21 listener notifications) and the existing imported
+  club message shapes. Derive reply/state behavior from bna response
+  handling and logs where present; server semantics without client
+  evidence stay open and documented.
+- **Legacy notification v1:** implement `SendNotification` and
+  `OnNotificationReceived` with the proven v1 `Notification` message and
+  `0xE1CB2EA8`/`0x80000001` routing; add Subscribe/Unsubscribe/Publish
+  only after their request/reply types are proven via REA. Keep v2
+  notification behavior intact; dispatch by service hash, not guessed
+  dialect.
+- **Per-generation shape audit:** use REA and the per-build descriptors to
+  resolve the 12 known non-exact message deltas and record exact
+  generation supersets; do not keep only "matches at least one build"
+  claims for newly implemented shapes.
+- **G0 and client-side usage:** establish whether 1.13.x (G0) uses
+  ClubService/ClubListener and legacy notification v1 by inspecting a
+  decrypted 1.13.x binary with REA (or record the REA import/timeout
+  blocker); keep the G0 row open until then. Update
+  `docs/bgs-service-map.md`: total 50 services, G6 36 services / 251
+  methods, descriptor blind spot, G1-G3 legacy notification v1 presence
+  vs G4-G5 absence.
 - Re-run the verifier and add descriptor-shape tests for the binary-only
-  services' method tables; add a note that G0 (1.13.x) service usage is
-  not established by the routing-key scan.
+  services' method tables; keep REA evidence identifiers/offsets with the
+  landed rows.
 
 ## Out of scope
 
