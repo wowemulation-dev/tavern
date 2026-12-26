@@ -551,7 +551,11 @@ SelectGameAccount_DEPRECATED).
   mapped to the RE-derived `V1_60_1_70245` opcode module (721 SMSG names);
   descriptor identity vs 70245 was proven in the §A extraction. The edits
   sit in the working tree on top of the in-progress RE-generation pass and
-  are deliberately uncommitted — they land with that pass.
+  are deliberately uncommitted — they land with that pass. **Mismatch
+  found 2026-12-26:** the 71619 binary moved its high-range SMSG dispatch
+  one composite channel up (see next item), so the 70245 0x46xxxx values
+  are wrong for 71619 and must not be relied on until a 71619 table is
+  derived.
 - `V1_60_1_69876` uses a guessed opcode table and handlers fall back to
   `V12_0_0_65390`; binary-verify the 1.60.1 table. **Partially verified
   2026-12-26** — no new REA session needed: the existing decoded-70245
@@ -561,14 +565,31 @@ SelectGameAccount_DEPRECATED).
   matches exactly** in both directions, and naming is value-based
   (`gen_named.py`), so the match is independent confirmation; the 189
   unnamed binary cases appear nowhere in the module (no false claims).
-  The 70245 and 69876 modules are identical on this set. **Still open**:
-  the ~1711 non-0x46 entries (CMSG 0x3E/0x3F/0x42/0x44/0x2D/0x2F, SMSG
-  0x4C/0x52/0x5F/0x65/0x66/0x68) have no RE coverage — channel structure
-  matches the v2 generation (1.15.9) but only ~19% value overlap — and
-  the `V12_0_0_65390` handler fallback is unverified at the handler level
-  (the RE case→builder map is the material for that check). Boundaries
-  recorded in the module header comment (WPP `8380f1b6f`) and the 70245
-  index cross-check note (management, local-only).
+  The 70245 and 69876 modules are identical on this set.
+  **71619 opcode-space check (2026-12-26):** the pinned Forever binary
+  (`_forever_/Wow.exe` SHA-256
+  `5cda28855d7bed2f5668f3b40e2c201aa4a725b764b2f3f16189a2316c9fcb59`,
+  Eidolon-decoded image SHA-256
+  `8c00f90c1a1142ea011d07238172e8299e0987cc39540995d88599cc36fae795`)
+  has high-range SMSG dispatch base `0x470000`, range `0x38E` (911
+  distinct slots), table `0x14067a92c`, switch prologue `0x14066c120`
+  (`add r9d, 0xFFB90000; cmp r9d, 0x38E`). Case index 1 (`0x470001`)
+  builds the `SMSG_AUTH_RESPONSE` payload (uint32 result + success/queue
+  bits) matching the 70245 name mapping. This matches management's
+  independently decoded 71346 result (base `0x470000`, 911 slots) and
+  differs from 70245's documented base `0x460000` / 910 slots. Therefore
+  the current 71619 -> `V1_60_1_70245` opcode registration (0x46xxxx
+  values) matches **zero** 71619 high-range SMSG opcodes; a 71619 table
+  must be reconstructed from the binary case→builder map, not by a
+  mechanical `+0x10000` shift (V12_1_7.71138 names are reordered, only
+  97/720 indices match 70245). **Still open:** the ~1711 non-0x46 entries
+  (CMSG 0x3E/0x3F/0x42/0x44/0x2D/0x2F, SMSG 0x4C/0x52/0x5F/0x65/0x66/
+  0x68) have no RE coverage — channel structure matches the v2 generation
+  (1.15.9) but only ~19% value overlap — and the `V12_0_0_65390` handler
+  fallback is unverified at the handler level (the RE case→builder map is
+  the material for that check). Boundaries recorded in the module header
+  comment (WPP `8380f1b6f`) and the 70245 index cross-check note
+  (management, local-only); WPP working-tree edits stay uncommitted.
 - ~~Dedicated `V1_14_2_42597` and `V1_14_3_49821` modules are still needed.~~
   **Done**: both modules exist and are wired (`9d696369d` binary-verified
   42597 table, `4c22275f1` binary-aligned 49821 table); the plan item was
