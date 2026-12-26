@@ -1990,6 +1990,32 @@ message NotificationReceivedNotification {
   repeated Notification notifications = 1;
 }
 
+// --- Legacy notification v1 (G1-G3 + bna desktop; binary-only services) ---
+//
+// NotificationService 0x0CBE3C43 / NotificationListener 0xE1CB2EA8 are
+// binary-only services (PLAN §E7). `Notification` collides with the v2
+// message and `Target` with PublicationListener's Target; suffix the v1
+// shapes and make Subscription point at TargetV1. Shapes from the bna
+// 2.50.6 `notification_types.proto` descriptor (v1 package); required
+// target_id/type match the client descriptor.
+
+message TargetV1 {
+  optional TargetIdentity identity = 1;
+  optional string type = 2;
+}
+
+message NotificationV1 {
+  optional EntityId sender_id = 1;
+  required EntityId target_id = 2;
+  required string type = 3;
+  repeated Attribute attribute = 4;
+  optional EntityId sender_account_id = 5;
+  optional EntityId target_account_id = 6;
+  optional string sender_battle_tag = 7;
+  optional string target_battle_tag = 8;
+  optional Identity forwarding_identity = 10;
+}
+
 // --- BlockList v1 (v2 game clients + desktop, G3-G6) ---
 //
 // BlockListService (0x8E8F5FB0) and BlockListListener (0xB5DD8A75).
@@ -5001,7 +5027,7 @@ message SubscriberStateOptions {
 }
 
 message Subscription {
-  repeated Target target = 1;
+  repeated TargetV1 target = 1;
   optional Identity subscriber = 2;
   optional bool delivery_required = 3;
 }

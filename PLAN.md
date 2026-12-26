@@ -114,7 +114,7 @@ as the items below land.
 | GameUtilities other methods | 1.14+: Register/UnregisterUtilities keyed to v1 hash with 1.14.0 shapes (`UnregisterUtilities` is NO_RESPONSE); `GetAllValuesForAttribute` (10) handled, empty list | `GetAllValuesForAttribute` (2) handled, empty list | same |
 | Session service | n/a | n/a | create/restore/destroy + methods 4-6 implemented on bna 2.50.6 schemas; `OnSessionCreated`/`OnSessionDestroyed` pushes on `0xBCA72135`; clean destroy (D2 step 5) capture-pending |
 | Queue pushes | done (methods 12/13) | v2 shapes implemented (`LogonQueueUpdateNotification` on method 2, NoData end on method 3, dialect listener hash); admission policy undecided (no opt-in bit in `LogonRequestV2`), capture-unverified | same shared path |
-| BGS services (46 descriptor-backed; 50 total after §E7) | Presence/Friends/Report v1/v2-legacy/UserManager/ClubMembership v1 implemented (in-memory membership state/settings/mentions) | Presence/Friends/Whisper/Notification/BlockList/Report v3/ClubMembership implemented; binary-only ClubService/ClubListener (see §E7) | 32 descriptor-backed G6 services have handlers or push senders; channel v2 + club membership have in-memory backends; 4 binary-only services remain unimplemented (§E7) |
+| BGS services (46 descriptor-backed; 50 total after §E7) | Presence/Friends/Report v1/v2-legacy/UserManager/ClubMembership v1 implemented (in-memory membership state/settings/mentions) | Presence/Friends/Whisper/Notification/BlockList/Report v3/ClubMembership implemented; legacy notification v1 SendNotification/OnNotificationReceived implemented; ClubService/ClubListener pending (§E7) | 32 descriptor-backed G6 services have handlers or push senders; channel v2 + club membership have in-memory backends; ClubService/ClubListener remain unimplemented (§E7) |
 
 ## A. v2 game client: remaining work (P0)
 
@@ -967,10 +967,10 @@ Ribbit/TACT/CDN stays in cascette-rs — this plan does not duplicate it.
   non-exact, 0 failures).
 - Unit tests per handler; synthetic client flows for each new service;
   descriptor-shape tests matching this plan's generation matrix.
-  **Status:** 139 tests pass across the workspace (handler flows for every
+  **Status:** 140 tests pass across the workspace (handler flows for every
   service area, BGS frame/descriptor shape tests, endpoint inventory tests).
-  **§E7:** the verifier now carries a manual binary-only-service table for
-  the four service-only proto declarations that descriptors cannot prove
+  **§E7:** the verifier carries a manual binary-only-service table for the
+  four service-only proto declarations that descriptors cannot prove
   (ClubService, ClubListener, legacy notification NotificationService and
   NotificationListener).
 - Endpoint inventory tests: every host in the E5 table resolves to a
@@ -1140,6 +1140,45 @@ NotificationListener (0xE1CB2EA8): 1 OnNotificationReceived
     GetGameAccountState, GetGameTimeRemainingInfo, GetAuthorizedData, and
     SubscriptionUpdate (Subscribe/Unsubscribe).
 
+#### Binding audit (2026-12-26, REA evidence)
+
+- **ClubService (50/56 outbound methods proven):** bna 2.50.6
+  `SendOnBnetThread` RTTI provides request -> response pairs for 50
+  methods. Non-NoData responses verified:
+  `CreateRequest -> CreateResponse`,
+  `CreateMessageRequest -> CreateMessageResponse`,
+  `CreateStreamRequest -> CreateStreamResponse`,
+  `CreateTicketRequest -> CreateTicketResponse`,
+  `DestroyMessageRequest -> DestroyMessageResponse`,
+  `EditMessageRequest -> EditMessageResponse`,
+  `GetBanRequest -> GetBanResponse`, `GetBansRequest -> GetBansResponse`,
+  `GetClubTypeRequest -> GetClubTypeResponse`,
+  `GetDescriptionRequest -> GetDescriptionResponse`,
+  `GetInvitationsRequest -> GetInvitationsResponse`,
+  `GetMembersRequest -> GetMembersResponse`,
+  `GetStreamHistoryRequest -> GetStreamHistoryResponse`,
+  `GetStreamMessageRequest -> GetStreamMessageResponse`,
+  `GetStreamVoiceTokenRequest -> GetStreamVoiceTokenResponse`,
+  `GetStreamsRequest -> GetStreamsResponse`,
+  `GetSuggestionsRequest -> GetSuggestionsResponse`,
+  `GetTicketRequest -> GetTicketResponse`,
+  `GetTicketsRequest -> GetTicketsResponse`; the remaining observed
+  methods take the matching `*Request` and use RPCStatus-only (NoData)
+  replies. **Unproven bindings stay unimplemented:** AddMember (0x1d),
+  GetMember (0x21), GetInvitation (0x36), GetSuggestion (0x3f), GetStream
+  (0x68), SetMessagePinned (0x99) — no client/tool call site found.
+- **ClubListener (21/21 proven):** all 21 `*Notification` message types
+  from `club_notification.proto` are subscribed by bna
+  `ListenOnBnetThread` and map to the listener method ids in `method_id`.
+- **Legacy notification v1:** `SendNotification` (1) takes the v1
+  `Notification` message and has an RPCStatus-only (NoData) reply;
+  `OnNotificationReceived` (1) pushes the v1 `Notification` message.
+  Added the collision shapes `NotificationV1` and `TargetV1` (exact
+  matches to the bna 2.50.6 `notification_types.proto` descriptor) and
+  corrected `Subscription.target` to `TargetV1`. Subscribe (6),
+  Unsubscribe (7), and Publish (8) bindings remain unproven and are
+  intentionally not implemented.
+
 #### REA gate for implementation
 
 Every §E7 code change — and every remaining E3/E4 behavioral-depth change —
@@ -1180,22 +1219,26 @@ Work:
   request/response bindings are **not** yet audited for every method; legacy
   notification v1 Subscribe/Unsubscribe/Publish payload/reply types remain
   unverified and those arms must not be implemented until proven.
-- **ClubService/ClubListener:** implement only after the per-method
-  binding audit above; start with the methods bna actually calls/listens
-  to (50 outbound, 21 listener notifications) and the existing imported
-  club message shapes. Derive reply/state behavior from bna response
-  handling and logs where present; server semantics without client
-  evidence stay open and documented.
-- **Legacy notification v1:** implement `SendNotification` and
-  `OnNotificationReceived` with the proven v1 `Notification` message and
-  `0xE1CB2EA8`/`0x80000001` routing; add Subscribe/Unsubscribe/Publish
-  only after their request/reply types are proven via REA. Keep v2
-  notification behavior intact; dispatch by service hash, not guessed
-  dialect.
+- **ClubService/ClubListener:** per-method binding audit is done (see
+  above: 50/56 outbound + 21/21 listener notifications proven; 6
+  outbound bindings unproven). Implement only the proven methods with the
+  imported club message shapes; leave AddMember/GetMember/GetInvitation/
+  GetSuggestion/GetStream/SetMessagePinned unimplemented and documented.
+  Derive reply/state behavior from bna response handling and logs where
+  present; server semantics without client evidence stay open.
+- **Legacy notification v1 — partially landed 2026-12-26:** implemented
+  `SendNotification` and `OnNotificationReceived` with the proven v1
+  `NotificationV1`/`TargetV1` shapes and `0xE1CB2EA8`/`0x80000001`
+  routing; relay targets `target_account_id.low` to the active session and
+  replies NoData. Subscribe/Unsubscribe/Publish remain unimplemented until
+  their payload/reply types are proven via REA. Keep v2 notification
+  behavior intact; dispatch by service hash, not guessed dialect.
 - **Per-generation shape audit:** use REA and the per-build descriptors to
   resolve the 12 known non-exact message deltas and record exact
   generation supersets; do not keep only "matches at least one build"
-  claims for newly implemented shapes.
+  claims for newly implemented shapes. New collision shapes
+  `NotificationV1`/`TargetV1` are exact matches in bna 2.50.6 and now
+  count in the 742-message/730-exact verifier totals.
 - **G0 and client-side usage:** establish whether 1.13.x (G0) uses
   ClubService/ClubListener and legacy notification v1 by inspecting a
   decrypted 1.13.x binary with REA (or record the REA import/timeout

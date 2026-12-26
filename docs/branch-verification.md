@@ -234,8 +234,10 @@ items in PLAN §A/D2. REA analysis of bna 2.50.6/2.54.2 also found four
 service-only proto declarations that the descriptor extraction omits
 (ClubService, ClubListener, notification v1 NotificationService/Listener):
 actual total 50 services. Their constants, method-id tables, and dispatch
-stubs are registered; handlers remain tracked in PLAN §E7 (verifier reports
-50 services: 46 implemented, 4 known-not-implemented).
+stubs are registered; legacy notification v1 SendNotification/
+OnNotificationReceived are implemented, while ClubService/ClubListener
+handlers remain tracked in PLAN §E7 (verifier reports 50 services: 48
+implemented, 2 known-not-implemented).
 
 ## 7. Findings ledger
 

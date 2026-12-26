@@ -13,11 +13,13 @@ with `cd load-test && uv run python ../dev/verify_bgs_protos.py --service-map`.
 > `bnet.protocol.notification.NotificationService` (`0x0CBE3C43`, 4), and
 > `NotificationListener` (`0xE1CB2EA8`, 1). Actual totals are **50 services**
 > (not 46); G6 bna registers **36 services / 251 methods** (not 32 / 169).
-> The four hashes and method-id tables are now registered in
-> `service_hash.rs`/`method_id.rs` with dispatch stubs (known-not-implemented);
-> their handlers remain pending per `PLAN.md` §E7. The tables below remain
-> descriptor-derived; see §E7 for verified method ids, generation presence,
-> and remaining work.
+> The four hashes and method-id tables are registered in
+> `service_hash.rs`/`method_id.rs`. Legacy notification v1
+> `SendNotification`/`OnNotificationReceived` are implemented;
+> ClubService/ClubListener remain known-not-implemented dispatch stubs per
+> `PLAN.md` §E7 (50 services: 48 implemented, 2 known-not-implemented).
+> The tables below remain descriptor-derived; see §E7 for verified method
+> ids, generation presence, and remaining work.
 
 ## Generations
 
@@ -207,18 +209,20 @@ table (only code references to `.proto` names).
   Resources (`GetTitleIcons` empty list and `GetContentHandle` empty
   `ContentHandle`),
   ChallengeNotify/AccountNotify (logged/ignored).
-- **Known, not implemented:** 4 binary-only services have constants,
-  method-id tables, and dispatch stubs but no handlers yet — ClubService
-  (`0xE273DE0E`, 56), ClubListener (`0x80909D73`, 21), legacy
-  NotificationService (`0x0CBE3C43`, 4), and legacy NotificationListener
-  (`0xE1CB2EA8`, 1). Descriptor-backed 46 services all have a handler or
-  push sender (empty-state/no-backend services noted above).
+- **Known, not implemented:** 2 binary-only services still have dispatch
+  stubs only — ClubService (`0xE273DE0E`, 56) and ClubListener
+  (`0x80909D73`, 21); six unproven ClubService method bindings stay open.
+  Legacy notification v1 (`0x0CBE3C43`/`0xE1CB2EA8`) implements
+  SendNotification/OnNotificationReceived; Subscribe/Unsubscribe/Publish
+  remain unverified/unimplemented. Descriptor-backed 46 services all have
+  a handler or push sender (empty-state/no-backend services noted above).
 - **No constant:** none — 50 BGS service hashes have constants (46
   descriptor-backed + 4 binary-only from REA); `report.v2.ReportService`
   `0x3A4218FB` and the 12 desktop-only ones were added in PLAN §E1. Gap
   detail in [branch-verification.md](branch-verification.md) §6.
 - **Message coverage:** all 650 distinct client BGS message simple names
-  are covered by `crates/tavern-bgs/proto/bgs.proto` (740 messages
+  are covered by `crates/tavern-bgs/proto/bgs.proto` (742 messages
   including collision aliases); `dev/verify_bgs_protos.py` reports
-  650/650 covered, 0 missing, 50/50 services dispatched (46 implemented,
-  4 known-not-implemented).
+  650/650 covered, 0 missing, 742 tavern messages (730 exact, 12 known
+  pre-existing non-exact), 50/50 services dispatched (48 implemented,
+  2 known-not-implemented).

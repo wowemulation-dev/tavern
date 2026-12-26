@@ -65,17 +65,17 @@ use tavern_bgs::{
     LogonQueueUpdateRequest, LogonRecord, LogonRequest, LogonRequestV2, LogonResult, Member,
     MemberAddedNotification, MemberAttributeChangedNotification, MemberDescriptionV2, MemberId,
     MemberRemovedNotification, MemberRoleChangedNotification, MessageId, MessageOrigin,
-    Notification, NotificationReceivedNotification, OperationType, OwnershipRequest,
-    PassExternalBlockListRequest, PresenceField, PresenceFieldKey, PresenceFieldState,
-    PresenceState, PresenceStateUpdatedNotification, PrivacyLevelChangedNotification, ProcessId,
-    PublicChannelType, QueryRequest, QueryRequestV2, QueryRequestV3, QueryResponse,
-    QueryResponseV2, QueryResponseV3, ReceivedInvitation, ReceivedInvitationAddedNotificationV2,
-    ReceivedInvitationAddedNotificationV3, ReceivedInvitationRemovedNotificationV2,
-    ReceivedInvitationRemovedNotificationV3, ReceivedInvitationV2, RecentPlayer,
-    RecentPlayerRemovedAssignment, RecentPlayerV2, RecentPlayersAddedNotification,
-    RecentPlayersAddedNotificationV2, RecentPlayersRemovedNotification,
-    RecentPlayersRemovedNotificationV2, RecentPlayersState, RemoveFriendRequest,
-    RemoveFriendRequestV2, RemoveLabelRequest, RemoveStreamMentionsRequest,
+    Notification, NotificationReceivedNotification, NotificationV1, OperationType,
+    OwnershipRequest, PassExternalBlockListRequest, PresenceField, PresenceFieldKey,
+    PresenceFieldState, PresenceState, PresenceStateUpdatedNotification,
+    PrivacyLevelChangedNotification, ProcessId, PublicChannelType, QueryRequest, QueryRequestV2,
+    QueryRequestV3, QueryResponse, QueryResponseV2, QueryResponseV3, ReceivedInvitation,
+    ReceivedInvitationAddedNotificationV2, ReceivedInvitationAddedNotificationV3,
+    ReceivedInvitationRemovedNotificationV2, ReceivedInvitationRemovedNotificationV3,
+    ReceivedInvitationV2, RecentPlayer, RecentPlayerRemovedAssignment, RecentPlayerV2,
+    RecentPlayersAddedNotification, RecentPlayersAddedNotificationV2,
+    RecentPlayersRemovedNotification, RecentPlayersRemovedNotificationV2, RecentPlayersState,
+    RemoveFriendRequest, RemoveFriendRequestV2, RemoveLabelRequest, RemoveStreamMentionsRequest,
     RemovedFriendAssignment, RemovedInvitationAssignment, RenameLabelRequest,
     ResolveAccountResponse, RestoreSessionRequest, RestoreSessionResponse, RevokeInvitationRequest,
     RevokeInvitationRequestV2, RevokeInvitationRequestV3, SendInvitationRequest,
@@ -777,23 +777,18 @@ pub async fn dispatch_frame(
             );
             Ok(Vec::new())
         }
-        // Legacy Notification v1 — binary-only service (PLAN §E7; not
-        // implemented).
+        // Legacy NotificationService v1 — binary-only service (PLAN §E7).
+        // SendNotification is verified; Subscribe/Unsubscribe/Publish
+        // request/response bindings remain unproven.
         service_hash::NOTIFICATION_SERVICE_V1_LEGACY => {
-            info!(
-                session_id = %session.id,
-                method_id,
-                "legacy NotificationService v1 not implemented (PLAN §E7)"
-            );
-            Ok(Vec::new())
+            handle_notification_v1_service(state, session, header, method_id, body).await
         }
         // Legacy NotificationListener v1 — binary-only push service (S→C
-        // only; not implemented).
+        // only); OnNotificationReceived is sent by the handler.
         service_hash::NOTIFICATION_LISTENER_V1_LEGACY => {
             info!(
                 session_id = %session.id,
-                method_id,
-                "legacy NotificationListener v1 not implemented (PLAN §E7)"
+                method_id, "legacy NotificationListener v1 (S→C, ignoring)"
             );
             Ok(Vec::new())
         }
@@ -7846,6 +7841,97 @@ fn notification_listener_frame(method: u32, body: &impl prost::Message) -> anyho
     serialize_frame(&hdr, Some(&body.encode_to_vec())).map_err(Into::into)
 }
 
+// --- Legacy Notification v1 (G1-G3 + desktop) ---
+
+/// Legacy NotificationListener v1 push frame (`0xE1CB2EA8`, S→C).
+/// OnNotificationReceived uses routing key 0x80000001, not the direct
+/// listener 0xC0000000 prefix. Body is the v1 `Notification` message.
+fn notification_listener_v1_frame(body: &impl prost::Message) -> anyhow::Result<Bytes> {
+    let hdr = Header {
+        service_id: 1,
+        method_id: Some(method_id::notification_listener_v1::ON_NOTIFICATION_RECEIVED),
+        token: 0,
+        service_hash: Some(service_hash::NOTIFICATION_LISTENER_V1_LEGACY),
+        is_response: Some(false),
+        ..Default::default()
+    };
+    serialize_frame(&hdr, Some(&body.encode_to_vec())).map_err(Into::into)
+}
+
+/// Legacy NotificationService v1 dispatch (`0x0CBE3C43`).
+///
+/// `SendNotification` (1) is the only method proven by REA (bna
+/// `SendNotificationV1` sends a v1 `Notification` and expects an RPC
+/// status reply). Subscribe (6)/Unsubscribe (7)/Publish (8) bindings are
+/// unproven and intentionally left unimplemented (PLAN §E7).
+async fn handle_notification_v1_service(
+    state: &Arc<BgsState>,
+    session: &mut BgsSession,
+    header: &Header,
+    method_id: u32,
+    body: Option<&[u8]>,
+) -> anyhow::Result<Vec<Bytes>> {
+    if header.is_response.unwrap_or(false) {
+        return Ok(Vec::new());
+    }
+    let resp_header = Header {
+        service_id: header.service_id,
+        method_id: header.method_id,
+        token: header.token,
+        service_hash: header.service_hash,
+        is_response: Some(true),
+        status: Some(0),
+        ..Default::default()
+    };
+    let Some(_account_id) = session._account_id else {
+        warn!(
+            session_id = %session.id,
+            "legacy NotificationService request before authentication"
+        );
+        return Ok(Vec::new());
+    };
+    match method_id {
+        method_id::notification_v1::SEND_NOTIFICATION => {
+            let note = if let Some(b) = body {
+                NotificationV1::decode(b)?
+            } else {
+                warn!(
+                    session_id = %session.id,
+                    "legacy Notification SendNotification with empty body"
+                );
+                return Ok(vec![serialize_frame(&resp_header, None)?]);
+            };
+            let target = note
+                .target_account_id
+                .map(|id| id.low)
+                .filter(|id| *id != 0);
+            let mut frames = vec![serialize_frame(&resp_header, None)?];
+            if let Some(target) = target
+                && let Some(session_id) = state
+                    .active_accounts
+                    .get(&target)
+                    .map(|r| r.value().clone())
+            {
+                let frame = notification_listener_v1_frame(&note)?;
+                if session_id == session.id {
+                    frames.push(frame);
+                } else if let Some(tx) = state.push_channels.get(session_id.as_str()) {
+                    let _ = tx.send(frame);
+                }
+            }
+            Ok(frames)
+        }
+        _ => {
+            warn!(
+                session_id = %session.id,
+                method_id,
+                "legacy NotificationService v1 method binding unverified (PLAN §E7); ignoring"
+            );
+            Ok(Vec::new())
+        }
+    }
+}
+
 /// NotificationService v2 dispatch (`0xF8E1EB98`, G4-G6).
 ///
 /// SendNotification builds the Notification from the authenticated
@@ -9719,6 +9805,85 @@ mod tests {
             parsed.header.method_id,
             Some(method_id::notification_listener::ON_NOTIFICATION_RECEIVED)
         );
+    }
+    fn legacy_notification_header(method: u32) -> Header {
+        Header {
+            service_id: 1,
+            method_id: Some(method),
+            token: 0,
+            service_hash: Some(service_hash::NOTIFICATION_SERVICE_V1_LEGACY),
+            is_response: Some(false),
+            ..Default::default()
+        }
+    }
+
+    /// Legacy NotificationService v1: SendNotification relays the v1
+    /// Notification body to the target session on the legacy listener
+    /// (hash 0xE1CB2EA8, method 1) and acknowledges with NoData; the
+    /// unproven Subscribe/Unsubscribe/Publish bindings do nothing.
+    #[tokio::test]
+    async fn legacy_notification_send_reaches_target_listener() {
+        let (state, mut a, _b, mut b_rx) = friends_state_with_sessions();
+        let note = NotificationV1 {
+            sender_id: None,
+            target_id: EntityId { high: 0, low: 7 },
+            r#type: "FriendRequestId".to_string(),
+            attribute: vec![Attribute {
+                name: "k".to_string(),
+                value: Variant {
+                    string_value: Some("v".to_string()),
+                    ..Default::default()
+                },
+            }],
+            sender_account_id: Some(EntityId { high: 0, low: 42 }),
+            target_account_id: Some(EntityId { high: 0, low: 7 }),
+            sender_battle_tag: None,
+            target_battle_tag: None,
+            forwarding_identity: None,
+        };
+        let frames = handle_notification_v1_service(
+            &state,
+            &mut a,
+            &legacy_notification_header(method_id::notification_v1::SEND_NOTIFICATION),
+            method_id::notification_v1::SEND_NOTIFICATION,
+            Some(&note.encode_to_vec()),
+        )
+        .await
+        .unwrap();
+        assert_eq!(frames.len(), 1, "NoData response; B gets push via channel");
+        let mut buf = BytesMut::from(frames[0].as_ref());
+        let parsed = parse_frame(&mut buf).unwrap().unwrap();
+        assert_eq!(parsed.header.is_response, Some(true));
+        assert_eq!(parsed.header.status, Some(0));
+
+        let pushed = b_rx.try_recv().expect("B got OnNotificationReceived");
+        let mut buf = BytesMut::from(pushed.as_ref());
+        let parsed = parse_frame(&mut buf).unwrap().unwrap();
+        assert_eq!(
+            parsed.header.service_hash,
+            Some(service_hash::NOTIFICATION_LISTENER_V1_LEGACY)
+        );
+        assert_eq!(
+            parsed.header.method_id,
+            Some(method_id::notification_listener_v1::ON_NOTIFICATION_RECEIVED)
+        );
+        assert_eq!(parsed.header.is_response, Some(false));
+        let relayed = NotificationV1::decode(parsed.body.unwrap()).unwrap();
+        assert_eq!(relayed.r#type, "FriendRequestId");
+        assert_eq!(relayed.target_account_id.unwrap().low, 7);
+        assert_eq!(relayed.attribute.len(), 1);
+
+        // Unverified v1 method gets no fabricated reply.
+        let frames = handle_notification_v1_service(
+            &state,
+            &mut a,
+            &legacy_notification_header(method_id::notification_v1::SUBSCRIBE),
+            method_id::notification_v1::SUBSCRIBE,
+            None,
+        )
+        .await
+        .unwrap();
+        assert!(frames.is_empty());
     }
     fn block_list_header(method: u32) -> Header {
         Header {
