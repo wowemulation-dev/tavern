@@ -30,9 +30,12 @@ open-source World of Warcraft server components. It is independent of, and not
 affiliated with, Blizzard Entertainment.
 
 > **Status:** Actively developed. Three runnable services:
-> br> `oauth-server`, `account-server`, and `bgs-server`. The protocol surface
-> br> (browser login, game-client login, OAuth/OIDC, BGS v1/v2 transport, desktop
-> br> app SSO) is functional. See [`docs/plan.md`](docs/plan.md).
+> `oauth-server`, `account-server`, and `bgs-server`. Browser login,
+> game-client login, OAuth/OIDC, BGS v1/v2 transport, and desktop app SSO are
+> implemented; the v1 game-client path is live-verified against 1.13.2. The
+> v2 game-client dialect (1.15.9+, 1.60.1.x Forever, 5.5.4+) is
+> descriptor-verified and pending live validation; see [`PLAN.md`](PLAN.md)
+> for the active work list.
 
 ## Supported Client Builds
 
@@ -51,6 +54,12 @@ are in scope; later builds and other client lines are not.
 Build numbers are the values reported by the client at its login screen and
 catalogued at [warcraft.wiki.gg][public-builds].
 
+In addition to the retired-build cutoffs above, Tavern carries the BGS v2
+game-client dialect used by 1.15.9+, 1.60.1.x (Forever), and 5.5.4+, plus the
+v2 desktop-app dialect used by bna 2.50.6. Protocol facts are in
+[`docs/bgs-protocol-versions.md`](docs/bgs-protocol-versions.md); remaining
+work is in [`PLAN.md`](PLAN.md).
+
 ## What It Preserves
 
 The Tavern exists to keep the retired client builds listed above playable.
@@ -59,17 +68,14 @@ current live offerings; the Tavern preserves them.
 
 The Tavern does not target, and is not intended for use with:
 
-- Any build above the cutoffs listed in
-  [Supported Client Builds](#supported-client-builds).
-- Any client version Blizzard currently serves. As of June 2026, that includes
-  Classic Era (1.15.x), the Wrath-based Titan Reforged service (3.80.x), Mists
-  of Pandaria Classic (5.5.x), the Burning Crusade Classic Anniversary Edition
-  (2.5.5), and retail World of Warcraft / Midnight (12.0.x).
+- Builds above the retired-build cutoffs other than the BGS v2 dialect
+  clients listed above.
 - Live Blizzard services or any environment where Blizzard currently provides
   authentication.
 
-The intent is preservation of retired client builds, not circumvention of any
-active commercial offering.
+The intent is preservation of retired client builds and the protocol
+interoperability work for the dialect clients listed above, not circumvention
+of any active commercial offering.
 
 ## What It Provides
 
@@ -103,17 +109,26 @@ account database.
 
 ### bgs-server — Battle.net Game Service Transport
 
-- **Dual protocol**: BGS v1 (raw TCP, port 1119) for 1.13.x, WebSocket BGS v2
-  (port 8119) for 1.14.x+ and desktop app
-- **Auto-detection**: v2 service hashes detected on first dispatch frame
+- **Transports**: raw TCP/TLS port 1119 with WoW banner + Aurora RPC for
+  game clients; WebSocket port 8119 (`v1.rpc.battle.net`) for the desktop app
+- **Three dialects**: v1 game client (1.13.0-1.15.8, 2.5.3, 3.4.3, 4.4.2,
+  5.5.3, auth hash `0x0DECFC01`), v2 game client (1.15.9+, 1.60.1.x, 5.5.4+,
+  auth hash `0xC02F8216`), and v2 desktop app (WebSocket, same v2 auth family)
+- **Dialect detection**: service hashes select the dialect on dispatch
+  (`V1Game`, `V2Game`, `V2Desktop`); v2 auth is shared and refined by the
+  session/account/game-utilities hashes and transport
 - **Binary RPC framing**: 2-byte BE header size + protobuf Header + body
-- **Service dispatch**: ConnectionService (Connect/ForceDisconnect),
-  AuthenticationService (Logon/VerifyWebCredentials/GenerateSSOToken),
-  GameUtilitiesService (realm list, character count), AccountService
-- **ForceDisconnect**: session-duplicate (57) and server-shutdown (86) error
+- **v1 dispatch**: ConnectionService, AuthenticationServer (Logon,
+  VerifyWebCredentials, GenerateSSOToken, GenerateWebCredentials),
+  GameUtilities (ProcessClientRequest realm list/join), AccountService
+- **v2 dispatch**: ConnectionService, AuthenticationService/Listener
+  (LogonRequestV2, OnExternalChallenge, VerifyAuthToken, GenerateAuthToken,
+  LogonCompleteNotification), GameUtilities ProcessTask, AccountService,
+  SessionService (desktop)
+- **ForceDisconnect**: session-duplicate (60) and server-shutdown (92) error
   codes with `DisconnectNotification` body
-- **Login queue**: FIFO dequeue with periodic position updates (both
-  protocol versions)
+- **Login queue**: FIFO dequeue with periodic position updates; v2 wire shape
+  is being fixed in [`PLAN.md`](PLAN.md) §A3
 - **Per-account sessions**: DashMap tracking, auto-kick on duplicate login
 - **Graceful shutdown**: SIGTERM handler broadcasts ForceDisconnect, drains
   connections, flushes metrics
@@ -134,7 +149,8 @@ account database.
 ### Development Tools
 
 - `uv`-managed Python project in `load-test/`
-- `bgs-client.py`: end-to-end BGS test client (logon, restore, character flow)
+- `bgs-client.py`: end-to-end BGS v1 test client (logon, restore, character
+  flow); v2 flows are tracked in [`PLAN.md`](PLAN.md) §D1
 - `bgs-queue-test.py`: concurrent login queue stress test
 - `login-harness.py`: SRP login load test with latency percentiles
 - `seed-loadtest-accounts.py`: mass account generator for scale testing
@@ -143,9 +159,7 @@ account database.
 ### Out of Scope
 
 - Game world, realm emulation, and gameplay systems
-  xPm
-- Any client version Blizzard currently serves, or any build above the
-  supported cutoffs
+- Live Blizzard services, or any build above the supported cutoffs
 
 ## How It Works
 
@@ -153,10 +167,11 @@ Tavern runs three services sharing one Postgres account database:
 
 - `oauth-server` at `oauth.wowemu.dev` — OAuth/OIDC endpoints. Access tokens
   are RS256 JWTs. Refresh tokens are opaque and stored.
-- `account-server` at `account.wowemu.dev` — Browser login, game-client bnet
-  login, account registration, management API, and the dashboard SPA.
-- `bgs-server` (BGS v1/v2 transport) — WebSocket RPC for the desktop app
-  and Agent-driven logins, plus raw TCP for 1.13.x game clients.
+- `account-server` at `account.wowemu.dev` — Browser login, game-client
+  login (HTTP `/client/login/external`, web SRP, `/bnetserver/login/`),
+  account registration, management API, and the dashboard SPA.
+- `bgs-server` — BGS v1/v2 transport: raw TCP/TLS port 1119 for game clients
+  (v1 and v2) and WebSocket port 8119 for the v2 desktop app.
 
 ## For Developers
 
@@ -223,12 +238,14 @@ DATABASE_URL=postgres://tavern:tavern@localhost:5432/tavern \
 INSECURE_COOKIES=1 DATABASE_URL=postgres://tavern:tavern@localhost:5432/tavern \
   cargo run -p account-server
 
-# BGS transport (default 127.0.0.1:8119; no database needed)
-cargo run -p bgs-server
+# BGS transport (default TCP 127.0.0.1:1119, WS 127.0.0.1:8119)
+DATABASE_URL=postgres://tavern:tavern@localhost:5432/tavern \
+  cargo run -p bgs-server
 ```
 
-`oauth-server` and `account-server` need `DATABASE_URL` and run migrations on
-startup. `bgs-server` is stateless (sessions held in memory) and does not.
+All three services need `DATABASE_URL` and run migrations on startup;
+`bgs-server` holds live sessions in memory and uses the database for ticket
+and v2 auth-token validation.
 
 The oauth-server ships with a demo signing key at `keys/signing.pem`.
 It logs a warning if used in production — see `keys/README.md` for how

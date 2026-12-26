@@ -1,16 +1,20 @@
 # BGS Protocol Version Support
 
-> **Status:** the v1 dialect is implemented and verified against a live
-> 1.13.2 client. 1.14.x through 1.15.8 and 5.5.3 speak the same dialect
-> but are untested end to end. One known divergence: 1.14.4.51829 drops
-> `AuthenticationServer` methods 2 through 6, so `GenerateSSOToken` (5) is
-> gone for that build and session restore must use the
-> Generate/VerifyWebCredentials path (8/7). The v2 **game client** dialect
-> (1.15.9, 1.60.1, 5.5.4) is **not** implemented. The v2 **desktop app**
-> dialect is partially implemented and is a different protocol.
+> **Status:** (updated 2026-12-26) the v1 dialect is implemented and verified
+> against a live 1.13.2 client. 1.14.x through 1.15.8 and 5.5.3 speak the same
+> dialect but are untested end to end. Known v1 method drift is listed under
+> [v1 method deltas](#v1-method-deltas). The v2 **game client** dialect
+> (1.15.9, 1.60.1, 5.5.4) has a descriptor-based implementation landed
+> (commits `b64011f`, `53b38ef`, `01d6af9`, `e2379bb`) but is not live-verified
+> and still has protocol gaps listed in [`PLAN.md`](../PLAN.md) §A. The v2
+> **desktop app** dialect is partially implemented and has its own session
+> service, tracked in `PLAN.md` §B.
 >
 > Protocol facts and proof: `management/src/reverse-engineering/
-> wow-classic/bgs-dialects.md`. Everything below is a summary.
+> wow-classic/bgs-dialects.md`, `v2-capture-run.md`, and the canonical
+> per-build schemas in `protobuf-decompiler/output/<build>/bgs/low/pb/client/`.
+> Desktop schemas come from `management/src/reverse-engineering/battle.net/
+> bna/2.50.6/16125/proto/`. Everything below is a summary.
 
 ## Three dialects, not two
 
@@ -19,14 +23,14 @@ The boundary is not "1.13/1.14 versus 2.x". It is:
 | Dialect | Clients | Auth service hash | Transport |
 | --- | --- | --- | --- |
 | v1 game client | 1.13.0 – 1.15.8, 2.5.3, 3.4.3, 4.4.2, 5.5.3 | `0x0DECFC01` | WoW banner + Aurora frames |
-| v2 game client | 1.15.9+, 1.60.1.x, 5.5.4+ | `0xC02F8216` | same framing (unverified) |
+| v2 game client | 1.15.9+, 1.60.1.x, 5.5.4+ | `0xC02F8216` | same raw TCP/TLS 1119, post-TLS framing unverified |
 | v2 desktop app (Phoenix) | Battle.net Agent/desktop | `0xC02F8216` | WebSocket |
 
-Tavern's existing "v2" code was built from the desktop app's routing
-table (`bna 2.50.6`). It therefore has the right auth service hash for
-v2 game clients by accident (`0xC02F8216` is shared) but the wrong
-messages, wrong account hash, wrong game-utilities hash, and wrong
-realm RPC.
+The v2 game client set starts at 1.15.9.69722, 1.60.1.70009, and
+5.5.4.70032. 1.14.x and 1.15.0–1.15.8 are **v1** clients. Tavern's older
+"v2" code was built from the desktop app's routing table (bna 2.50.6); it
+therefore shared the right auth service hash with v2 game clients by accident
+but had the wrong messages, account hash, game-utilities hash, and realm RPC.
 
 ## Service hashes
 
@@ -84,53 +88,122 @@ WebSocket transport, and the Phoenix app-level RPCs.
 `0xA64D6CAC` (`...game_utilities.GameUtilitiesService`),
 `0x7E9859A3` / `0xBC27D188` (`bnet.protocol.session.v2.*` without the
 `.client` segment), and `0x7F55071D` / `0x55776BBA` / `0x98F9BD46`
+(`bnet.protocol.authentication.AuthenticationService` /
+`.AuthenticationListener` / `bnet.protocol.account.AccountListener`)
 match no service in the examined clients or the bna 2.50.6 routing
-table. They are dead or unverified constants.
+table. They are dead constants; remove them from `service_hash.rs` (see
+`PLAN.md` §A6).
 
 ## Method IDs
 
 ### v1 AuthenticationServer (verified in 1.13.2)
 
-| Function | ID |
-| --- | --- |
-| Logon | 1 |
-| GenerateSSOToken | 5 |
-| SelectGameAccount | 6 |
-| VerifyWebCredentials | 7 |
-| GenerateWebCredentials | 8 |
+| Function | ID | 1.14.4+ |
+| --- | --- | --- |
+| Logon | 1 | kept |
+| ModuleNotify | 2 | removed |
+| ModuleMessage | 3 | removed |
+| SelectGameAccount_DEPRECATED | 4 | removed |
+| GenerateSSOToken | 5 | removed |
+| SelectGameAccount | 6 | removed (never dispatched by the client) |
+| VerifyWebCredentials | 7 | kept |
+| GenerateWebCredentials | 8 | kept |
 
 ### v1 AuthenticationClient (verified in 1.13.2)
 
-| Function | ID |
-| --- | --- |
-| OnLogonComplete | 5 |
-| OnLogonUpdate | 10 |
-| OnVersionInfoUpdated | 11 |
-| OnLogonQueueUpdate | 12 |
-| OnLogonQueueEnd | 13 |
-| OnGameAccountSelected | 14 |
+| Function | ID | 1.14.4+ |
+| --- | --- | --- |
+| OnModuleLoad | 1 | removed |
+| OnModuleMessage | 2 | removed |
+| OnServerStateChange | 4 | kept |
+| OnLogonComplete | 5 | kept |
+| OnMemModuleLoad | 6 | removed |
+| OnLogonUpdate | 10 | kept |
+| OnVersionInfoUpdated | 11 | kept |
+| OnLogonQueueUpdate | 12 | kept |
+| OnLogonQueueEnd | 13 | kept |
+| OnGameAccountSelected | 14 | removed |
 
-### v2 game client (verified in 1.60.1)
+### v1 GameUtilities (verified in 1.13.2 and 1.14.0)
 
-| Function | ID |
-| --- | --- |
-| AuthenticationService.Logon | 1 |
-| AuthenticationService.VerifyAuthToken | 2 |
-| AuthenticationService.GenerateAuthToken | 3 |
-| AuthenticationListener.OnLogonComplete | 1 |
-| AuthenticationListener.OnLogonQueueUpdate | 2 |
-| AuthenticationListener.OnLogonQueueEnd | 3 |
-| AuthenticationListener.OnExternalChallenge | 4 |
-| GameUtilities.ProcessTask | 1 |
-| GameUtilities.GetAllValuesForAttribute | 2 |
-| AccountService.GetAccountInfo | 101 |
-| AccountService.GetGameAccountInfo | 201 |
-| AccountService.GetGameAccountRestriction | 203 |
+| Function | ID | Notes |
+| --- | --- | --- |
+| ProcessClientRequest | 1 | realm list / join carrier in v1 |
+| PresenceChannelCreated | 2 | |
+| GetPlayerVariables | 3 | removed in 1.14.0 |
+| ProcessServerRequest | 6 | |
+| OnGameAccountOnline | 7 | |
+| OnGameAccountOffline | 8 | |
+| GetAchievementsFile | 9 | removed in 1.14.0 |
+| GetAllValuesForAttribute | 10 | present in all listed v1 builds |
+| RegisterUtilities | 11 | added in 1.14.0; returns `client_id = 1` |
+| UnregisterUtilities | 12 | added in 1.14.0; empty request |
+
+### v1 AccountService (verified in 1.13.2 and 1.14.4)
+
+`1.13.2` dispatches 13 ResolveAccount, 15 IsIgrAddress, 25 Subscribe,
+26 Unsubscribe, 30 GetAccountState, 31 GetGameAccountState, 32 GetLicenses,
+33 GetGameTimeRemainingInfo, 34 GetGameSessionInfo, 35 GetCAISInfo,
+37 GetAuthorizedData, 44 GetSignedAccountState. `1.14.0` drops 15. `1.14.4`
+adds 45 GetAccountInfo and 46 GetAccountPlatformRestrictions; the same
+method set is present in 1.15.0–1.15.3, 1.15.8, and 3.4.3/4.4.2/5.5.3
+(descriptor-verified; 1.15.4–1.15.6 descriptors are not extracted), while
+2.5.3 and earlier 1.14.x builds keep the pre-1.14.4 set.
+
+The v1 response wrappers are `GetGameSessionInfoResponse { session_info = 2 }`
+and `GetGameTimeRemainingInfoResponse { game_time_remaining_info = 1 }`
+(where the nested `GameTimeRemainingInfo` holds `minutes_remaining = 1`,
+`parental_daily_minutes_remaining = 2`, `parental_weekly_minutes_remaining = 3`).
+`LogonRequest` adds `phone_number = 16` in 1.14.0 and
+`auth_platform = 17` in 1.14.4; no checked descriptor has field 18.
+
+### v1 Resources (verified in 1.13.2 and 1.14.4)
+
+`1` GetContentHandle exists in all v1 builds. `1.14.4` adds
+`2` GetTitleIcons.
+
+### v2 game client (verified in 1.15.9.69722 and 1.60.1.70245)
+
+| Service | Method | ID | Notes |
+| --- | --- | --- | --- |
+| AuthenticationService | Logon | 1 | |
+| AuthenticationService | VerifyAuthToken | 2 | |
+| AuthenticationService | GenerateAuthToken | 3 | |
+| AuthenticationListener | OnLogonComplete | 1 | |
+| AuthenticationListener | OnLogonQueueUpdate | 2 | body is `LogonQueueUpdateNotification` |
+| AuthenticationListener | OnLogonQueueEnd | 3 | returns `NoData` |
+| AuthenticationListener | OnExternalChallenge | 4 | |
+| GameUtilities | ProcessTask | 1 | realm carrier in v2 |
+| GameUtilities | GetAllValuesForAttribute | 2 | |
+| AccountService | GetSignedAccountState | 1 | |
+| AccountService | GetAuthorizedData | 99 | 1.60.1.70245+ only |
+| AccountService | GetAccountInfo | 101 | |
+| AccountService | GetOptIns | 103 | |
+| AccountService | GetRestriction | 104 | |
+| AccountService | GetSecurityStatus | 105 | |
+| AccountService | GetCAIS | 106 | |
+| AccountService | GetParentalControl | 107 | |
+| AccountService | GetGameAccountLinks | 108 | |
+| AccountService | GetGameAccountInfo | 201 | request `game_account = 1` required |
+| AccountService | GetGameAccountRestriction | 203 | request `game_account = 1` required |
+
+The 1.60.1.70245 and 70707 clients also add friends labels (`GetLabels`,
+`CreateLabel`, `RenameLabel`, `RemoveLabel`, `OnLabelCreated/Updated/Removed`)
+and `AccountService.GetAuthorizedData` (99); build 70009 does not carry
+those additions. All examined v2 builds use the same service hashes and the
+same `GameUtilities` methods.
 
 ### Desktop app (Phoenix)
 
-Logon 1, VerifyAuthToken 2, GenerateAuthToken 3; OnLogonComplete 1,
-OnLogonQueueUpdate 2, OnLogonQueueEnd 3, OnExternalChallenge 4.
+Authentication: Logon 1, VerifyAuthToken 2, GenerateAuthToken 3;
+OnLogonComplete 1, OnLogonQueueUpdate 2, OnLogonQueueEnd 3,
+OnExternalChallenge 4.
+
+SessionService: CreateSession 1, RestoreSession 2, DestroySession 3,
+GetSignedSessionState 4, GetSessionState 5, MarkSessionAlive 6.
+
+SessionListener: OnSessionCreated 1, OnSessionDestroyed 2,
+OnSessionGameTimeWarning 4, OnSessionQueueUpdated 5, OnSessionQueueEnd 6.
 
 ## v2 game client messages
 
@@ -138,7 +211,7 @@ This is the v2.client message family, shared with the bna 2.50.6
 desktop app (see the Desktop app hash table above). The names
 `LogonRequest3`, `LogonResponse3`, and `ResumeRequest` appear in no
 examined client and in no bna 2.50.6 routing table; `LogonResponse3`
-in `bgs.proto` is dead.
+was removed from `bgs.proto`.
 
 ```text
 LogonRequest {
@@ -160,6 +233,7 @@ LogonOptions {
 
 VerifyAuthTokenRequest { bytes auth_token = 1; }
 GenerateAuthTokenResponse { bytes auth_token = 1; }
+GenerateAuthTokenRequest { uint32 title_id = 1; }
 
 LogonCompleteNotification { uint32 error_code = 1; LogonRecord record = 2; }
 
@@ -172,6 +246,14 @@ LogonRecord {
   bool   employee_only_mode = 6;
   string login_ticket = 7;
 }
+
+LogonQueueState {
+  uint32 position = 1;
+  uint64 estimated_queue_exit_time_s = 2;
+  uint64 exit_time_deviation_s = 3;
+}
+
+LogonQueueUpdateNotification { LogonQueueState state = 1; }
 
 ExternalChallengeNotification {
   string request_token = 1;
@@ -196,69 +278,114 @@ ProcessTaskResponse { repeated bgs.protocol.v2.Attribute result = 1; }
 uint32 title_id = 2, uint32 region = 3}`. Fields 1 and 2 are varints,
 unlike v1's fixed32 `id` and fixed32 `program`.
 
+The v2 AccountService request shapes are empty for methods 1, 101, 103-108
+and `{game_account = 1}` for 201 and 203. 1.60.1.70245 and 70707 add
+`GetAuthorizedData` (99) with `GetAuthorizedDataRequest { repeated string
+tag = 1 }` and `GetAuthorizedDataResponse { repeated AuthorizedData data =
+1 }`; see `PLAN.md` §A4.
+
+### v2 auth token roles
+
+The desktop/credential-store model separates two tokens:
+
+- `LogonOptions.auth_token` is a cached token from a previous
+  `GenerateAuthToken`. A valid token completes logon without a challenge; an
+  expired or invalid token triggers `OnExternalChallenge`.
+- The `OnExternalChallenge` notification carries `request_token` and the web
+  login URL. After the browser login the client presents `auth_token` through
+  `VerifyAuthToken` (per the `bgs-dialects.md` sequence); the exact token
+  provenance and browser callback are not captured yet. The current Tavern
+  implementation conflates the two roles and does not read
+  `LogonOptions.auth_token`; see `PLAN.md` §A1.
+
+## Desktop SessionService messages (bna 2.50.6)
+
+The WoW clients do not contain these messages; they are desktop only:
+
+- `CreateSessionRequest` `{1 game_account: account.v2.GameAccountHandle,
+  2 options: CreateOptions}` with `CreateOptions {1 mac_address}`.
+- `CreateSessionResponse` `{1 session_id: SessionId, 2 variables:
+  SessionVariables}`; `SessionVariables` is `{1 creation_timeout_s,
+  2 recommended_mark_alive_interval_s, 3 max_mark_alive_interval_s}`.
+- `SessionId` `{1 account_id: uint64, 2 game_account:
+  account.v2.GameAccountHandle, 3 instance_id: string, 4 region: uint32}`.
+- `RestoreSessionRequest` `{1 identity: account.v2.Identity,
+  2 session_key: bytes, 3 options: RestoreOptions, 4 state_options:
+  StateOptions}` and `RestoreSessionResponse` `{1 session_id, 2 variables}`.
+- `SessionListener`: `SessionCreatedNotification {1 status, 2 session_key,
+  3 session_id}`, `SessionDestroyedNotification`, `SessionGameTimeWarningNotification`,
+  `SessionQueueUpdatedNotification`, `SessionQueueEndNotification`.
+
+The current Tavern protos (`SessionOptions`, keep-alive `SessionVariables`,
+`GameAccountHandle` v1, `UpdateSessionRequest`) do not match these; fix per
+`PLAN.md` §B.
+
 ## Protocol detection
 
 1. `ConnectionService.Connect` is identical in every dialect.
 2. The first authentication frame decides:
   - `0x0DECFC01` -> v1 game client
   - `0xC02F8216` -> v2 game client or desktop app
-3. For `0xC02F8216`, both dialects use the same message family
+3. For `0xC02F8216`, both dialects use the same authentication message family
    (`LogonRequest` with a varint `title_id`, `LogonCompleteNotification`,
-   `LogonRecord`). The differentiators are: a `SessionService` frame
-   (`0x7B37D770`) -> desktop app; the account hash (`0x62DA0891` ->
-   desktop app, `0x22DC2464` -> v2 game client); the transport
-   (WebSocket -> desktop app, raw TCP/TLS 1119 with the WoW banner ->
-   game client).
-4. Set `BgsSession.protocol_version` accordingly, and select the
-   service hash table and message types per dialect, not per version
-   number.
+   `LogonRecord`). Differentiators: a `SessionService` frame (`0x7B37D770`) or
+   a WebSocket transport marks the desktop app; the account hash
+   (`0x62DA0891` desktop, `0x22DC2464` v2 game client) confirms; game
+   client v2 uses raw TCP/TLS 1119.
+4. `BgsSession.dialect` (`V1Game`, `V2Game`, `V2Desktop`) selects service
+   dispatch, listener hashes, and message shapes; it is not derived from a
+   version number.
 
-## Implementation status (2026-11-02)
+## Implementation status (2026-12-26)
 
-| Surface | v1 1.13.x | v1 1.14.x | v2 game client |
+| Surface | v1 1.13.x | v1 1.14.x-1.15.8 | v2 game client |
 | --- | --- | --- | --- |
-| In-client login (`/client/login/external`) | done | done | unverified (1.60.1 string present, 1.15.9 absent) |
-| Web SRP (`/bnetserver/login/srp/`) | done | done | done server-side; wiring unverified |
-| BGS logon | done | done (v1) | missing (wrong message) |
-| Logon completion push | done | done (v1) | missing (sends `LogonResponse3`) |
-| External challenge handoff | n/a | n/a | missing |
-| Account state | done | done | missing (hash + methods) |
-| Realm list ticket / list / join | done | done | missing (`ProcessTask`) |
-| Friends / presence / whisper | logged only | logged only | logged only |
+| In-client login (`/client/login/external`) | done, live-verified | done | unverified; browser leg uses the web login flow (PLAN §A2) |
+| Web SRP (`/login/...`, `/bnetserver/login/`) | done | done | server route exists; v2 challenge-token binding missing on web SRP, OAuth, and authenticator paths |
+| BGS logon | done | done (v1) | implemented (`LogonRequestV2`) but ignores cached `LogonOptions.auth_token` |
+| Logon completion push | done (`LogonResult`) | done (v1) | implemented (`LogonCompleteNotification`/`LogonRecord`), capture-unverified |
+| External challenge handoff | n/a | n/a | push implemented; URL targets POST-only `/client/login/external` (wrong entry) |
+| Credential verification | done (`VerifyWebCredentials` 7) | done (7/8; 5 dropped in 1.14.4) | handlers exist (`VerifyAuthToken` 2, `GenerateAuthToken` 3); token model incomplete |
+| Account state | 13/30-34 implemented, wrappers wrong for 33/34; 25/26/35/37/44 empty stubs; 15/45/46 missing | same plus 45/46 missing | 1/101/201/203 shapes implemented; 99/103-108 missing; request bodies ignored |
+| Realm list ticket / list / join | done (`ProcessClientRequest`) | done (`ProcessClientRequest`) | `ProcessTask` implemented, capture-unverified |
+| GameUtilities extras | n/a | Register/Unregister (11/12) mis-keyed to v2; GetAllValuesForAttribute (10) unhandled | GetAllValuesForAttribute (2) unhandled |
+| Queue pushes | done (12/13) | done (12/13) | wrong body (`LogonQueueUpdateRequest` instead of `LogonQueueUpdateNotification`); end frame uses v1 hash |
+| Desktop session service | n/a | n/a | n/a; desktop session proto/handlers wrong (PLAN §B) |
 
-### Gap list for v2 game client support
+The work list for all open items is [`PLAN.md`](../PLAN.md). Short version:
 
-1. Add the service hashes above (`service_hash.rs`).
-2. Add a v2 proto module: `LogonRequest`, `LogonOptions`,
-   `VerifyAuthTokenRequest`, `GenerateAuthToken*`, `LogonRecord`,
-   `LogonCompleteNotification`, `LogonQueue*`, `ExternalChallenge*`,
-   `ProcessTask*`, and `bgs.protocol.v2.Attribute`/`Variant`.
-   Do not reuse the v1 `Variant`.
-3. Route the existing realm handlers through `ProcessTask`, mapping
-   results to `result` instead of `attribute`.
-4. Send `OnExternalChallenge` with the web login URL, and accept
-   `VerifyAuthToken` as the second step.
-5. Push `LogonCompleteNotification` with `LogonRecord`, not
-   `LogonResponse3`.
-6. Extend `realm_version()` with tuples for the builds actually
-   supported: 1.13.2, 1.14.0, 1.15.9, 1.60.1.
-7. Rename the realm-address constant: `REALM_ADDRESS` is currently both
-   the realm id (`0x01010100`) and the world-host environment variable.
+- v2 game client: auth-token roles, external-challenge browser binding,
+  queue notification shape, AccountService 99/103-108 and request parsing,
+  GameUtilities dispatch keying, dead hash/proto cleanup, realm tuples.
+- v2 desktop app: SessionService proto/handlers/listener pushes.
+- v1/1.14.x: AccountService 45/46 and response wrappers, Resources
+  GetTitleIcons, WPP and management coordination.
+- Verification: Rust unit tests, load-test v2 flows, live captures for
+  1.15.9, 1.60.1, 1.60.1.71619, 5.5.4, and bna 2.50.6.
 
 ### Not blocking
 
 - `Command_FetchBleepProxiesRequest_v1` -> `Param_BleepProxyList`
-  (`JSONBleepProxyList`) is unhandled.
-- Authenticator verification is hardcoded to `12345678`.
+  (`JSONBleepProxyList`) has an empty stub.
+- Authenticator verification accepts any non-empty code as a placeholder
+  until per-account MFA is wired up.
 
 ## Source
 
 - Client descriptors: `management/scripts/extract_bgs_descriptors.py`
 - Dialect proof: `management/src/reverse-engineering/wow-classic/
   bgs-dialects.md`
+- Per-build protos: `protobuf-decompiler/output/<build>/bgs/low/pb/client/`
+  (1.13.2.31650 through 1.15.9.69722, 1.60.1.70009/70170/70245/70707,
+  5.5.4.70032)
+- Desktop protos: `management/src/reverse-engineering/battle.net/bna/
+  2.50.6/16125/proto/bgs/low/pb/client/api/client/v2/`
 - v1 realm flow: `management/src/reverse-engineering/wow-classic/
   1.13.2/31650/bgs/realmlist-flow.md`
+- v2 live capture procedure: `management/src/reverse-engineering/
+  wow-classic/v2-capture-run.md`
 - v2 handler shapes: TrinityCore `src/server/bnetserver/Services/`
   and `src/server/proto/Client/api/client/v2/`
 - Desktop routing table: `management/src/reverse-engineering/
   battle.net/bna/2.50.6/16125/specification/bgs-service-routing.md`
+- Work plan: [`PLAN.md`](../PLAN.md)

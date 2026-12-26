@@ -28,11 +28,12 @@ podman ps --filter name=tavern-db --format "{{.Names}} {{.Status}}"
 ```bash
 DATABASE_URL=postgres://tavern:tavern@localhost:5432/tavern \
   cargo sqlx migrate run --source crates/tavern-db/migrations
-This applies all migrations (currently 25): accounts, oauth, credentials,
+This applies all migrations (currently 26): accounts, oauth, credentials,
 game accounts, bgs sessions, catalog (licenses/products/rules), countries,
 privacy settings, account connections, communication preferences, locales,
 email-verification tokens, countries alpha-2, game-account license
-binding, mandatory birth dates, ToS acceptance, and BGS session keys.
+binding, mandatory birth dates, ToS acceptance, BGS session keys, and
+v2 auth tokens.
 ### 1.2 Seed Data
 
 ```bash
@@ -324,6 +325,10 @@ python3 dev/srp_auth_client.py --server http://127.0.0.1:8080 \
 
 ### 6.2 BGS transport (load-test clients)
 
+The load-test client currently exercises the v1 game-client dialect
+(1.13.2 live-verified). v2 game-client and desktop flows are tracked in
+[`PLAN.md`](../PLAN.md) §D1.
+
 All under `load-test/`, run via `uv`:
 
 ```bash
@@ -380,8 +385,8 @@ uv run python bgs-client.py --flow full --ticket "$(bash ../dev/ticket.sh 1008)"
 ### 6.4 Authenticator (2FA)
 
 Account `1002` (`admin@bnet.local`) has `has_authenticator = TRUE`. The
-login returns `AUTHENTICATOR` state; the test clients submit the placeholder
-code `12345678`:
+login returns `AUTHENTICATOR` state; the test clients submit a non-empty
+placeholder code (per-account MFA is not wired up yet):
 
 ```bash
 python3 dev/srp_auth_client.py --server http://127.0.0.1:8080 \
@@ -417,7 +422,6 @@ DATABASE_URL=postgres://tavern:tavern@localhost:5432/tavern \
 # Python lint
 ruff check --config load-test/pyproject.toml dev/*.py load-test/*.py
 
-# Docs lint (line length 100, atx headers, dash bullets).
 # Docs lint (line length 100, atx headers, dash bullets).
 # docs/test-accounts.sql is a SQL seed file, not Markdown — excluded via
 # .mado.toml.

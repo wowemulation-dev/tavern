@@ -12,8 +12,12 @@ The synthetic test flow (no real client) lives in
 ## 1. Scope
 
 - **Target builds**: the 1.13.x client line, focused on `1.13.2.31650`
-  (first live Classic build). The 1.14.x line shares the same BGS v1, TACT,
-  and CDN connection targets, so most of this doc applies there too.
+  (first live Classic build). The 1.14.x-1.15.8 line shares the same BGS v1,
+  TACT, and CDN connection targets, so most of this doc applies there too.
+  The v2 game-client dialect (1.15.9+, 1.60.1.x, 5.5.4+) uses the same
+  TCP/TLS 1119 listener and banner but different RPCs and auth flow; its
+  capture procedure is in `management/src/reverse-engineering/wow-classic/
+  v2-capture-run.md` and its implementation work in [`PLAN.md`](../PLAN.md).
 - **In scope**: client login (in-client HTTPS+JSON), BGS v1 logon, realm
   list, and the realm-join handoff (`Command_RealmJoinRequest_v1` →
   `Param_ServerAddresses` + `Param_JoinSecret` + `Param_RealmJoinTicket` +
@@ -29,10 +33,10 @@ locally:
 | Endpoint (as dialed by the client) | Port | Protocol | Served by | Purpose |
 |---|---|---|---|---|
 | `us.wowemu.dev` | 443 | HTTPS | account-server | `POST /client/login/external` |
-| `us.wowemu.dev` | 1119 | TLS (raw TCP) | bgs-server | BGS v1 (banner + Aurora RPC) |
+| `us.wowemu.dev` | 1119 | TLS (raw TCP) | bgs-server | BGS v1/v2 game client (banner + Aurora RPC) |
 | `localhost` | 8000 | HTTP | range_http_server (mirror) | `GET /bnet/bundle` (cert bundle) |
 | `localhost` | 8000 | HTTP | range_http_server (mirror) | CDN data (`tpr/wow/...`) |
-| `localhost` | 8119 | WS | bgs-server | BGS v2 (not used by 1.13.x) |
+| `localhost` | 8119 | WS | bgs-server | BGS v2 desktop app (not used by 1.13.x) |
 
 The client's hostnames are redirected by the wow-patcher (`.actual.battle.net`
 → `.wowemu.dev`) and `/etc/hosts`. The CDN needs no patched hostnames: the
@@ -66,7 +70,7 @@ Tavern needs Postgres 16; the `dev/db.sh` wrapper runs it in podman.
 cd /path/to/tavern
 bash dev/db.sh up                    # first run: creates tavern-db on 127.0.0.1:5432
 DATABASE_URL=postgres://tavern:tavern@localhost:5432/tavern \
-  cargo sqlx migrate run --source crates/tavern-db/migrations   # 25 migrations
+  cargo sqlx migrate run --source crates/tavern-db/migrations   # 26 migrations
 podman exec -i tavern-db psql -U tavern -d tavern < docs/test-accounts.sql
 ```
 
@@ -131,11 +135,12 @@ nohup ./target/debug/account-server > ~/wow-client-test/account-server.log 2>&1 
 Verify: `curl -sk --resolve us.wowemu.dev:443:127.0.0.1
 https://us.wowemu.dev/api/location/country-list` returns 244 countries.
 
-### 3.4 bgs-server (BGS v1, port 1119)
+### 3.4 bgs-server (BGS v1/v2 game clients, port 1119)
 
-The TCP listener (1.13.x transport) serves TLS when `BGS_TLS_CERT` /
+The TCP listener (game-client transport) serves TLS when `BGS_TLS_CERT` /
 `BGS_TLS_KEY` are set, and stays plaintext when unset (so the synthetic
-test clients keep working).
+test clients keep working). The WebSocket listener on port 8119 serves the
+v2 desktop app.
 
 ```bash
 DATABASE_URL=postgres://tavern:tavern@localhost:5432/tavern \
@@ -143,9 +148,11 @@ BGS_TLS_CERT=$T/leaf-wowemu.pem BGS_TLS_KEY=$T/leaf-wowemu.key \
 nohup ./target/debug/bgs-server > ~/wow-client-test/bgs-server.log 2>&1 < /dev/null & disown
 ```
 
-`TCP_BIND_ADDR` (default `127.0.0.1:1119`) relocates the listener;
-`REALM_ADDRESS` / `REALM_PORT` (default `127.0.0.1:8085`) set the world
-address returned in the join handoff.
+`TCP_BIND_ADDR` (default `127.0.0.1:1119`) relocates the game-client
+listener; `REALM_ADDRESS` / `REALM_PORT` (default `127.0.0.1:8085`) set the
+world address returned in the join handoff. The advertised realm ID is the
+internal `REALM_ID` constant (`0x0101_0100`), not the `REALM_ADDRESS` env
+var.
 
 Verify: `echo | openssl s_client -connect 127.0.0.1:1119 -servername
 us.wowemu.dev` completes a handshake presenting `CN=*.wowemu.dev`.
@@ -178,9 +185,9 @@ TrinityCore modulus — see [Open Questions](#6-open-questions)).
 
 ### 3.7 oauth-server
 
-Not needed for the 1.13.x in-client login. It serves the desktop app
-(BGS v2 / OAuth) and the browser web login; the 1.13.2 client posts the
-login directly to the account-server.
+Not needed for the 1.13.x in-client login. It serves the v2 desktop app
+(v2 auth + SessionService + OAuth) and the browser web login; the 1.13.2
+client posts the login directly to the account-server.
 
 ## 4. Client-side prep (WINE)
 
@@ -368,10 +375,9 @@ The first real run succeeded end to end through the in-scope chain
    `Command_CharacterListRequest_v1` → `Command_RealmJoinRequest_v1`, all
    answered. The client then dials the world address and shows
    `BLZ51901016` — expected: nothing listens there and the world server
-   is out of scope. NOTE the join handoff currently returns the hardcoded
-   `REALM_ADDRESS: u32 = 0x0101_0100` placeholder from
-   `bin/bgs-server/src/game_utilities.rs`, not the `REALM_ADDRESS` env
-   documented in section 3.4.
+   is out of scope. NOTE the join handoff returns the hardcoded realm ID
+   `REALM_ID: u32 = 0x0101_0100` from `bin/bgs-server/src/game_utilities.rs`;
+   the `REALM_ADDRESS` env var is the world host, not the realm ID.
 
 Open questions settled by this run:
 

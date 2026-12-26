@@ -1,13 +1,13 @@
 # Architecture
 
-> **Status:** Implemented (M0–M19). The design matches the running code.
-> Grounded in captured network traffic and reference implementations of the
-> Battle.net account and authentication protocols.
+> **Status:** Implemented (M0–M19), with the BGS dialect work tracked in
+> [`PLAN.md`](../PLAN.md). The design matches the running code. Grounded in
+> captured network traffic, client descriptors, and reference implementations
+> of the Battle.net account and authentication protocols.
 
-This document covers the design of the two services the README lists as in
-scope: the **OAuth backend** and the **account management frontend**. It also
-marks the boundary where the **game-client authentication** service plugs in,
-because that service shares the same account database.
+This document covers the three services the README lists as in scope: the
+**OAuth backend**, the **account management frontend**, and the **BGS
+transport** (`bgs-server`). All three share the same account database.
 
 ## Design Goals
 
@@ -29,28 +29,36 @@ because that service shares the same account database.
 
 ## Service Topology
 
-Tavern serves **all advertised client lines**, each logging in over the same
-`/bnetserver/login/` path with a `LoginForm` envelope, differing only in the
-password proof. Known-working reference forks and network captures establish
-that the right shape is one service with one front-end transport, because
-every login produces the same internal artifact
-— an opaque login ticket that the game client submits to BGS
-`VerifyWebCredentials` regardless of how the proof was verified.
+Tavern serves **all advertised client lines** through three services. Game
+clients reach the shared account/ticket backend through different login paths
+and BGS dialects; every login path produces a shared internal artifact (a
+login ticket or a BGS auth token).
 
-| Client line | Login path + envelope | Password proof | Source |
-| --- | --- | --- | --- |
-| 1.13.x Vanilla | BGS v1 raw TCP + `/client/login/external` + `JSONBnetChallengeSubmission` | plaintext | 1.13.2.31650 binary RE |
-| 1.14.x Vanilla | `/client/login/external` (BGS v1) or `/bnetserver/login/` + `LoginForm` | plaintext | 1.14.0.40618 binary RE |
-| 2.5.x TBC, 3.4.x WotLK, 4.4.x Cata | `/bnetserver/login/` + `/bnetserver/login/srp/` + `LoginForm` | BnetSRP6v2 (M4) | known-working WotLK fork |
-| Battle.net desktop app (Phoenix) | `/token` (RFC 8693 token-exchange) | n/a (subject token is a BGS JWT) | oauth-api-gateway RE |
+| Client line | Login path + envelope | Password proof | BGS dialect | Source |
+| --- | --- | --- | --- | --- |
+| 1.13.x Vanilla | `/client/login/external` + `JSONBnetChallengeSubmission` | plaintext | v1 | 1.13.2.31650 binary RE |
+| 1.14.x Vanilla | `/client/login/external` or web SRP (`/login/...`, `/bnetserver/login/`) + `LoginForm` | plaintext / SRPv2 | v1 | 1.14.0.40618 binary RE |
+| 1.15.0-1.15.8 | same as 1.14.x | plaintext / SRPv2 | v1 | descriptor RE |
+| 2.5.3, 3.4.3, 4.4.2, 5.5.3 | `/bnetserver/login/` + `LoginForm` | BnetSRP6v2 | v1 | descriptor RE |
+| 1.15.9+, 1.60.1.x (Forever), 5.5.4+ | web login / external challenge | browser web login | v2 | descriptor RE; live capture pending |
+| Battle.net desktop app (Phoenix) | BGS v2 WebSocket + SessionService, then `/token` (RFC 8693 token-exchange) | v2 auth token / BGS JWT | v2 | bna 2.50.6 RE |
 
 Verified 2026-07 against the 1.13.2.31650 and 1.14.0.40618 binaries:
 1.13.x logs in over BGS v1 — `/client/login/external` with a
 `JSONBnetChallengeSubmission` envelope (plaintext password), then BGS RPC
 `Logon` (method 1) → `VerifyWebCredentials` (method 7) over raw TCP (port
 1119) with a banner exchange. 1.14.x keeps the same BGS v1 path and adds a
-second web SRP path (`/bnetserver/login/` + `LoginForm`). Both lines
-converge on the shared ticket backend.
+second web SRP path (`/client/login/external` or
+`/bnetserver/login/` + `LoginForm`). Both lines converge on the shared ticket
+backend.
+
+The v2 game-client dialect (1.15.9+) starts after a hard descriptor boundary,
+not at 1.14.0. Tavern implements the v2 `LogonRequestV2` /
+`OnExternalChallenge` / `VerifyAuthToken` / `LogonCompleteNotification` flow
+and the `ProcessTask` realm carrier from client descriptors; the remaining
+token, queue, account, session, and live-verification work is tracked in
+[`PLAN.md`](../PLAN.md). See [`docs/bgs-protocol-versions.md`](bgs-protocol-versions.md)
+for the protocol reference.
 
 Realm auth (game-server) is uniform across every line: a token+digest
 handshake (`AUTH_SESSION`/`AUTH_CONTINUED_SESSION`) seeded from the bnet login
@@ -61,18 +69,19 @@ out of scope.
 A browser-facing web login (`/login/*`) is a separate consumer (humans in
 browsers), served by the same account backend.
 
-Two runtime processes share one workspace and one database:
+Three runtime processes share one workspace and one database:
 
 | Process         | Replaces                  | Transports served |
 | --------------- | ------------------------- | ----------------- |
-| `account-server`| `account.battle.net` + bnetserver | game-client bnet login (all lines), browser `/login/*`, registration, account API, UI |
+| `account-server`| `account.battle.net` + bnetserver | game-client HTTP login (all lines), browser `/login/*`, registration, account API, UI |
 | `oauth-server`  | `oauth.battle.net`        | OAuth/OIDC (authorize, token incl. desktop-app token-exchange, userinfo, JWKS, revoke) |
+| `bgs-server`    | BGS portal / Aurora       | raw TCP/TLS 1119 (v1 and v2 game clients), WebSocket `v1.rpc.battle.net` 8119 (v2 desktop app) |
 
-The account service owns identity, credentials, the web UI, and the per-
-generation game-client login transports; the OAuth service owns authorization
-and token issuance (including the Gen 3 RFC 8693 token-exchange). They share
-the account database and the SRP algorithm (where SRP applies). A future
-`bgs-auth` binary adds the BGS v1 WSS transport and shares the same backend.
+The account service owns identity, credentials, the web UI, and the HTTP
+login transports; the OAuth service owns authorization and token issuance
+(including the RFC 8693 token-exchange); the BGS service owns Aurora RPC
+framing, service dispatch, sessions, and the realm-join handoff. All three
+share the account database and the SRP algorithm (where SRP applies).
 
 ## Workspace Layout
 
@@ -88,7 +97,7 @@ tavern/
 └── bin/
     ├── oauth-server/          # composes tavern-oauth + tavern-db
     ├── account-server/        # composes tavern-account + tavern-db
-    └── bgs-server/            # BGS v1 WSS transport (M17/M18)
+    └── bgs-server/            # BGS v1/v2 transport: TCP 1119 + WebSocket 8119
 ```
 
 Each crate has one responsibility:
@@ -102,12 +111,18 @@ Each crate has one responsibility:
 - **`tavern-oauth`** — the OIDC provider as an `axum` router: discovery,
   authorize, the token grants (including the desktop-app RFC 8693
   token-exchange), token signing, JWKS, introspection, revocation.
-- **`tavern-account`** — the bnet-login service with one `/bnetserver/login/`
-  transport and a password-proof branch (plaintext for Vanilla, BnetSRP6v2
-  for TBC/WotLK/Cata), plus the browser web login, registration, the
-  account-management API, and `askama` server-rendered UI. All login paths
-  delegate to a shared ticket-mint module backed by `tavern-db` and
-  `tavern-core`.
+- **`tavern-account`** — the account service with the HTTP login
+  transports and a password-proof branch (plaintext for Vanilla,
+  BnetSRP6v2 for TBC/WotLK/Cata and web SRP), plus the browser web login,
+  registration, the account-management API, and `askama` server-rendered UI.
+  All login paths delegate to a shared ticket-mint module backed by
+  `tavern-db` and `tavern-core`.
+- **`tavern-bgs`** — BGS protobuf schemas and frame codec, FNV-1a service
+  hashes, method IDs, and result codes for the v1 and v2 game-client and
+  desktop dialects.
+- **`bgs-server`** — the BGS transport and service handlers: raw TCP/TLS
+  1119 with the WoW banner and Aurora frames, WebSocket 8119 for the
+  desktop app, dialect detection, login queue, and realm-join handoff.
 
 Binaries stay thin: parse config, build the pool, mount the router, serve.
 
@@ -145,12 +160,22 @@ endpoints observed in the account-management-flow capture.
 - **`sessions`** — `session_id UUID PK`, `account_id`, `expires_at`,
   `created_at`, `user_agent`, `ip`. Backs the `SESSIONID` cookie.
 - **`service_tickets`** — `st`, `account_id`, `region`, `expires_at`,
-  `used BOOL`. The one-time ticket bridging SRP login into the authorize flow.
+  `used BOOL`. The one-time ticket bridging SRP login into the authorize flow
+  and v1 BGS `VerifyWebCredentials`.
+- **`v2_auth_tokens`** — `token`, `account_id`, `created_at`, `expires_at`,
+  `used BOOL`. Bridges a pending v2 BGS logon to the account that completed
+  the web login; consumed at `VerifyAuthToken`. The cached
+  `LogonOptions.auth_token` role needs separate long-lived token storage
+  (`PLAN.md` §A1).
+- **`bgs_sessions`** — persisted v1 SSO/session state (`sso_id`,
+  `account_id`, `battle_tag`, build/platform/locale, `session_key`) for
+  `RestoreSession`.
+- **`game_accounts`**, **`account_licenses`** — game-account handles, status,
+  and license grants returned by `LogonResult`/`LogonRecord` and
+  `AccountService`.
 - **`signing_keys`** — `kid`, `private_key_pem`, `public_jwk JSONB`,
   `created_at`, `retired_at`. RSA key material for RS256 signing and JWKS
   rotation.
-- **`account_licenses`** — `account_id`, `license_id BIGINT`, `level TEXT`,
-  `granted_at`. Minimal entitlement model: "account owns game X".
 
 A `revoked_tokens` table (by `jti`) is added if JWT access-token revocation is
 required; otherwise short lifetimes replace explicit revocation.
@@ -272,33 +297,61 @@ See [`docs/spa-design.md`](spa-design.md) for the full design specification.
 
 ## Game-Client Authentication (Boundary)
 
-The `bgs-server` binary handles BGS v1 WSS transport for desktop/Agent-driven
-logins. The HTTP JSON login paths (below) are served by `account-server`. Both
-share `tavern-db` and `tavern-core`, and both use the same BnetSRP6v2
-credential.
+`account-server` serves the HTTP login paths for all game-client lines;
+`bgs-server` serves the BGS portal for the same clients and the desktop app.
+Both share `tavern-db` and `tavern-core`.
 
-Two transports:
+### HTTP login transports (account-server)
 
-1. **HTTP JSON login.** The in-game client posts to `/bnetserver/login/` and
-   `/bnetserver/login/srp/` with a `Battlenet::JSON::Login::LoginForm` envelope.
-   `/bnetserver/login/srp/` issues the SRP challenge (`modulus`, `generator`,
-   `salt`, `iterations`, `hash_function`, `public_B`); the client returns
-   `public_A` and `client_evidence_M1`; the server verifies and returns
-   `evidence_M2`, the game accounts, and a `login_ticket`. Companion paths:
-   `/bnetserver/refreshLoginTicket/`, `/bnetserver/gameAccounts/`.
-2. **BGS v1 WSS (`bgs.protocol.authentication.v1.AuthenticationService.Logon`)
-   for desktop/Agent-driven logins.** Input: `web_credentials` (the WEB_TOKEN
-   JWT issued by the OAuth provider). Output: `session_key`, `sso_secret`, and
-   the account's game-account handles.
+- **In-client 1.13.x:** `POST /client/login/external` with the
+  `JSONBnetChallengeSubmission` envelope (`account_name`, `password`)
+  returns a `login_ticket`; ToS and authenticator states are handled with
+  `LEGAL`/`AUTHENTICATOR` responses.
+- **Web SRP / 1.14+:** `/login/{locale}/`, `/login/srp`, and
+  `/login/{locale}/password` serve the browser SRP flow; the `/login/`
+  external-challenge entry and `/bnetserver/login/` +
+  `/bnetserver/login/srp/` + `LoginForm` serve the 1.14+/TBC-era SRPv2
+  lines. `/bnetserver/login/srp/` issues the challenge (`modulus`,
+  `generator`, `salt`, `iterations`, `hash_function`, `public_B`); the
+  client returns `public_A` and `client_evidence_M1`; the server verifies
+  and returns `evidence_M2`, the game accounts, and a `login_ticket`.
+  Companion paths: `/bnetserver/refreshLoginTicket/`,
+  `/bnetserver/gameAccounts/`.
 
-Realm join: `GameUtilities::ProcessClientRequest` answers
-`Command_RealmJoinRequest_v1` with the world-server connection parameters —
-`Param_ServerAddresses` (zlib-compressed
+### BGS transports (bgs-server)
+
+- **Raw TCP/TLS 1119 (v1 and v2 game clients):** TLS (optional in synthetic
+  tests) followed by the `WORLD OF WARCRAFT CONNECTION - SERVER TO CLIENT -
+  V2` banner exchange, a u16 Aurora opcode multiplexer (0x3048-0x3052), and
+  Aurora RPC frames (2-byte BE header size + `Header` + body).
+- **WebSocket 8119 (v2 desktop app):** subprotocol `v1.rpc.battle.net`,
+  binary Aurora frames in WebSocket binary messages.
+
+`BgsSession.dialect` (`V1Game`, `V2Game`, `V2Desktop`) drives dispatch:
+
+- **v1:** `AuthenticationServer` (`0x0DECFC01`) `Logon` (1) →
+  `VerifyWebCredentials` (7) → `OnLogonComplete` (`LogonResult`, listener
+  `0x71240E35`, method 5); realm flow over
+  `GameUtilities::ProcessClientRequest` (`0x3FC1274D`, method 1).
+- **v2:** `AuthenticationService` (`0xC02F8216`) `LogonRequestV2` (1) →
+  `OnExternalChallenge` (listener `0x9DA8116B`, method 4) / web login →
+  `VerifyAuthToken` (2) → `OnLogonComplete` (`LogonCompleteNotification`,
+  method 1); realm flow over `GameUtilities::ProcessTask`
+  (`0x5DBB51C2`, method 1). Token roles, queue notifications, and
+  AccountService gaps are listed in `PLAN.md` §A.
+- **Desktop:** shared v2 auth family, v1 account hash `0x62DA0891`, and
+  `SessionService` (`0x7B37D770`) / `SessionListener` (`0xBCA72135`); the
+  session proto/handler work is listed in `PLAN.md` §B.
+
+Realm join: the v1 `ProcessClientRequest` or v2 `ProcessTask` command
+`Command_RealmJoinRequest_v1` returns the world-server connection parameters
+— `Param_ServerAddresses` (zlib-compressed
 `JSONRealmListServerIPAddresses:` JSON), `Param_JoinSecret` (32 random
 bytes), `Param_RealmJoinTicket` (the account handle the client echoes in
 `CMSG_AUTH_SESSION.RealmJoinTicket`), and `Param_BnetSessionKey` (the BGS
 session key). The realm listener address comes from `REALM_ADDRESS` /
-`REALM_PORT` (default `127.0.0.1:8085`). The realm server itself is an
+`REALM_PORT` (default `127.0.0.1:8085`); the advertised realm ID is the
+internal `REALM_ID` constant (`0x0101_0100`). The realm server itself is an
 external integration; tavern stops at the join handoff.
 
 ## End-to-End Request Flow
@@ -317,8 +370,12 @@ external integration; tavern stops at the join handoff.
    token (JWT), a refresh token, and an ID token.
 6. The account server uses the access token (or its own session) to render the
    management UI via `/api/*`.
-7. Game path: the desktop client holds the WEB_TOKEN JWT and calls
-   `bgs-auth Logon`, which returns the `session_key` used for realm join.
+7. Game path: a v1 client calls `bgs-server` `AuthenticationServer::Logon`
+   and `VerifyWebCredentials`; a v2 client completes the
+   `OnExternalChallenge` web login and returns the token via
+   `VerifyAuthToken` or cached `LogonOptions.auth_token`; the desktop app
+   uses the v2 auth family over WebSocket. All successful paths return the
+   BGS session key used for realm join.
 
 ## Cross-Cutting Concerns
 

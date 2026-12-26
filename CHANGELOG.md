@@ -5,6 +5,24 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2026-12-26] — BGS Dialect Review and Documentation Alignment
+
+### Changed
+
+- `PLAN.md` updated with the v2 game-client and desktop app gaps found in the
+  December review: auth-token roles, external-challenge browser handoff,
+  v2 queue notification shape, AccountService 99/103-108, GameUtilities
+  dispatch keying, desktop SessionService schema/handlers, v1 AccountService
+  45/46 and response wrappers, realm tuples, and verification coverage.
+- `docs/bgs-protocol-versions.md` updated: current implementation status,
+  v2 queue/account/session message shapes, v1 method deltas (1.14.4-1.15.8),
+  and links to the canonical per-build protos and PLAN.
+- `docs/protocol-overview.md`, `docs/architecture.md`, `docs/client-testing.md`,
+  `docs/testing.md`, `docs/test-data.md`, `docs/plan.md`, `README.md`, and
+  `AGENTS.md` updated for the three BGS dialects (v1 game client, v2 game
+  client, v2 desktop app), transport/schema sources, migration count, and
+  the current v2 verification status.
+
 ## [2026-11-02] — BGS Dialect Documentation Correction
 
 ### Changed
@@ -221,6 +239,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   written to the transport instead of being discarded
 - `bgs-server` connects to Postgres (`DATABASE_URL`) for ticket validation
   in `VerifyWebCredentials`
+- Replaced `jactionlint` with `arbitre` (upstream rename, v3) for
+  GitHub Actions workflow linting; `.mise.toml` now declares `arbitre`.
 
 ### Fixed
 

@@ -96,4 +96,6 @@ All config is environment-based (`tavern_core::Config::from_env`):
   `SIGNING_KEY_PATH`, `SMTP_HOST`/`SMTP_PORT`/`SMTP_FROM` (account),
   `REGION`, DB pool vars.
 - `TOKIO_WORKER_THREADS`, `MAX_CONCURRENT_REQUESTS` (tuning).
-- bgs: `MAX_BGS_LOGINS`, `TCP_BIND_ADDR`.
+- bgs: `DATABASE_URL` (required), `MAX_BGS_LOGINS`, `TCP_BIND_ADDR`,
+  `BGS_TLS_CERT`/`BGS_TLS_KEY`, `REALM_ADDRESS`/`REALM_PORT`,
+  `WEB_LOGIN_BASE_URL`.

@@ -5,6 +5,14 @@
 > implementation partial — shared `static/style.css` and `static/spa.js`
 > are extracted; responsive and loading/error/empty states remain.
 > See [`docs/spa-design.md`](spa-design.md) for the SPA design specification.
+>
+> **Dialect update (2026-12-26):** the BGS v1/v2 dialect work supersedes the
+> v2 details in Milestones 17–18 below. The active work list is
+> [`PLAN.md`](../PLAN.md); the protocol reference is
+> [`docs/bgs-protocol-versions.md`](bgs-protocol-versions.md). The v1
+> 1.13.2 path is live-verified; the v2 game-client dialect is
+> descriptor-verified and pending live validation, with the desktop
+> SessionService still incomplete.
 
 This plan bootstraps Tavern in atomic, verifiable units. Each client line
 uses its own login transport and proof and lands on one shared
@@ -16,7 +24,8 @@ account/ticket backend (see `docs/architecture.md`):
   `VerifyWebCredentials` (method 7). Verified against the 1.13.2.31650
   client binary (2026-07).
 - **1.14.x Vanilla**: same BGS v1 path as 1.13.x, plus a second web
-  SRP path (`/bnetserver/login/` + `LoginForm`). Both are accepted.
+  SRP path (`/login/...`, `/bnetserver/login/` + `LoginForm`). Both are
+  accepted.
 - **2.5.x TBC, 3.4.x WotLK, 4.4.x Cata**: `/bnetserver/login/` +
   `/bnetserver/login/srp/` + `LoginForm`, BnetSRP6v2 (M4).
 - **Battle.net desktop app**: `/token` RFC 8693 token-exchange.
@@ -786,13 +795,16 @@ connection.
 
 ### Milestone 18 — BGS AuthenticationService and session state
 
-**Status:** Complete. `AuthenticationService.Logon` issues a session key
-      and login ticket and pushes `OnLogonComplete`; SRP auth is
-      verified via the TrinityCore `srp_auth_client.py`.
-      `GameUtilitiesService`, `AccountService`, and `SessionService`
-      (`CreateSession`, `DestroySession`) are routed.
-      `GenerateAuthToken` is a stub (BNET token prefix validated in `/sso`).
-      `OnExternalChallenge` (2FA) and `MarkSessionAlive` are stubbed/deferred.
+**Status:** Complete for the v1 1.13.2 path (live-verified).
+      `AuthenticationService.Logon` issues a session key and login ticket
+      and pushes `OnLogonComplete`; SRP auth is verified via the
+      TrinityCore `srp_auth_client.py`. The v2 game-client and desktop
+      dialect implementation (LogonRequestV2, OnExternalChallenge,
+      VerifyAuthToken, GenerateAuthToken, LogonCompleteNotification,
+      ProcessTask, AccountService, SessionService) landed in November 2026;
+      its remaining gaps are in [`PLAN.md`](../PLAN.md) §A and §B. The
+      `SessionService`/`MarkSessionAlive` details below are historical and
+      do not match the bna 2.50.6 schema (see `docs/bgs-protocol-versions.md`).
 
 **Goal:** the full BGS login flow: authenticate, issue a session key,
 and manage session lifecycle.
@@ -801,11 +813,12 @@ and manage session lifecycle.
 
 **Build:**
 
-- `AuthenticationService.Logon` (method 1): accepts `LogonRequest` with
-  `title_id` (0x417070 = "App"), `platform`, `locale`,
-  `application_version`, `logon_options` (cached `auth_token`,
-  `user_agent`, `device_id`, optional `email`/`phone_number`).
-  Returns `LogonResponse` or triggers `OnExternalChallenge` (2FA).
+- `AuthenticationService.Logon` (method 1): v1 accepts `LogonRequest`
+  (`program = "WoW"`); v2 accepts `LogonRequestV2` with `title_id`
+  (`0x00576F57` = "WoW" FourCC), `platform`, `locale`, `application_version`,
+  `logon_options` (cached `auth_token`, `user_agent`, `device_id`, optional
+  `email`/`phone_number`). Returns `NoData` or triggers
+  `OnExternalChallenge` (v2).
 - `AuthenticationListener.OnLogonComplete` (method 1): server pushes
   `LogonCompleteNotification` with `error_code` (0 = success) and
   `LogonRecord` containing `account_id`, `game_account` handles,
@@ -828,12 +841,14 @@ and manage session lifecycle.
 
 **Verify:**
 
-- [x] `Logon` → `OnLogonComplete` round-trip (stub). Generates 64-byte
-      session key and login ticket. SRP auth via /bnetserver/login/ verified
-      with TrinityCore srp_auth_client.py.
-- [x] `GenerateAuthToken` — stub (BNET token prefix validated in /sso).
-- [x] `CreateSession` and `DestroySession` implemented. `MarkSessionAlive` —
-      deferred.
+- [x] v1 `Logon` → `OnLogonComplete` round-trip (live-verified 1.13.2).
+      Generates 64-byte session key and login ticket. SRP auth via
+      /bnetserver/login/ verified with TrinityCore srp_auth_client.py.
+- [x] v2 `LogonRequestV2` / `OnExternalChallenge` / `VerifyAuthToken` /
+      `GenerateAuthToken` / `LogonCompleteNotification` handlers landed;
+      token semantics and live verification remain (`PLAN.md` §A1, §A2).
+- [ ] Desktop `SessionService` / `SessionListener` schema and handlers
+      (`PLAN.md` §B); `MarkSessionAlive` is not implemented.
 
 ### Milestone 19 — Desktop app OAuth integration
 

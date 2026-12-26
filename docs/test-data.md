@@ -38,9 +38,11 @@ All use fixed salt (32 zero bytes) and 15000 PBKDF2 iterations for SRP v2.
 
 ## Service Tickets
 
-Service tickets bridge the web SRP login to BGS `VerifyWebCredentials`.
-The BGS test client uses `BTEST-{N}` format tickets (account 1001).
-Seed 50 fresh tickets before running BGS auth tests.
+Service tickets bridge the web SRP login to BGS `VerifyWebCredentials`
+(v1 game clients). The BGS test client uses `BTEST-{N}` format tickets
+(account 1001). Seed 50 fresh tickets before running v1 BGS auth tests.
+The v2 game-client flow uses `v2_auth_tokens` bridged from the web login
+to `VerifyAuthToken`; v2 load-test coverage is tracked in `PLAN.md` §D1.
 
 ## Licenses
 
@@ -66,13 +68,14 @@ DATABASE_URL=postgres://tavern:tavern@localhost:5432/tavern \
 DATABASE_URL=postgres://tavern:tavern@localhost:5432/tavern \
   cargo run -p oauth-server &
 
-# BGS transport test
+# BGS v1 transport test
 uv run python load-test/bgs-client.py --flow logon
 
-# BGS full auth cycle
+# BGS v1 full auth cycle
 uv run python load-test/bgs-client.py --flow full
 
-# BGS session restore
+# BGS session restore (legacy synthetic flow; its hash/body do not match
+# the current RE and are tracked for replacement in PLAN.md §D1)
 uv run python load-test/bgs-client.py --flow restore --sso-id <HEX>
 
 # BGS queue test
