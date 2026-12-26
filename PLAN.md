@@ -64,6 +64,7 @@ coordination — the WowPacketParser repo is not on this machine).
 | — | 71619 descriptor extraction (no code change): `protobuf_decompiler` ran against the live Forever binary — 137 protos, every v2 file tavern implements byte-identical to 70245 modulo header, all eleven service hashes recompute from the embedded descriptor names, no session service and no v1 account/auth surface. Closes the last §A item |
 | `dbb07de` | D1 server fixes surfaced by the synthetic client: `complete_authentication` loads the account battle tag (LogonRecord/AccountInfo/bgs_sessions row all read `session.battle_tag`, and only the restore path set it) and persists the v2 restorable session row — the `bgs_sessions` insert previously lived only in the v1 GenerateSSOToken path, so `find_valid_by_session_key` had nothing to find and desktop restore always failed |
 | `291290c` | D1 load-test client: `bgs_pb2.py` regenerated (protobuf runtime 7.37.1), new flows `v2logon`/`v2full`/`desktop`/`desktoprestore` (challenge logon with the mirrored web-login leg, cached re-logon, SessionService + listener pushes, restore by issued key); broken v1 `restore` flow dropped — no v1 client has a session service |
+| `97d4288bc` (WPP fork) | C4: protobuf BGS frame decoder in WPP — `BgsFrameHandler` + descriptor-verified proto copy in `WowPacketParser.Proto`, `(service hash, method id)` map over the v1/v2/desktop services, `Header.is_response` request/response selection, hex fallback; `BattlenetHandler` routes Classic/MoP-Classic/Forever builds to it; 12 round-trip tests (suite 9478). Related: 71619 WPP registration pending in the RE-pass working tree; management 1.14.4/51829 doc split (`3b8f5d77`, local-only) |
 
 The December fixes are descriptor-verified and unit-tested, not
 capture-verified; the v2 paths remain unverified against a real client.
@@ -508,19 +509,47 @@ SelectGameAccount_DEPRECATED).
   1.15.9.69722, 1.60.1.70245, and 5.5.4.70032, and has dedicated opcode
   modules for 69722, 70032, and 70245 (per `bgs-dialects.md`). Register the
   pinned Forever build 1.60.1.71619 and verify it against the 70245 table.
+  **Done 2026-12-26 (pending commit)**: 71619 registered in
+  `ClientVersionBuild.cs`/`ClientVersion.cs`/`Opcodes.cs`/`UpdateFields.cs`,
+  mapped to the RE-derived `V1_60_1_70245` opcode module (721 SMSG names);
+  descriptor identity vs 70245 was proven in the §A extraction. The edits
+  sit in the working tree on top of the in-progress RE-generation pass and
+  are deliberately uncommitted — they land with that pass.
 - `V1_60_1_69876` uses a guessed opcode table and handlers fall back to
-  `V12_0_0_65390`; binary-verify the 1.60.1 table.
-- Dedicated `V1_14_2_42597` and `V1_14_3_49821` modules are still needed
-  (WPP borrows TBC/WotLK modules for those builds).
-- The only Battle.net parser (`WowPacketParserModule.BattleNet.V37165`) is a
-  bit-packed legacy decoder; it cannot decode protobuf BGS frames. A
-  protobuf BGS decoder is required for client-side validation.
-- `fix/1.13`, `fix/1.14`, and `fix/shared-fixes` duplicate the same patches;
-  merge `fix/shared-fixes` first and rebase.
-- Push `master` and `wpp-patches` to `origin`.
-- Split `management/src/reverse-engineering/wow-classic/1.14.4/51829/index.md`
-  into `coverage-state.md`, `opcode-space.md`, and `file-formats-map.md`
-  like the sibling 1.14.x builds.
+  `V12_0_0_65390`; binary-verify the 1.60.1 table. **Still open** — needs an
+  REA session over a 1.60.1 binary (jump-table extraction at the SMSG
+  dispatch, same method as the 1.14.4 pass). Practical value is low while
+  the live pin (71619) routes to the RE-derived 70245 table; the guess only
+  affects the earlier 1.60.1 builds (69876–70235).
+- ~~Dedicated `V1_14_2_42597` and `V1_14_3_49821` modules are still needed.~~
+  **Done**: both modules exist and are wired (`9d696369d` binary-verified
+  42597 table, `4c22275f1` binary-aligned 49821 table); the plan item was
+  stale.
+- ~~The only Battle.net parser is a bit-packed legacy decoder; a protobuf
+  BGS decoder is required.~~ **Done 2026-12-26** (`97d4288bc`, pushed to
+  `fork/wpp-patches`): `BgsFrameHandler` decodes the Classic BGS frame
+  (2-byte BE header length + `bgs.protocol.Header` + body) with a
+  `(service hash, method id)` → request/response parser map over tavern's
+  descriptor-verified proto (copied into `WowPacketParser.Proto/Protos/`),
+  request/response selected by `Header.is_response`, hex fallback for
+  unverified services. `BattlenetHandler` routes Classic/MoP-Classic/Forever
+  builds to it; the legacy BNB path is untouched. 12 round-trip tests; full
+  suite 9478 pass. The capture-side question (how a sniffer tags BGS
+  connections in the sniff format) stays open with §D2.
+- ~~`fix/1.13`, `fix/1.14`, and `fix/shared-fixes` duplicate the same
+  patches; merge `fix/shared-fixes` first and rebase.~~ **Resolved**: none
+  of those branches exist locally or on the fork anymore (fork has `master`
+  and `wpp-patches` only); nothing to merge or rebase.
+- ~~Push `master` and `wpp-patches` to `origin`.~~ **Resolved as scoped**:
+  `origin` is TrinityCore upstream (not pushable); the working remote is
+  `fork` (wowemulation-dev). `wpp-patches` is pushed through `97d4288bc`.
+  Local `master` has diverged from `fork/master` (7563 commits) and is not
+  part of the workflow — left alone.
+- ~~Split `management/.../1.14.4/51829/index.md` into `coverage-state.md`,
+  `opcode-space.md`, and `file-formats-map.md`.~~ **Done 2026-12-26**
+  (management `3b8f5d77`, local-only repo): split like the sibling 1.14.x
+  builds; content preserved verbatim except cross-reference fixes for the
+  split; `mado check` clean.
 
 ## D. Verification
 
