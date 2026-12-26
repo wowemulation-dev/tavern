@@ -67,3 +67,25 @@ where
     .await?;
     Ok(row)
 }
+
+/// Look up a valid (non-expired) BGS session by its session key.
+///
+/// The desktop `RestoreSessionRequest` (bna 2.50.6 session_service.proto)
+/// presents the session key issued in `OnSessionCreated` and carries no
+/// SSO id, so the key is the restore credential for that dialect.
+pub async fn find_valid_by_session_key<'e, E>(
+    executor: E,
+    session_key: &[u8],
+) -> Result<Option<BgsSessionRow>, DbError>
+where
+    E: Executor<'e, Database = sqlx::Postgres>,
+{
+    let row = sqlx::query_as!(
+        BgsSessionRow,
+        "SELECT sso_id, account_id, battle_tag, build, platform, locale, expires_at, session_key FROM bgs_sessions WHERE session_key = $1 AND expires_at > NOW() ORDER BY expires_at DESC LIMIT 1",
+        session_key,
+    )
+    .fetch_optional(executor)
+    .await?;
+    Ok(row)
+}

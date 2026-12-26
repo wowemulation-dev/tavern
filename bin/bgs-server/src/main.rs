@@ -31,8 +31,9 @@ use tavern_bgs::{
     GenerateAuthTokenResponse, GetAccountStateResponse, GetGameAccountStateResponse,
     GetGameTimeRemainingInfoResponse, GetLicensesResponse, Header, LogonCompleteNotification,
     LogonQueueUpdateRequest, LogonRecord, LogonRequest, LogonRequestV2, LogonResult, ProcessId,
-    ResolveAccountResponse, SessionId, SessionVariables, VerifyAuthTokenRequest,
-    VerifyWebCredentialsRequest,
+    ResolveAccountResponse, RestoreSessionRequest, RestoreSessionResponse,
+    SessionCreatedNotification, SessionDestroyedNotification, SessionId, SessionKey,
+    SessionVariables, VerifyAuthTokenRequest, VerifyWebCredentialsRequest,
 };
 use tokio::net::TcpListener;
 use tracing::{info, warn};
@@ -409,12 +410,20 @@ pub async fn dispatch_frame(
         | service_hash::REPORT_SERVICE_V1
         | service_hash::RESOURCES_V1
         | service_hash::CLUB_MEMBERSHIP_SERVICE_V1
-        | service_hash::CLUB_MEMBERSHIP_LISTENER_V1
-        // SessionListener — v2 desktop push frames, no C->S messages.
-        | service_hash::SESSION_LISTENER_V2 => {
+        | service_hash::CLUB_MEMBERSHIP_LISTENER_V1 => {
             info!(
                 session_id = %session.id,
                 method_id, service_hash, "known v1 service (not implemented)"
+            );
+            Ok(Vec::new())
+        }
+        // SessionListener — v2 desktop push service (S→C only). The
+        // server sends OnSessionCreated/OnSessionDestroyed on this
+        // hash; frames arriving on it are ignored.
+        service_hash::SESSION_LISTENER_V2 => {
+            info!(
+                session_id = %session.id,
+                method_id, "SessionListener (S→C, ignoring)"
             );
             Ok(Vec::new())
         }
@@ -2286,7 +2295,69 @@ async fn build_account_response(
         _ => None,
     })
 }
-// --- SessionService ---
+// --- SessionService (v2, desktop app) ---
+//
+// Shapes verified against the bna 2.50.6 session_service.proto,
+// session_types.proto, and session_listener.proto. The WoW clients
+// carry no session service; only the desktop app does. Restore-by-key
+// is Tavern policy: the desktop RestoreSessionRequest carries no SSO
+// id, so the key issued in OnSessionCreated is the restore credential.
+
+/// Response header echoing the request, for SessionService replies.
+fn session_resp_header(header: &Header, status: u32) -> Header {
+    Header {
+        service_id: header.service_id,
+        method_id: header.method_id,
+        token: header.token,
+        service_hash: header.service_hash,
+        is_response: Some(true),
+        status: Some(status),
+        ..Default::default()
+    }
+}
+
+/// SessionId for the current session; `game_account` overrides the
+/// handle when the request names one (CreateSession/RestoreSession).
+fn build_session_id(session: &BgsSession, game_account: Option<GameAccountHandleV2>) -> SessionId {
+    SessionId {
+        account_id: session._account_id,
+        game_account,
+        instance_id: Some(session.id.clone()),
+        region: Some(1),
+    }
+}
+
+/// S→C frame on the SessionListener hash (0xBCA72135).
+fn session_listener_frame(method: u32, body: &impl prost::Message) -> anyhow::Result<Bytes> {
+    let hdr = Header {
+        service_id: 1,
+        method_id: Some(method),
+        token: 0,
+        service_hash: Some(service_hash::SESSION_LISTENER_V2),
+        is_response: Some(false),
+        ..Default::default()
+    };
+    serialize_frame(&hdr, Some(&body.encode_to_vec())).map_err(Into::into)
+}
+
+/// OnSessionCreated push body. `status` is left unset: its meaning is
+/// unproven (no realized_enum annotation, no capture). The issued
+/// session key is the restore credential the desktop app presents back
+/// in RestoreSessionRequest; `expiration_s` has no in-memory source
+/// (the DB row's 24h expiry is not loaded here) — capture question.
+fn session_created_notification(
+    session: &BgsSession,
+    sid: &SessionId,
+) -> SessionCreatedNotification {
+    SessionCreatedNotification {
+        status: None,
+        session_key: session.session_key.map(|k| SessionKey {
+            key: Some(k.to_vec()),
+            expiration_s: None,
+        }),
+        session_id: Some(sid.clone()),
+    }
+}
 
 async fn handle_session_service(
     state: &Arc<BgsState>,
@@ -2309,11 +2380,84 @@ async fn handle_session_service(
         method_id::session::DESTROY_SESSION => {
             handle_destroy_session(state, session, header, body).await
         }
+        method_id::session::GET_SIGNED_SESSION_STATE => {
+            // signed_token left unset — same principle as the
+            // account-side signed state (PLAN §B1): no proven
+            // signed-token source, and nothing asserts a format the
+            // client may validate.
+            let resp = tavern_bgs::GetSignedSessionStateResponse::default();
+            let frame =
+                serialize_frame(&session_resp_header(header, 0), Some(&resp.encode_to_vec()))?;
+            Ok(vec![frame])
+        }
+        method_id::session::GET_SESSION_STATE => {
+            // SessionState: session_id from the session; billing and
+            // constraint have no Tavern source and stay unset;
+            // create_time_ms is not tracked in memory.
+            let resp = tavern_bgs::GetSessionStateResponse {
+                session: Some(tavern_bgs::SessionState {
+                    session_id: Some(build_session_id(session, None)),
+                    create_time_ms: None,
+                    billing: None,
+                    constraint: None,
+                }),
+            };
+            let frame =
+                serialize_frame(&session_resp_header(header, 0), Some(&resp.encode_to_vec()))?;
+            Ok(vec![frame])
+        }
+        method_id::session::MARK_SESSION_ALIVE => {
+            // MarkSessionAlive returns NoData (empty-body response
+            // frame). Server-side expiry extension is not implemented;
+            // whether the client relies on it is a capture question.
+            let frame = serialize_frame(&session_resp_header(header, 0), None)?;
+            Ok(vec![frame])
+        }
         _ => {
             info!(session_id = %session.id, method_id, "unknown session method");
             Ok(Vec::new())
         }
     }
+}
+
+async fn handle_create_session(
+    _state: &Arc<BgsState>,
+    session: &mut BgsSession,
+    header: &Header,
+    body: Option<&[u8]>,
+) -> anyhow::Result<Vec<Bytes>> {
+    let req = if let Some(b) = body {
+        CreateSessionRequest::decode(b)?
+    } else {
+        CreateSessionRequest::default()
+    };
+
+    let sid = build_session_id(session, req.game_account);
+
+    // Timing variables are Tavern policy — the descriptor carries no
+    // defaults and no capture proves Blizzard's values.
+    let variables = SessionVariables {
+        creation_timeout_s: Some(30),
+        recommended_mark_alive_interval_s: Some(60),
+        max_mark_alive_interval_s: Some(120),
+    };
+
+    let response = CreateSessionResponse {
+        session_id: Some(sid.clone()),
+        variables: Some(variables),
+    };
+
+    info!(session_id = %session.id, ?req.game_account, "CreateSession");
+
+    let resp_frame = serialize_frame(
+        &session_resp_header(header, 0),
+        Some(&response.encode_to_vec()),
+    )?;
+    let created = session_listener_frame(
+        method_id::session_listener::ON_SESSION_CREATED,
+        &session_created_notification(session, &sid),
+    )?;
+    Ok(vec![resp_frame, created])
 }
 
 async fn handle_restore_session(
@@ -2322,25 +2466,22 @@ async fn handle_restore_session(
     header: &Header,
     body: Option<&[u8]>,
 ) -> anyhow::Result<Vec<Bytes>> {
-    let sid = if let Some(b) = body {
-        tavern_bgs::SessionId::decode(b)?
+    // RestoreSessionRequest { identity = 1, session_key = 2, options = 3,
+    // state_options = 4 }. The presented session key is the restore
+    // credential (bna 2.50.6 has no SSO id field in this request).
+    let req = if let Some(b) = body {
+        RestoreSessionRequest::decode(b)?
     } else {
-        return Ok(Vec::new());
+        RestoreSessionRequest::default()
+    };
+    let Some(key) = req.session_key.as_deref() else {
+        warn!(session_id = %session.id, "RestoreSession without a session key");
+        let frame = serialize_frame(&session_resp_header(header, 1), None)?;
+        return Ok(vec![frame]);
     };
 
-    // v1: instance_id is hex-encoded. v2: instance_id is raw bytes.
-    let sso_id = if session.dialect.is_some_and(|d| d.is_v2()) {
-        sid.instance_id
-            .as_deref()
-            .map(|s| s.as_bytes().to_vec())
-            .unwrap_or_default()
-    } else {
-        sid.instance_id
-            .as_deref()
-            .and_then(|s| hex::decode(s).ok())
-            .unwrap_or_default()
-    };
-
+    // Login-queue enforcement applies before the session lookup, as in
+    // the logon path.
     {
         let active = state
             .active_logins
@@ -2357,123 +2498,75 @@ async fn handle_restore_session(
                     push_tx,
                     session_id: session.id.clone(),
                     on_logon_complete: None,
-                    dialect: session.dialect.unwrap_or(Dialect::V1Game),
-                    sso_id: Some(sso_id.clone()),
+                    dialect: session.dialect.unwrap_or(Dialect::V2Desktop),
+                    sso_id: None,
                 });
                 q.len()
             };
             let frame = queue_update_frame(
-                session.dialect.unwrap_or(Dialect::V1Game),
+                session.dialect.unwrap_or(Dialect::V2Desktop),
                 position as u32,
                 (position * 5) as u64,
                 10,
             )?;
             let _ = state.push_channels.get(&session.id).map(|r| r.send(frame));
             session.queued = true;
-            let resp = serialize_frame(
-                &tavern_bgs::Header {
-                    service_id: 1,
-                    method_id: Some(2),
-                    token: 0,
-                    service_hash: header.service_hash,
-                    is_response: Some(true),
-                    status: Some(0),
-                    ..Default::default()
-                },
-                None,
-            )?;
+            let resp = serialize_frame(&session_resp_header(header, 0), None)?;
             return Ok(vec![resp]);
         }
     }
 
-    if let Some(row) = tavern_db::bgs_sessions::find_valid(&state.db, &sso_id).await? {
-        session.authenticated = true;
-        session._account_id = Some(row.account_id as u64);
-        kick_existing_session(state, row.account_id as u64, &session.id);
-        session.battle_tag = Some(row.battle_tag);
-        session.build = row.build;
-        session.platform = row.platform;
-        session.locale = row.locale;
-        // Restored sessions keep the BGS session key so the realm-join
-        // handoff can still serve Param_BnetSessionKey.
-        session.session_key = row.session_key.and_then(|k| k.try_into().ok());
-        info!(
-            session_id = %session.id,
-            account_id = row.account_id,
-            "session restored"
-        );
-        let on_complete = push_on_logon_complete(state, session, 0, None).await?;
-        let resp = serialize_frame(
-            &tavern_bgs::Header {
-                service_id: 1,
-                method_id: Some(2),
-                token: 0,
-                service_hash: header.service_hash,
-                is_response: Some(true),
-                status: Some(0),
-                ..Default::default()
-            },
-            None,
-        )?;
-        Ok(vec![resp, on_complete])
-    } else {
+    let Some(row) = tavern_db::bgs_sessions::find_valid_by_session_key(&state.db, key).await?
+    else {
         warn!(
             session_id = %session.id,
-            "RestoreSession: invalid or expired token"
+            "RestoreSession: invalid or expired session key"
         );
-        Ok(Vec::new())
-    }
-}
-
-async fn handle_create_session(
-    _state: &Arc<BgsState>,
-    session: &mut BgsSession,
-    header: &Header,
-    body: Option<&[u8]>,
-) -> anyhow::Result<Vec<Bytes>> {
-    let req = if let Some(b) = body {
-        CreateSessionRequest::decode(b)?
-    } else {
-        CreateSessionRequest::default()
+        let frame = serialize_frame(&session_resp_header(header, 1), None)?;
+        return Ok(vec![frame]);
     };
 
-    let sid = SessionId {
-        account_id: None,
-        game_account: req.game_account,
-        instance_id: Some(session.id.clone()),
-        region: Some(1),
-    };
+    session.authenticated = true;
+    session._account_id = Some(row.account_id as u64);
+    kick_existing_session(state, row.account_id as u64, &session.id);
+    session.battle_tag = Some(row.battle_tag);
+    session.build = row.build;
+    session.platform = row.platform;
+    session.locale = row.locale;
+    // Restored sessions keep the BGS session key so the realm-join
+    // handoff can still serve Param_BnetSessionKey.
+    session.session_key = row.session_key.as_deref().and_then(|k| k.try_into().ok());
+    info!(
+        session_id = %session.id,
+        account_id = row.account_id,
+        "session restored"
+    );
 
+    let sid = build_session_id(session, req.identity.and_then(|i| i.game_account));
     let variables = SessionVariables {
-        keep_alive_interval: Some(50),
-        idle_timeout: Some(600),
+        creation_timeout_s: Some(30),
+        recommended_mark_alive_interval_s: Some(60),
+        max_mark_alive_interval_s: Some(120),
     };
-
-    let response = CreateSessionResponse {
-        session_id: Some(sid),
+    let response = RestoreSessionResponse {
+        session_id: Some(sid.clone()),
         variables: Some(variables),
     };
-
-    info!(session_id = %session.id, ?req.game_account, "CreateSession");
-
-    let resp_header = Header {
-        service_id: header.service_id,
-        method_id: header.method_id,
-        token: header.token,
-        service_hash: header.service_hash,
-        is_response: Some(true),
-        status: Some(0),
-        ..Default::default()
-    };
-
-    let frame = serialize_frame(&resp_header, Some(&response.encode_to_vec()))?;
-    Ok(vec![frame])
+    let resp_frame = serialize_frame(
+        &session_resp_header(header, 0),
+        Some(&response.encode_to_vec()),
+    )?;
+    let created = session_listener_frame(
+        method_id::session_listener::ON_SESSION_CREATED,
+        &session_created_notification(session, &sid),
+    )?;
+    Ok(vec![resp_frame, created])
 }
 
 async fn handle_destroy_session(
     _state: &Arc<BgsState>,
     session: &mut BgsSession,
-    _header: &Header,
+    header: &Header,
     body: Option<&[u8]>,
 ) -> anyhow::Result<Vec<Bytes>> {
     if let Some(b) = body {
@@ -2481,7 +2574,22 @@ async fn handle_destroy_session(
     }
 
     info!(session_id = %session.id, "DestroySession");
-    Ok(Vec::new())
+
+    // The descriptor returns bgs.protocol.NoData — an empty-body
+    // response frame, not an empty frame list.
+    let resp_frame = serialize_frame(&session_resp_header(header, 0), None)?;
+    let destroyed = session_listener_frame(
+        method_id::session_listener::ON_SESSION_DESTROYED,
+        &SessionDestroyedNotification {
+            // status/status_details: no proven values for a normal
+            // destroy (the details enum starts at 1 = ACCOUNT_MUTED);
+            // left unset.
+            status: None,
+            status_details: None,
+            session_id: Some(build_session_id(session, None)),
+        },
+    )?;
+    Ok(vec![resp_frame, destroyed])
 }
 
 fn main() -> anyhow::Result<()> {
@@ -2739,5 +2847,180 @@ mod tests {
             Some(method_id::authentication_listener::ON_LOGON_QUEUE_END)
         );
         assert!(parsed.body.is_none());
+    }
+
+    fn session_test_state() -> Arc<BgsState> {
+        Arc::new(BgsState {
+            active_logins: std::sync::atomic::AtomicU64::new(0),
+            max_logins: 5000,
+            login_queue: std::sync::Mutex::new(std::collections::VecDeque::new()),
+            push_channels: dashmap::DashMap::new(),
+            active_accounts: dashmap::DashMap::new(),
+            realm_ip: "127.0.0.1".to_string(),
+            realm_port: 8085,
+            web_login_base_url: "http://127.0.0.1:8080".to_string(),
+            db: sqlx::PgPool::connect_lazy("postgres://localhost/test").unwrap(),
+        })
+    }
+
+    /// The SessionListener push targets 0xBCA72135 with the v2 listener
+    /// method ids (bna 2.50.6 session_listener.proto).
+    #[test]
+    fn session_listener_frame_targets_v2_hash() {
+        let mut session = BgsSession::new("sess-1".to_string(), Transport::Tcp);
+        session._account_id = Some(42);
+        session.session_key = Some([7u8; 64]);
+        let sid = build_session_id(&session, None);
+        let note = session_created_notification(&session, &sid);
+        let frame =
+            session_listener_frame(method_id::session_listener::ON_SESSION_CREATED, &note).unwrap();
+        let mut buf = BytesMut::from(frame.as_ref());
+        let parsed = parse_frame(&mut buf).unwrap().unwrap();
+
+        assert_eq!(
+            parsed.header.service_hash,
+            Some(service_hash::SESSION_LISTENER_V2)
+        );
+        assert_eq!(
+            parsed.header.method_id,
+            Some(method_id::session_listener::ON_SESSION_CREATED)
+        );
+        assert_eq!(parsed.header.is_response, Some(false));
+
+        let body = parsed.body.expect("notification carries a body");
+        let decoded = tavern_bgs::SessionCreatedNotification::decode(body.as_ref()).unwrap();
+        assert_eq!(decoded.status, None, "status meaning is unproven");
+        let key = decoded.session_key.expect("session key issued");
+        assert_eq!(key.key.as_deref(), Some(&[7u8; 64][..]));
+        assert_eq!(decoded.session_id.unwrap().account_id, Some(42));
+    }
+
+    /// RestoreSessionRequest carries identity + session_key (bna 2.50.6
+    /// session_service.proto) — not the SessionId body the old handler
+    /// decoded. The handle is the v2 varint GameAccountHandle.
+    #[test]
+    fn restore_session_request_uses_bna_shape() {
+        let req = tavern_bgs::RestoreSessionRequest {
+            identity: Some(tavern_bgs::Identity {
+                account: Some(42),
+                game_account: Some(GameAccountHandleV2 {
+                    id: Some(1001),
+                    title_id: Some(0x00576F57),
+                    region: Some(1),
+                }),
+            }),
+            session_key: Some(b"key-bytes".to_vec()),
+            options: None,
+            state_options: None,
+        };
+        let mut buf = Vec::new();
+        req.encode(&mut buf).unwrap();
+        let decoded = tavern_bgs::RestoreSessionRequest::decode(buf.as_slice()).unwrap();
+        let identity = decoded.identity.expect("identity = 1");
+        assert_eq!(identity.account, Some(42));
+        let handle = identity.game_account.expect("game_account = 2");
+        assert_eq!(handle.id, Some(1001));
+        assert_eq!(handle.title_id, Some(0x00576F57));
+        assert_eq!(decoded.session_key.as_deref(), Some(&b"key-bytes"[..]));
+    }
+
+    /// DestroySession returns a NoData response frame (empty body, not
+    /// an empty frame list) plus the OnSessionDestroyed push.
+    #[tokio::test]
+    async fn destroy_session_returns_nodata_and_push() {
+        let state = session_test_state();
+        let mut session = BgsSession::new("sess-1".to_string(), Transport::Tcp);
+        session._account_id = Some(42);
+        let header = Header {
+            service_id: 1,
+            method_id: Some(method_id::session::DESTROY_SESSION),
+            token: 0,
+            service_hash: Some(service_hash::SESSION_SERVICE_V2),
+            is_response: Some(false),
+            ..Default::default()
+        };
+        let frames = handle_destroy_session(&state, &mut session, &header, None)
+            .await
+            .unwrap();
+        assert_eq!(frames.len(), 2);
+
+        let mut buf = BytesMut::from(frames[0].as_ref());
+        let resp = parse_frame(&mut buf).unwrap().unwrap();
+        assert_eq!(resp.header.is_response, Some(true));
+        assert_eq!(resp.header.status, Some(0));
+        assert!(resp.body.is_none(), "DestroySession returns NoData");
+
+        let mut buf = BytesMut::from(frames[1].as_ref());
+        let push = parse_frame(&mut buf).unwrap().unwrap();
+        assert_eq!(
+            push.header.service_hash,
+            Some(service_hash::SESSION_LISTENER_V2)
+        );
+        assert_eq!(
+            push.header.method_id,
+            Some(method_id::session_listener::ON_SESSION_DESTROYED)
+        );
+        let body = push.body.expect("destroyed notification carries a body");
+        let note = tavern_bgs::SessionDestroyedNotification::decode(body.as_ref()).unwrap();
+        assert_eq!(note.session_id.unwrap().account_id, Some(42));
+    }
+
+    /// CreateSession responds with the v2 SessionVariables and pushes
+    /// OnSessionCreated carrying the issued session key.
+    #[tokio::test]
+    async fn create_session_issues_key_and_pushes() {
+        let state = session_test_state();
+        let mut session = BgsSession::new("sess-1".to_string(), Transport::Tcp);
+        session._account_id = Some(42);
+        session.session_key = Some([9u8; 64]);
+        let req = CreateSessionRequest {
+            game_account: Some(GameAccountHandleV2 {
+                id: Some(1001),
+                title_id: Some(0x00576F57),
+                region: Some(1),
+            }),
+            options: None,
+        };
+        let mut body = Vec::new();
+        req.encode(&mut body).unwrap();
+        let header = Header {
+            service_id: 1,
+            method_id: Some(method_id::session::CREATE_SESSION),
+            token: 0,
+            service_hash: Some(service_hash::SESSION_SERVICE_V2),
+            is_response: Some(false),
+            ..Default::default()
+        };
+        let frames = handle_create_session(&state, &mut session, &header, Some(&body))
+            .await
+            .unwrap();
+        assert_eq!(frames.len(), 2);
+
+        let mut buf = BytesMut::from(frames[0].as_ref());
+        let resp = parse_frame(&mut buf).unwrap().unwrap();
+        let body = resp.body.expect("response carries a body");
+        let decoded = CreateSessionResponse::decode(body.as_ref()).unwrap();
+        let vars = decoded.variables.expect("variables = 2");
+        assert_eq!(vars.creation_timeout_s, Some(30));
+        assert_eq!(vars.recommended_mark_alive_interval_s, Some(60));
+        assert_eq!(vars.max_mark_alive_interval_s, Some(120));
+        let sid = decoded.session_id.expect("session_id = 1");
+        assert_eq!(sid.account_id, Some(42));
+        assert_eq!(sid.instance_id.as_deref(), Some("sess-1"));
+
+        let mut buf = BytesMut::from(frames[1].as_ref());
+        let push = parse_frame(&mut buf).unwrap().unwrap();
+        assert_eq!(
+            push.header.service_hash,
+            Some(service_hash::SESSION_LISTENER_V2)
+        );
+        assert_eq!(
+            push.header.method_id,
+            Some(method_id::session_listener::ON_SESSION_CREATED)
+        );
+        let body = push.body.expect("created notification carries a body");
+        let note = tavern_bgs::SessionCreatedNotification::decode(body.as_ref()).unwrap();
+        let key = note.session_key.expect("session key issued");
+        assert_eq!(key.key.as_deref(), Some(&[9u8; 64][..]));
     }
 }

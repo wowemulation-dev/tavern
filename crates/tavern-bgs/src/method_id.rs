@@ -88,6 +88,20 @@ pub mod session {
     pub const CREATE_SESSION: u32 = 1;
     pub const RESTORE_SESSION: u32 = 2;
     pub const DESTROY_SESSION: u32 = 3;
+    pub const GET_SIGNED_SESSION_STATE: u32 = 4;
+    pub const GET_SESSION_STATE: u32 = 5;
+    pub const MARK_SESSION_ALIVE: u32 = 6;
+}
+
+/// SessionListener (v2: 0xBCA72135) — desktop push frames (S→C).
+/// Method ids verified in the bna 2.50.6 session_listener.proto; there
+/// is no method 3.
+pub mod session_listener {
+    pub const ON_SESSION_CREATED: u32 = 1;
+    pub const ON_SESSION_DESTROYED: u32 = 2;
+    pub const ON_SESSION_GAME_TIME_WARNING: u32 = 4;
+    pub const ON_SESSION_QUEUE_UPDATED: u32 = 5;
+    pub const ON_SESSION_QUEUE_END: u32 = 6;
 }
 
 /// GameUtilities (v1: 0x3FC1274D, v2: 0x5DBB51C2) — bidir.

@@ -819,29 +819,64 @@ message EntityId {
   required fixed64 low = 2;
 }
 
-// --- SessionService (v2, from bna-core-framework) ---
-// Service descriptor: bnet.protocol.session.v2.SessionService
-// FNV-1a hash computed at runtime.
+// --- SessionService v2 (bna 2.50.6 desktop app) ---
+//
+// Canonical schemas: management/src/reverse-engineering/battle.net/bna/
+// 2.50.6/16125/proto/bgs/low/pb/client/api/client/v2/session_{service,
+// types,listener}.proto. The WoW clients do not carry these; only the
+// desktop app does. The WoW v2 game-client dialect has no session
+// service. Tavern-invented session messages that predated this block
+// (SessionOptions, UpdateSessionRequest, keep_alive/idle variables)
+// matched no descriptor and are gone.
 
-message SessionOptions {
+message Identity {
+  // bgs.protocol.account.v2.Identity (account_identity.proto).
+  optional uint64 account = 1;
+  optional GameAccountHandleV2 game_account = 2;
+}
+
+message CreateOptions {
   optional string mac_address = 1;
+}
+
+message StateOptions {
+  optional bool billing = 1;
+  optional bool presence = 2;
+}
+
+message RestoreOptions {
+  optional string client_address = 1;
+  optional string mac_address = 2;
+  optional string platform = 3;
+  optional string locale = 4;
+  optional int32 application_version = 5;
+  optional string user_agent = 6;
+  optional string auth_platform = 7;
 }
 
 message SessionId {
   optional uint64 account_id = 1;
-  optional GameAccountHandle game_account = 2;
+  // account.v2.GameAccountHandle (varint id/title_id), not the v1
+  // fixed32 GameAccountHandle.
+  optional GameAccountHandleV2 game_account = 2;
   optional string instance_id = 3;
   optional uint32 region = 4;
 }
 
 message SessionVariables {
-  optional uint32 keep_alive_interval = 1 [default = 50];
-  optional uint32 idle_timeout = 2 [default = 600];
+  optional uint32 creation_timeout_s = 1;
+  optional uint32 recommended_mark_alive_interval_s = 2;
+  optional uint32 max_mark_alive_interval_s = 3;
+}
+
+message SessionKey {
+  optional bytes key = 1;
+  optional uint64 expiration_s = 2;
 }
 
 message CreateSessionRequest {
-  optional GameAccountHandle game_account = 1;
-  optional SessionOptions options = 2;
+  optional GameAccountHandleV2 game_account = 1;
+  optional CreateOptions options = 2;
 }
 
 message CreateSessionResponse {
@@ -849,9 +884,97 @@ message CreateSessionResponse {
   optional SessionVariables variables = 2;
 }
 
+message RestoreSessionRequest {
+  optional Identity identity = 1;
+  optional bytes session_key = 2;
+  optional RestoreOptions options = 3;
+  optional StateOptions state_options = 4;
+}
+
+message RestoreSessionResponse {
+  optional SessionId session_id = 1;
+  optional SessionVariables variables = 2;
+}
+
 message DestroySessionRequest {}
 
-message UpdateSessionRequest {
+message GetSignedSessionStateRequest {}
+
+message GetSignedSessionStateResponse {
+  // Left unset like the account-side signed state: no proven signed
+  // token source (PLAN §B1).
+  optional string signed_token = 1;
+}
+
+message GetSessionStateRequest {}
+
+message GetSessionStateResponse {
+  optional SessionState session = 1;
+}
+
+message MarkSessionAliveRequest {}
+
+message BenefactorId {
+  oneof type {
+    string uuid = 1;
+    uint32 external_id = 2;
+  }
+}
+
+message BenefactorState {
+  optional BenefactorId benefactor_id = 1;
+  optional bool registered_location = 2;
+  optional bool activated = 3;
+  optional bool igr_paid = 4;
+}
+
+message BillingState {
+  optional BenefactorState benefactor = 1;
+  optional bool billing_enabled = 2;
+  optional bool free_session = 3;
+  optional bool using_life_time_license = 4;
+  optional bool using_subscription = 5;
+  optional uint32 consumption_game_time = 6;
+  optional uint64 expire_time_ms = 7;
+}
+
+message SessionConstraint {
+  optional bool parental_controls_active = 1;
+  optional uint64 next_pc_kick_time_ms = 2;
+}
+
+message SessionState {
   optional SessionId session_id = 1;
-  optional uint32 alive_interval = 2;
+  optional uint64 create_time_ms = 2;
+  optional BillingState billing = 3;
+  optional SessionConstraint constraint = 4;
+}
+
+// --- SessionListener v2 (desktop pushes, S→C on 0xBCA72135) ---
+
+message SessionCreatedNotification {
+  optional uint32 status = 1;
+  optional SessionKey session_key = 2;
+  optional SessionId session_id = 3;
+}
+
+message SessionDestroyedNotification {
+  optional uint32 status = 1;
+  optional uint32 status_details = 2;
+  optional SessionId session_id = 3;
+}
+
+message SessionGameTimeWarningNotification {
+  optional uint32 remaining_time_duration_min = 1;
+  optional uint32 restriction_type = 2;
+}
+
+message SessionQueueUpdatedNotification {
+  optional uint32 position = 1;
+  optional uint64 avg_creation_time_ms = 2;
+  optional uint64 queued_time_ms = 3;
+}
+
+message SessionQueueEndNotification {
+  optional uint32 status = 1;
 }
