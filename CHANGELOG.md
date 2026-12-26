@@ -5,6 +5,17 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2026-12-26] — Live-Install Realm Tuples (PLAN §A6)
+
+### Changed
+
+- `realm_version` covers the three remaining live installs in the
+  wine prefix, version strings read from the binaries: 1.15.9.71313
+  (Classic Era, v2), 2.5.6.71321 (BC Anniversary, v1 — new 2.5.6 minor),
+  5.5.4.71317 (MoP Classic, v2). All four live installs now hit exact
+  tuples (32 builds). The `wow-patcher` repo's stale Forever record was
+  refreshed separately (71427 → 71619).
+
 ## [2026-12-26] — Forever Pin Reconciliation (PLAN §A6)
 
 ### Changed
