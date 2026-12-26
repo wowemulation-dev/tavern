@@ -3827,6 +3827,128 @@ async fn resolve_friend_target(
     }
 }
 
+// Friends v1 and v2 share one friendship graph: every accepted or directly
+// created friendship is mirrored into both per-version views so a v1 and a
+// v2 session for the same accounts see each other. Fields that exist in only
+// one dialect (v1 role/privileges, v2 level/note/title/labels/battle tag)
+// stay in that dialect's view; common creation time and attributes are
+// converted where the two Variant layouts overlap.
+
+fn variant_v1_to_v2(v: &Variant) -> VariantV2 {
+    use variant_v2::Type;
+    let r#type = if let Some(v) = v.bool_value {
+        Some(Type::BoolValue(v))
+    } else if let Some(v) = v.int_value {
+        Some(Type::IntValue(v))
+    } else if let Some(v) = v.float_value {
+        Some(Type::FloatValue(v))
+    } else if let Some(v) = v.string_value.clone() {
+        Some(Type::StringValue(v))
+    } else if let Some(v) = v.blob_value.clone() {
+        Some(Type::BlobValue(v))
+    } else {
+        v.uint_value.map(Type::UintValue)
+    };
+    VariantV2 { r#type }
+}
+
+fn variant_v2_to_v1(v: &VariantV2) -> Variant {
+    use variant_v2::Type;
+    let mut out = Variant::default();
+    match &v.r#type {
+        Some(Type::BoolValue(v)) => out.bool_value = Some(*v),
+        Some(Type::IntValue(v)) => out.int_value = Some(*v),
+        Some(Type::FloatValue(v)) => out.float_value = Some(*v),
+        Some(Type::StringValue(v)) => out.string_value = Some(v.clone()),
+        Some(Type::BlobValue(v)) => out.blob_value = Some(v.clone()),
+        Some(Type::UintValue(v)) => out.uint_value = Some(*v),
+        None => {}
+    }
+    out
+}
+
+fn friend_attributes_v1_to_v2(attrs: &[Attribute]) -> Vec<AttributeV2> {
+    attrs
+        .iter()
+        .map(|a| AttributeV2 {
+            name: Some(a.name.clone()),
+            value: Some(variant_v1_to_v2(&a.value)),
+        })
+        .collect()
+}
+
+fn friend_attributes_v2_to_v1(attrs: &[AttributeV2]) -> Vec<Attribute> {
+    attrs
+        .iter()
+        .filter_map(|a| {
+            a.name.as_ref().map(|name| Attribute {
+                name: name.clone(),
+                value: a.value.as_ref().map(variant_v2_to_v1).unwrap_or_default(),
+            })
+        })
+        .collect()
+}
+
+fn friend_v1_to_v2(target: u64, f: &Friend) -> FriendV2 {
+    FriendV2 {
+        id: Some(target),
+        level: None,
+        battle_tag: None,
+        full_name: None,
+        attributes: friend_attributes_v1_to_v2(&f.attribute),
+        creation_time_s: f.creation_time,
+        note: None,
+        title_tag: None,
+        labels: Vec::new(),
+    }
+}
+
+fn friend_v2_to_v1(target: u64, f: &FriendV2) -> Friend {
+    Friend {
+        account_id: account_entity_id(target),
+        attribute: friend_attributes_v2_to_v1(&f.attributes),
+        role: Vec::new(),
+        privileges: None,
+        creation_time: f.creation_time_s,
+        ..Default::default()
+    }
+}
+
+fn add_friend_v2(state: &BgsState, owner: u64, target: u64, friend: &FriendV2) {
+    state
+        .friends
+        .entry(owner)
+        .or_default()
+        .insert(target, friend.clone());
+    state
+        .friends_v1
+        .entry(owner)
+        .or_default()
+        .insert(target, friend_v2_to_v1(target, friend));
+}
+
+fn add_friend_v1(state: &BgsState, owner: u64, target: u64, friend: &Friend) {
+    state
+        .friends_v1
+        .entry(owner)
+        .or_default()
+        .insert(target, friend.clone());
+    state
+        .friends
+        .entry(owner)
+        .or_default()
+        .insert(target, friend_v1_to_v2(target, friend));
+}
+
+fn remove_friend_both(state: &BgsState, owner: u64, target: u64) {
+    if let Some(m) = state.friends.get(&owner) {
+        m.remove(&target);
+    }
+    if let Some(m) = state.friends_v1.get(&owner) {
+        m.remove(&target);
+    }
+}
+
 /// FriendsService v2 dispatch (`0x5869BE8C`, G4-G6).
 ///
 /// In-memory friendship state: per-account friend views, invitations, and
@@ -4080,16 +4202,8 @@ async fn handle_friends_service(
                 title_tag: rec.title_tag.clone(),
                 labels: vec![],
             };
-            state
-                .friends
-                .entry(account_id)
-                .or_default()
-                .insert(rec.from, other.clone());
-            state
-                .friends
-                .entry(rec.from)
-                .or_default()
-                .insert(account_id, watcher.clone());
+            add_friend_v2(state, account_id, rec.from, &other);
+            add_friend_v2(state, rec.from, account_id, &watcher);
             let added_to_accepter = FriendAddedNotification {
                 agent_account_id: Some(account_id),
                 friends: vec![other],
@@ -4291,12 +4405,8 @@ async fn handle_friends_service(
                 RemoveFriendRequestV2::default()
             };
             let target = req.target_account_id.unwrap_or(0);
-            if let Some(m) = state.friends.get(&account_id) {
-                m.remove(&target);
-            }
-            if let Some(m) = state.friends.get(&target) {
-                m.remove(&account_id);
-            }
+            remove_friend_both(state, account_id, target);
+            remove_friend_both(state, target, account_id);
             let removed_for_caller = FriendRemovedNotification {
                 agent_account_id: Some(account_id),
                 assignments: vec![RemovedFriendAssignment { id: Some(target) }],
@@ -4350,6 +4460,12 @@ async fn handle_friends_service(
                     f.labels = labels.label_ids.clone();
                 }
                 updated = Some(f.clone());
+            }
+            if let Some(friend) = updated.as_ref()
+                && let Some(m) = state.friends_v1.get(&account_id)
+                && let Some(mut entry) = m.get_mut(&target)
+            {
+                entry.value_mut().attribute = friend_attributes_v2_to_v1(&friend.attributes);
             }
             let mut frames = vec![serialize_frame(&resp_header, None)?];
             if let Some(friend) = updated {
@@ -4793,16 +4909,8 @@ async fn handle_friends_v1_service(
                 creation_time: Some(now),
                 ..Default::default()
             };
-            state
-                .friends_v1
-                .entry(account_id)
-                .or_default()
-                .insert(rec.from, other.clone());
-            state
-                .friends_v1
-                .entry(rec.from)
-                .or_default()
-                .insert(account_id, watcher.clone());
+            add_friend_v1(state, account_id, rec.from, &other);
+            add_friend_v1(state, rec.from, account_id, &watcher);
             let mut frames = vec![serialize_frame(&resp_header, None)?];
             frames.extend(notify_friends_v1_friend_added(
                 state,
@@ -4951,6 +5059,8 @@ async fn handle_friends_v1_service(
                     account_id: account_entity_id(account_id),
                     ..Default::default()
                 });
+            remove_friend_both(state, account_id, target);
+            remove_friend_both(state, target, account_id);
             let removed_for_caller = FriendNotification {
                 target: friend_for_caller,
                 account_id: Some(account_entity_id(account_id)),
@@ -5024,6 +5134,12 @@ async fn handle_friends_v1_service(
                 entry.value_mut().attribute = req.attribute.clone();
                 updated = Some(entry.value().clone());
             }
+            if let Some(friend) = updated.as_ref()
+                && let Some(m) = state.friends.get(&account_id)
+                && let Some(mut entry) = m.get_mut(&target)
+            {
+                entry.value_mut().attributes = friend_attributes_v1_to_v2(&friend.attribute);
+            }
             let mut frames = vec![serialize_frame(&resp_header, None)?];
             if let Some(changed_friend) = updated {
                 let note = UpdateFriendStateNotification {
@@ -5082,16 +5198,8 @@ async fn handle_friends_v1_service(
                 creation_time: Some(now),
                 ..Default::default()
             };
-            state
-                .friends_v1
-                .entry(account_id)
-                .or_default()
-                .insert(target, other.clone());
-            state
-                .friends_v1
-                .entry(target)
-                .or_default()
-                .insert(account_id, watcher.clone());
+            add_friend_v1(state, account_id, target, &other);
+            add_friend_v1(state, target, account_id, &watcher);
             let mut frames = vec![serialize_frame(&resp_header, None)?];
             frames.extend(notify_friends_v1_friend_added(
                 state,
@@ -10942,6 +11050,9 @@ mod tests {
             assert_eq!(resp.friends.len(), 1);
             assert_eq!(resp.friends[0].id, Some(expected));
         }
+        // The v2 accept also populates the v1 friend maps.
+        assert!(state.friends_v1.get(&42).unwrap().contains_key(&7));
+        assert!(state.friends_v1.get(&7).unwrap().contains_key(&42));
 
         // IsFriend reflects the friendship.
         let check = IsFriendRequest {
@@ -10988,6 +11099,146 @@ mod tests {
         let raw = parsed.body.unwrap_or_default();
         let resp = GetFriendsResponse::decode(raw).unwrap_or_default();
         assert!(resp.friends.is_empty());
+        assert!(
+            state
+                .friends_v1
+                .get(&42)
+                .is_none_or(|m| !m.contains_key(&7))
+        );
+        assert!(
+            state
+                .friends_v1
+                .get(&7)
+                .is_none_or(|m| !m.contains_key(&42))
+        );
+    }
+
+    /// Friends v1 and v2 share one graph: a v1 friendship is visible to
+    /// v2 queries (and updates propagate), and v2 removal removes it from v1.
+    #[tokio::test]
+    async fn friends_cross_version_graph_is_shared() {
+        let (state, mut a, mut _b, _b_rx) = friends_state_with_sessions();
+        let create = CreateFriendshipRequest {
+            target_id: Some(account_entity_id(7)),
+            ..Default::default()
+        };
+        handle_friends_v1_service(
+            &state,
+            &mut a,
+            &friends_v1_header(method_id::friends_v1::CREATE_FRIENDSHIP),
+            method_id::friends_v1::CREATE_FRIENDSHIP,
+            Some(&create.encode_to_vec()),
+        )
+        .await
+        .unwrap();
+
+        // v1 create is visible through v2 GetFriends/IsFriend.
+        let frames = handle_friends_service(
+            &state,
+            &mut a,
+            &friends_header(method_id::friends::GET_FRIENDS),
+            method_id::friends::GET_FRIENDS,
+            None,
+        )
+        .await
+        .unwrap();
+        let mut buf = BytesMut::from(frames[0].as_ref());
+        let parsed = parse_frame(&mut buf).unwrap().unwrap();
+        let resp = GetFriendsResponse::decode(parsed.body.unwrap()).unwrap();
+        assert_eq!(resp.friends.len(), 1);
+        assert_eq!(resp.friends[0].id, Some(7));
+
+        // v1 attribute update is mirrored into the v2 view.
+        let update = UpdateFriendStateRequest {
+            target_id: account_entity_id(7),
+            attribute: vec![Attribute {
+                name: "note".to_string(),
+                value: Variant {
+                    string_value: Some("hello".to_string()),
+                    ..Default::default()
+                },
+            }],
+            ..Default::default()
+        };
+        handle_friends_v1_service(
+            &state,
+            &mut a,
+            &friends_v1_header(method_id::friends_v1::UPDATE_FRIEND_STATE),
+            method_id::friends_v1::UPDATE_FRIEND_STATE,
+            Some(&update.encode_to_vec()),
+        )
+        .await
+        .unwrap();
+        let v2_friend = state
+            .friends
+            .get(&42)
+            .unwrap()
+            .get(&7)
+            .unwrap()
+            .value()
+            .clone();
+        assert_eq!(v2_friend.attributes.len(), 1);
+        assert_eq!(v2_friend.attributes[0].name.as_deref(), Some("note"));
+        assert_eq!(
+            v2_friend.attributes[0].value,
+            Some(VariantV2 {
+                r#type: Some(variant_v2::Type::StringValue("hello".to_string())),
+            })
+        );
+
+        // v2 attribute update is mirrored into the v1 view.
+        let update_v2 = UpdateFriendStateRequestV2 {
+            target_account_id: Some(7),
+            options: Some(UpdateFriendStateOptions {
+                attributes: vec![AttributeV2 {
+                    name: Some("tag".to_string()),
+                    value: Some(VariantV2 {
+                        r#type: Some(variant_v2::Type::StringValue("x".to_string())),
+                    }),
+                }],
+                ..Default::default()
+            }),
+        };
+        handle_friends_service(
+            &state,
+            &mut a,
+            &friends_header(method_id::friends::UPDATE_FRIEND_STATE),
+            method_id::friends::UPDATE_FRIEND_STATE,
+            Some(&update_v2.encode_to_vec()),
+        )
+        .await
+        .unwrap();
+        let v1_friend = state
+            .friends_v1
+            .get(&42)
+            .unwrap()
+            .get(&7)
+            .unwrap()
+            .value()
+            .clone();
+        assert_eq!(v1_friend.attribute.len(), 1);
+        assert_eq!(v1_friend.attribute[0].name, "tag");
+        assert_eq!(
+            v1_friend.attribute[0].value.string_value.as_deref(),
+            Some("x")
+        );
+
+        // v2 removal clears both views.
+        let remove = RemoveFriendRequestV2 {
+            target_account_id: Some(7),
+        };
+        handle_friends_service(
+            &state,
+            &mut a,
+            &friends_header(method_id::friends::REMOVE_FRIEND),
+            method_id::friends::REMOVE_FRIEND,
+            Some(&remove.encode_to_vec()),
+        )
+        .await
+        .unwrap();
+        assert!(!state.friends.get(&42).unwrap().contains_key(&7));
+        assert!(!state.friends_v1.get(&42).unwrap().contains_key(&7));
+        assert!(!state.friends_v1.get(&7).unwrap().contains_key(&42));
     }
 
     /// Friends v2 labels (1.60.1.70245+ methods 15-18): create, get,

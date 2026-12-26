@@ -823,8 +823,12 @@ in `docs/bgs-service-map.md`. Suggested order:
    restored to the entity shape (the account.v2 desktop identity is now
    `IdentityV2`); `FriendsService` handlers 1-14 (subscribe, invitations,
    friend list, view/update/remove, create friendship) and `FriendsNotify`
-   pushes 1-7 on `0x6F259A13` with in-memory v1 state (separate from the v2
-   maps; unifying the two social graphs is an open follow-up); tests.
+   pushes 1-7 on `0x6F259A13` with in-memory v1 state. **Shared social
+   graph landed 2026-12-26:** v1/v2 friendship adds and removes mirror
+   into both views, and attribute updates convert between the v1 flat
+   `Variant` and v2 `VariantV2` oneof where the value types overlap;
+   per-dialect-only fields (v1 role/privileges, v2 level/note/title/labels)
+   stay per-dialect. Cross-version test covers create/update/remove; tests.
 3. ~~Whisper v2~~ **landed 2026-12-26**: 25 messages (whisper.v2 service
    and listener, plus shared MessageId/ExternalMessageId/GetEventOptions/
    ViewMarker/Embed* types and TypingIndicator/MessageOrigin/EventOrder/
