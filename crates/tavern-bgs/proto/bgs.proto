@@ -3716,7 +3716,7 @@ message AddBanRequest {
 message AddMemberRequest {
   optional MemberId agent_id = 1;
   optional uint64 club_id = 2;
-  optional CreateMemberOptions options = 3;
+  optional CreateMemberOptionsV2 options = 3;
 }
 
 message Address {
@@ -3865,7 +3865,7 @@ message ClubCreateOptions {
   optional PrivacyLevel privacy_level = 6;
   optional string short_name = 7;
   optional VisibilityLevel visibility_level = 8;
-  optional CreateMemberOptions member = 10;
+  optional CreateMemberOptionsV2 member = 10;
   optional CreateStreamOptions stream = 11;
   optional TagOptions tag = 12;
   repeated AttributeV2 search_attribute = 13;
@@ -4376,7 +4376,7 @@ message GetMemberRequest {
 }
 
 message GetMemberResponse {
-  optional Member member = 1;
+  optional MemberV2 member = 1;
 }
 
 message GetMembersRequest {
@@ -4386,7 +4386,7 @@ message GetMembersRequest {
 }
 
 message GetMembersResponse {
-  repeated Member member = 1;
+  repeated MemberV2 member = 1;
   optional uint64 continuation = 2;
 }
 
@@ -5139,4 +5139,248 @@ message WordFilter {
 
 message WordFilters {
   repeated WordFilter filters = 1;
+}
+
+// --- ClubService / ClubListener collision aliases (PLAN §E7) ---
+//
+// The club.v1.client request/notification shapes collide by simple name
+// with the channel/friends/whisper/protowire messages modeled earlier.
+// These V-suffixed aliases follow the 1.60.1.71619 club descriptors
+// (superset; older clients skip unknown fields). They back the proven
+// ClubService/ClubListener bindings; unproven method bindings stay
+// unimplemented.
+
+message AcceptInvitationRequestV4 {
+  optional MemberId agent_id = 1;
+  optional uint64 club_id = 2;
+  optional fixed64 invitation_id = 3;
+}
+
+message AssignRoleRequestV2 {
+  optional MemberId agent_id = 1;
+  optional uint64 club_id = 2;
+  optional RoleOptions options = 3;
+}
+
+message CreateMemberOptionsV2 {
+  optional MemberId id = 1;
+  repeated AttributeV2 attribute = 2;
+  optional uint32 join_club_source = 3;
+}
+
+message DeclineInvitationRequestV3 {
+  optional MemberId agent_id = 1;
+  optional uint64 club_id = 2;
+  optional fixed64 invitation_id = 3;
+}
+
+message InvitationAddedNotificationV2 {
+  optional MemberId agent_id = 1;
+  optional uint64 club_id = 3;
+  optional ClubInvitation invitation = 4;
+}
+
+message InvitationRemovedNotificationV2 {
+  optional MemberId agent_id = 1;
+  optional uint64 club_id = 3;
+  optional fixed64 invitation_id = 4;
+  optional InvitationRemovedReason reason = 5;
+}
+
+message JoinRequestV2 {
+  optional MemberId agent_id = 1;
+  optional uint64 club_id = 2;
+  optional CreateMemberOptionsV2 options = 3;
+}
+
+message KickRequestV2 {
+  optional MemberId agent_id = 1;
+  optional uint64 club_id = 2;
+  optional MemberId target_id = 3;
+}
+
+message LeaveRequestV2 {
+  optional MemberId agent_id = 1;
+  optional uint64 club_id = 2;
+}
+
+message MemberV2 {
+  optional MemberId id = 1;
+  optional string battle_tag = 2;
+  repeated uint32 role = 3;
+  repeated AttributeV2 attribute = 4;
+  optional uint64 join_time = 5;
+  optional PresenceLevel presence_level = 6;
+  optional bool moderator_mute = 7;
+  optional WhisperLevel whisper_level = 8;
+  optional string note = 9;
+  optional bool active = 50;
+  optional MemberVoiceState voice = 51;
+}
+
+message MemberAddedNotificationV2 {
+  optional MemberId agent_id = 1;
+  optional uint64 club_id = 3;
+  repeated MemberV2 member = 4;
+}
+
+message MemberRemovedNotificationV2 {
+  optional MemberId agent_id = 1;
+  optional uint64 club_id = 3;
+  repeated MemberRemovedAssignment member = 4;
+}
+
+message MemberRoleChangedNotificationV2 {
+  optional MemberId agent_id = 1;
+  optional uint64 club_id = 3;
+  repeated RoleAssignmentV2 assignment = 4;
+}
+
+message MemberStateChangedNotificationV2 {
+  optional MemberId agent_id = 1;
+  optional uint64 club_id = 3;
+  repeated MemberStateAssignment assignment = 4;
+}
+
+message RevokeInvitationRequestV4 {
+  optional MemberId agent_id = 1;
+  optional uint64 club_id = 2;
+  optional fixed64 invitation_id = 3;
+}
+
+message RoleAssignmentV2 {
+  optional MemberId member_id = 1;
+  repeated uint32 role = 2;
+}
+
+message SendInvitationOptionsV3 {
+  optional MemberId target_id = 1;
+  optional ClubSlot slot = 2;
+  repeated AttributeV2 attribute = 3;
+}
+
+message SendInvitationRequestV4 {
+  optional MemberId agent_id = 1;
+  optional uint64 club_id = 2;
+  optional SendInvitationOptionsV3 options = 3;
+}
+
+message SendSuggestionOptionsV2 {
+  optional MemberId target_id = 1;
+  optional ClubSlot slot = 2;
+  repeated AttributeV2 attribute = 3;
+  optional uint32 join_club_source = 4;
+}
+
+message SendSuggestionRequestV2 {
+  optional MemberId agent_id = 1;
+  optional uint64 club_id = 2;
+  optional SendSuggestionOptionsV2 options = 3;
+}
+
+message SetTypingIndicatorRequestV3 {
+  optional MemberId agent_id = 1;
+  optional uint64 club_id = 2;
+  optional uint64 stream_id = 3;
+  optional TypingIndicator indicator = 4;
+}
+
+message SettingsChangedNotificationV2 {
+  optional MemberId agent_id = 1;
+  optional uint64 club_id = 3;
+  optional ClubSettingsAssignment assignment = 4;
+}
+
+message StateChangedNotificationV2 {
+  optional MemberId agent_id = 1;
+  optional uint64 club_id = 3;
+  optional ClubStateAssignment assignment = 5;
+}
+
+message StreamAddedNotificationV2 {
+  optional MemberId agent_id = 1;
+  optional uint64 club_id = 3;
+  optional Stream stream = 4;
+}
+
+message StreamAdvanceViewTimeNotificationV2 {
+  optional MemberId agent_id = 1;
+  optional uint64 club_id = 3;
+  repeated StreamAdvanceViewTime view = 4;
+}
+
+message StreamMessageUpdatedNotificationV2 {
+  optional MemberId agent_id = 1;
+  optional uint64 club_id = 3;
+  optional uint64 stream_id = 4;
+  optional StreamMessage message = 5;
+}
+
+message StreamRemovedNotificationV2 {
+  optional MemberId agent_id = 1;
+  optional uint64 club_id = 3;
+  optional uint64 stream_id = 4;
+}
+
+message StreamStateChangedNotificationV2 {
+  optional MemberId agent_id = 1;
+  optional uint64 club_id = 3;
+  optional uint64 stream_id = 4;
+  optional StreamStateAssignment assignment = 5;
+}
+
+message StreamTypingIndicatorNotificationV2 {
+  optional MemberId agent_id = 1;
+  optional uint64 club_id = 3;
+  optional uint64 stream_id = 4;
+  repeated StreamTypingIndicator indicator = 5;
+}
+
+message SubscribeNotificationV2 {
+  optional MemberId agent_id = 1;
+  optional uint64 club_id = 3;
+  optional Club club = 4;
+  optional ClubView view = 5;
+  optional ClubSettings settings = 10;
+  optional MemberV2 member = 11;
+}
+
+message SubscribeRequestV8 {
+  optional MemberId agent_id = 1;
+  optional uint64 club_id = 2;
+}
+
+message SubscriberStateChangedNotificationV2 {
+  optional MemberId agent_id = 1;
+  optional uint64 club_id = 3;
+  repeated SubscriberStateAssignment assignment = 4;
+}
+
+message SuggestionAddedNotificationV2 {
+  optional MemberId agent_id = 1;
+  optional uint64 club_id = 3;
+  optional ClubSuggestion suggestion = 4;
+}
+
+message SuggestionRemovedNotificationV2 {
+  optional MemberId agent_id = 1;
+  optional uint64 club_id = 3;
+  optional fixed64 suggestion_id = 4;
+  optional SuggestionRemovedReason reason = 5;
+}
+
+message UnassignRoleRequestV2 {
+  optional MemberId agent_id = 1;
+  optional uint64 club_id = 2;
+  optional RoleOptions options = 3;
+}
+
+message UnsubscribeNotificationV2 {
+  optional MemberId agent_id = 1;
+  optional uint64 club_id = 3;
+}
+
+message UnsubscribeRequestV8 {
+  optional MemberId agent_id = 1;
+  optional uint64 club_id = 2;
 }

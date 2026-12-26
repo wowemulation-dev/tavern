@@ -23,6 +23,7 @@ use rand::RngCore as _;
 use tavern_bgs::frame::{parse_frame, serialize_frame};
 use tavern_bgs::method_id;
 use tavern_bgs::service_hash;
+use tavern_bgs::*;
 use tavern_bgs::{
     AcceptInvitationRequest, AcceptInvitationRequestV2, AcceptInvitationRequestV3, AccountId,
     AccountLevelInfo, AccountState, AddRecentPlayersRequest, AddRecentPlayersRequestV2,
@@ -382,6 +383,38 @@ pub struct BgsState {
     pub club_stream_mentions: dashmap::DashMap<u64, Vec<StreamMention>>,
     /// Sessions subscribed to ClubMembershipListener notifications.
     pub club_membership_subscriptions: dashmap::DashMap<String, ()>,
+    /// ClubService v1 detail state: club id → full `Club` message.
+    pub club_details: dashmap::DashMap<u64, Club>,
+    /// ClubService streams: club id → stream id → Stream.
+    pub club_streams: dashmap::DashMap<u64, dashmap::DashMap<u64, Stream>>,
+    /// ClubService stream messages: (club id, stream id) → messages.
+    pub club_stream_messages: dashmap::DashMap<(u64, u64), Vec<StreamMessage>>,
+    /// ClubService member roles: (club id, account id) → role ids.
+    pub club_member_roles: dashmap::DashMap<(u64, u64), Vec<u32>>,
+    /// ClubService member state assignments: (club id, account id) → state.
+    pub club_member_states: dashmap::DashMap<(u64, u64), MemberStateAssignment>,
+    /// ClubService bans: club id → target account id → ClubBan.
+    pub club_bans: dashmap::DashMap<u64, dashmap::DashMap<u64, ClubBan>>,
+    /// ClubService tickets: club id → ticket id → ClubTicket.
+    pub club_tickets: dashmap::DashMap<u64, dashmap::DashMap<String, ClubTicket>>,
+    /// ClubService suggestions: club id → suggestion id → ClubSuggestion.
+    pub club_suggestions: dashmap::DashMap<u64, dashmap::DashMap<u64, ClubSuggestion>>,
+    /// ClubService settings: club id → ClubSettings.
+    pub club_settings: dashmap::DashMap<u64, ClubSettings>,
+    /// Sessions subscribed to ClubListener notifications: session → club ids.
+    pub club_subscriptions: dashmap::DashMap<String, Vec<u64>>,
+    /// Next ClubService club id.
+    pub next_club_id: std::sync::atomic::AtomicU64,
+    /// Next ClubService stream id.
+    pub next_club_stream_id: std::sync::atomic::AtomicU64,
+    /// Next ClubService stream message id.
+    pub next_club_message_id: std::sync::atomic::AtomicU64,
+    /// Next ClubService invitation id.
+    pub next_club_invitation_id: std::sync::atomic::AtomicU64,
+    /// Next ClubService suggestion id.
+    pub next_club_suggestion_id: std::sync::atomic::AtomicU64,
+    /// Next ClubService ticket id.
+    pub next_club_ticket_id: std::sync::atomic::AtomicU64,
     /// World-server address handed to clients via `Param_ServerAddresses`
     /// in the `Command_RealmJoinRequest_v1` response (env `REALM_ADDRESS`,
     /// `REALM_PORT`). The realm server itself is an external integration;
@@ -532,6 +565,7 @@ async fn handle_connection(ws: WebSocket, state: Arc<BgsState>) {
     state.channel_subscriptions.remove(&session_id);
     state.channel_membership_subscriptions.remove(&session_id);
     state.club_membership_subscriptions.remove(&session_id);
+    state.club_subscriptions.remove(&session_id);
     // Remove from active_accounts if this was the active session for an account.
     if let Some(aid) = session._account_id {
         state
@@ -634,19 +668,16 @@ pub async fn dispatch_frame(
             );
             Ok(Vec::new())
         }
-        // ClubService — binary-only service (PLAN §E7; not implemented).
+        // ClubService v1 — binary-only service (PLAN §E7).
         service_hash::CLUB_SERVICE_V1 => {
-            info!(
-                session_id = %session.id,
-                method_id, "ClubService not implemented (PLAN §E7)"
-            );
-            Ok(Vec::new())
+            handle_club_service(state, session, header, method_id, body).await
         }
-        // ClubListener — binary-only push service (S→C only; not implemented).
+        // ClubListener v1 — binary-only push service (S→C only). The
+        // server sends notifications from the club handlers.
         service_hash::CLUB_LISTENER_V1 => {
             info!(
                 session_id = %session.id,
-                method_id, "ClubListener not implemented (PLAN §E7)"
+                method_id, "ClubListener (S→C, ignoring)"
             );
             Ok(Vec::new())
         }
@@ -3302,6 +3333,23 @@ fn main() -> anyhow::Result<()> {
                 club_mention_view: dashmap::DashMap::new(),
                 club_stream_mentions: dashmap::DashMap::new(),
                 club_membership_subscriptions: dashmap::DashMap::new(),
+
+                club_details: dashmap::DashMap::new(),
+                club_streams: dashmap::DashMap::new(),
+                club_stream_messages: dashmap::DashMap::new(),
+                club_member_roles: dashmap::DashMap::new(),
+                club_member_states: dashmap::DashMap::new(),
+                club_bans: dashmap::DashMap::new(),
+                club_tickets: dashmap::DashMap::new(),
+                club_suggestions: dashmap::DashMap::new(),
+                club_settings: dashmap::DashMap::new(),
+                club_subscriptions: dashmap::DashMap::new(),
+                next_club_id: std::sync::atomic::AtomicU64::new(1),
+                next_club_stream_id: std::sync::atomic::AtomicU64::new(1),
+                next_club_message_id: std::sync::atomic::AtomicU64::new(1),
+                next_club_invitation_id: std::sync::atomic::AtomicU64::new(1),
+                next_club_suggestion_id: std::sync::atomic::AtomicU64::new(1),
+                next_club_ticket_id: std::sync::atomic::AtomicU64::new(1),
                 realm_ip: std::env::var("REALM_ADDRESS")
                     .unwrap_or_else(|_| "127.0.0.1".to_string()),
                 realm_port: std::env::var("REALM_PORT")
@@ -6407,6 +6455,1758 @@ async fn handle_club_membership_service(
     }
 }
 
+// --- ClubService v1 / ClubListener v1 (binary-only, PLAN §E7) ---
+
+/// ClubListener v1 push frame (`0x80909D73`, S→C).
+fn club_listener_frame(method: u32, body: &impl prost::Message) -> anyhow::Result<Bytes> {
+    let hdr = Header {
+        service_id: 1,
+        method_id: Some(method),
+        token: 0,
+        service_hash: Some(service_hash::CLUB_LISTENER_V1),
+        is_response: Some(false),
+        ..Default::default()
+    };
+    serialize_frame(&hdr, Some(&body.encode_to_vec())).map_err(Into::into)
+}
+
+/// Deliver a ClubListener notification to every session subscribed to
+/// the club (ClubService Subscribe). The acting session receives frames
+/// in the returned vector so TCP transports work too.
+fn club_notify(
+    state: &BgsState,
+    caller_session_id: &str,
+    club_id: u64,
+    method: u32,
+    body: &impl prost::Message,
+) -> anyhow::Result<Vec<Bytes>> {
+    let mut frames = Vec::new();
+    let frame = club_listener_frame(method, body)?;
+    for entry in state.club_subscriptions.iter() {
+        if !entry.value().contains(&club_id) {
+            continue;
+        }
+        let session_id = entry.key().clone();
+        if session_id == caller_session_id {
+            frames.push(frame.clone());
+        } else if let Some(tx) = state.push_channels.get(session_id.as_str()) {
+            let _ = tx.send(frame.clone());
+        }
+    }
+    Ok(frames)
+}
+
+fn club_member_id(account_id: u64) -> MemberId {
+    MemberId {
+        account_id_deprecated: None,
+        unique_id: Some(account_id),
+        account_id: Some(account_id),
+    }
+}
+
+fn club_member_description(account_id: u64) -> MemberDescription {
+    MemberDescription {
+        id: Some(club_member_id(account_id)),
+        battle_tag: None,
+    }
+}
+
+fn club_member_view(state: &BgsState, club_id: u64, account_id: u64) -> MemberV2 {
+    let role = state
+        .club_member_roles
+        .get(&(club_id, account_id))
+        .map(|r| r.value().clone())
+        .unwrap_or_default();
+    let st = state
+        .club_member_states
+        .get(&(club_id, account_id))
+        .map(|r| r.value().clone())
+        .unwrap_or_default();
+    MemberV2 {
+        id: Some(club_member_id(account_id)),
+        battle_tag: None,
+        role,
+        attribute: st.attribute,
+        join_time: None,
+        presence_level: st.presence_level,
+        moderator_mute: st.moderator_mute,
+        whisper_level: st.whisper_level,
+        note: st.note,
+        active: Some(true),
+        voice: None,
+    }
+}
+
+fn club_full_view(state: &BgsState, club_id: u64) -> Option<Club> {
+    let desc = state.clubs.get(&club_id)?;
+    let d = desc.value();
+    Some(Club {
+        id: d.id,
+        r#type: d.r#type.clone(),
+        attribute: Vec::new(),
+        name: d.name.clone(),
+        description: d.description.clone(),
+        broadcast: None,
+        avatar: d.avatar,
+        privacy_level: d.privacy_level,
+        visibility_level: d.visibility_level,
+        member_count: d.member_count,
+        creation_time: d.creation_time,
+        stream_position: None,
+        role_set: None,
+        leader: d.leader.clone(),
+        short_name: None,
+        search_attribute: Vec::new(),
+        tag: d.tag.clone(),
+        locale: d.locale.clone(),
+        timezone: d.timezone.clone(),
+    })
+}
+
+fn refresh_club_member_count(state: &BgsState, club_id: u64) {
+    let count = state
+        .club_members
+        .get(&club_id)
+        .map(|m| m.value().len() as u32)
+        .unwrap_or(0);
+    if let Some(mut desc) = state.clubs.get_mut(&club_id) {
+        desc.member_count = Some(count);
+    }
+}
+
+fn club_add_member(state: &BgsState, club_id: u64, account_id: u64) -> bool {
+    let mut entry = state.club_members.entry(club_id).or_default();
+    if entry.contains(&account_id) {
+        return false;
+    }
+    entry.push(account_id);
+    drop(entry);
+    refresh_club_member_count(state, club_id);
+    true
+}
+
+fn club_remove_member(state: &BgsState, club_id: u64, account_id: u64) -> bool {
+    let mut removed = false;
+    if let Some(mut members) = state.club_members.get_mut(&club_id) {
+        let before = members.len();
+        members.retain(|id| *id != account_id);
+        removed = members.len() != before;
+    }
+    if removed {
+        refresh_club_member_count(state, club_id);
+    }
+    removed
+}
+
+fn account_from_member_id(id: &Option<MemberId>) -> u64 {
+    let Some(id) = id else { return 0 };
+    id.account_id
+        .filter(|v| *v != 0)
+        .or(id.unique_id)
+        .unwrap_or(0)
+}
+
+/// ClubService v1 dispatch (`0xE273DE0E`, binary-only; PLAN §E7).
+///
+/// Implements the 50 REA-proven method bindings. Six unproven bindings
+/// (AddMember, GetMember, GetInvitation, GetSuggestion, GetStream,
+/// SetMessagePinned) are intentionally left unimplemented.
+async fn handle_club_service(
+    state: &Arc<BgsState>,
+    session: &mut BgsSession,
+    header: &Header,
+    method_id: u32,
+    body: Option<&[u8]>,
+) -> anyhow::Result<Vec<Bytes>> {
+    if header.is_response.unwrap_or(false) {
+        return Ok(Vec::new());
+    }
+    let resp_header = Header {
+        service_id: header.service_id,
+        method_id: header.method_id,
+        token: header.token,
+        service_hash: header.service_hash,
+        is_response: Some(true),
+        status: Some(0),
+        ..Default::default()
+    };
+    let Some(account_id) = session._account_id else {
+        warn!(session_id = %session.id, "ClubService request before authentication");
+        return Ok(Vec::new());
+    };
+    let agent = Some(club_member_id(account_id));
+    match method_id {
+        method_id::club::CREATE => {
+            let req = if let Some(b) = body {
+                CreateRequest::decode(b)?
+            } else {
+                CreateRequest::default()
+            };
+            let opts = req.options.unwrap_or_default();
+            let id = state
+                .next_club_id
+                .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+            let now = now_secs();
+            let desc = ClubDescription {
+                id: Some(id),
+                r#type: opts.r#type,
+                name: opts.name,
+                description: opts.description,
+                avatar: opts.avatar,
+                privacy_level: opts.privacy_level,
+                visibility_level: opts.visibility_level,
+                member_count: Some(1),
+                leader: vec![club_member_description(account_id)],
+                creation_time: Some(now),
+                timezone: opts.timezone,
+                locale: opts.locale,
+                tag: Vec::new(),
+                modified_time_us: None,
+            };
+            state.clubs.insert(id, desc.clone());
+            club_add_member(state, id, account_id);
+            state
+                .club_invitations
+                .retain(|_, (_, inv)| inv.club.as_ref().and_then(|c| c.id) != Some(id));
+            let details = Club {
+                id: Some(id),
+                r#type: desc.r#type.clone(),
+                attribute: opts.attribute,
+                name: desc.name.clone(),
+                description: desc.description.clone(),
+                broadcast: None,
+                avatar: desc.avatar,
+                privacy_level: desc.privacy_level,
+                visibility_level: desc.visibility_level,
+                member_count: Some(1),
+                creation_time: Some(now),
+                stream_position: None,
+                role_set: None,
+                leader: desc.leader.clone(),
+                short_name: opts.short_name,
+                search_attribute: opts.search_attribute,
+                tag: desc.tag.clone(),
+                locale: desc.locale.clone(),
+                timezone: desc.timezone.clone(),
+            };
+            state.club_details.insert(id, details);
+            if let Some(stream_opts) = opts.stream {
+                let sid = state
+                    .next_club_stream_id
+                    .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                let stream = Stream {
+                    club_id: Some(id),
+                    id: Some(sid),
+                    attribute: stream_opts.attribute,
+                    name: stream_opts.name,
+                    subject: stream_opts.subject,
+                    access: stream_opts.access,
+                    voice_level: stream_opts.voice_level,
+                    creation_time: Some(now),
+                };
+                state
+                    .club_streams
+                    .entry(id)
+                    .or_default()
+                    .insert(sid, stream);
+            }
+            let resp = CreateResponse { club_id: Some(id) };
+            Ok(vec![serialize_frame(
+                &resp_header,
+                Some(&resp.encode_to_vec()),
+            )?])
+        }
+        method_id::club::DESTROY => {
+            let req = if let Some(b) = body {
+                DestroyRequest::decode(b)?
+            } else {
+                DestroyRequest::default()
+            };
+            let Some(club_id) = req.club_id.filter(|id| *id != 0) else {
+                return Ok(vec![serialize_frame(&resp_header, None)?]);
+            };
+            state.clubs.remove(&club_id);
+            state.club_details.remove(&club_id);
+            state.club_members.remove(&club_id);
+            state.club_streams.remove(&club_id);
+            state.club_stream_messages.retain(|(c, _), _| *c != club_id);
+            state.club_bans.remove(&club_id);
+            state.club_tickets.remove(&club_id);
+            state.club_suggestions.remove(&club_id);
+            state.club_settings.remove(&club_id);
+            state
+                .club_invitations
+                .retain(|_, (_, inv)| inv.club.as_ref().and_then(|c| c.id) != Some(club_id));
+            state.club_member_roles.retain(|(c, _), _| *c != club_id);
+            state.club_member_states.retain(|(c, _), _| *c != club_id);
+            Ok(vec![serialize_frame(&resp_header, None)?])
+        }
+        method_id::club::GET_DESCRIPTION => {
+            let req = if let Some(b) = body {
+                GetDescriptionRequest::decode(b)?
+            } else {
+                GetDescriptionRequest::default()
+            };
+            let club = req
+                .club_id
+                .and_then(|id| state.clubs.get(&id).map(|e| e.value().clone()));
+            let resp = GetDescriptionResponse { club };
+            Ok(vec![serialize_frame(
+                &resp_header,
+                Some(&resp.encode_to_vec()),
+            )?])
+        }
+        method_id::club::GET_CLUB_TYPE => {
+            let req = if let Some(b) = body {
+                GetClubTypeRequest::decode(b)?
+            } else {
+                GetClubTypeRequest::default()
+            };
+            let resp = GetClubTypeResponse {
+                r#type: req.r#type,
+                ..Default::default()
+            };
+            Ok(vec![serialize_frame(
+                &resp_header,
+                Some(&resp.encode_to_vec()),
+            )?])
+        }
+        method_id::club::UPDATE_CLUB_STATE => {
+            let req = if let Some(b) = body {
+                UpdateClubStateRequest::decode(b)?
+            } else {
+                UpdateClubStateRequest::default()
+            };
+            let opts = req.options.unwrap_or_default();
+            let Some(club_id) = req.club_id.filter(|id| *id != 0) else {
+                return Ok(vec![serialize_frame(&resp_header, None)?]);
+            };
+            let mut assignment = ClubStateAssignment {
+                club_id: Some(club_id),
+                attribute: opts.attribute.clone(),
+                name: opts.name.clone(),
+                description: opts.description.clone(),
+                broadcast: opts.broadcast.as_ref().map(|b| Broadcast {
+                    content: b.content.clone(),
+                    creator: Some(club_member_description(account_id)),
+                    creation_time: Some(now_secs()),
+                }),
+                avatar: opts.avatar,
+                privacy_level: opts.privacy_level,
+                stream_position: opts.stream_position.clone(),
+                short_name: opts.short_name.clone(),
+                visibility_level: opts.visibility_level,
+                locale: opts.locale.clone(),
+                timezone: opts.timezone.clone(),
+                tag: Vec::new(),
+                search_attribute: opts.search_attribute.clone(),
+                tag_cleared: None,
+            };
+            if let Some(mut desc) = state.clubs.get_mut(&club_id) {
+                if let Some(v) = opts.name {
+                    desc.name = Some(v);
+                }
+                if let Some(v) = opts.description {
+                    desc.description = Some(v);
+                }
+                if let Some(v) = opts.avatar {
+                    desc.avatar = Some(v);
+                }
+                if let Some(v) = opts.privacy_level {
+                    desc.privacy_level = Some(v);
+                }
+                if let Some(v) = opts.visibility_level {
+                    desc.visibility_level = Some(v);
+                }
+                if let Some(v) = opts.locale {
+                    desc.locale = Some(v);
+                }
+                if let Some(v) = opts.timezone {
+                    desc.timezone = Some(v);
+                }
+                assignment.tag = desc.tag.clone();
+            }
+            let note = StateChangedNotificationV2 {
+                agent_id: agent,
+                club_id: Some(club_id),
+                assignment: Some(assignment),
+            };
+            let mut frames = vec![serialize_frame(&resp_header, None)?];
+            frames.extend(club_notify(
+                state,
+                &session.id,
+                club_id,
+                method_id::club_listener::ON_STATE_CHANGED,
+                &note,
+            )?);
+            Ok(frames)
+        }
+        method_id::club::UPDATE_CLUB_SETTINGS => {
+            let req = if let Some(b) = body {
+                UpdateClubSettingsRequest::decode(b)?
+            } else {
+                UpdateClubSettingsRequest::default()
+            };
+            let opts = req.options.unwrap_or_default();
+            let Some(club_id) = req.club_id.filter(|id| *id != 0) else {
+                return Ok(vec![serialize_frame(&resp_header, None)?]);
+            };
+            if let Some(settings) = opts.settings.clone() {
+                state.club_settings.insert(club_id, settings);
+            }
+            let note = SettingsChangedNotificationV2 {
+                agent_id: agent,
+                club_id: Some(club_id),
+                assignment: Some(ClubSettingsAssignment {
+                    stream: opts.stream,
+                    settings: opts.settings,
+                }),
+            };
+            let mut frames = vec![serialize_frame(&resp_header, None)?];
+            frames.extend(club_notify(
+                state,
+                &session.id,
+                club_id,
+                method_id::club_listener::ON_SETTINGS_CHANGED,
+                &note,
+            )?);
+            Ok(frames)
+        }
+        method_id::club::SUBSCRIBE => {
+            let req = if let Some(b) = body {
+                SubscribeRequestV8::decode(b)?
+            } else {
+                SubscribeRequestV8::default()
+            };
+            let club_id = req.club_id.unwrap_or(0);
+            let mut frames = vec![serialize_frame(&resp_header, None)?];
+            if club_id != 0 && state.clubs.contains_key(&club_id) {
+                let mut sub = state
+                    .club_subscriptions
+                    .entry(session.id.clone())
+                    .or_default();
+                if !sub.contains(&club_id) {
+                    sub.push(club_id);
+                }
+                drop(sub);
+                let note = SubscribeNotificationV2 {
+                    agent_id: agent,
+                    club_id: Some(club_id),
+                    club: club_full_view(state, club_id),
+                    view: Some(ClubView {
+                        club_id: Some(club_id),
+                        marker: None,
+                    }),
+                    settings: state.club_settings.get(&club_id).map(|e| e.value().clone()),
+                    member: state
+                        .club_members
+                        .get(&club_id)
+                        .filter(|m| m.value().contains(&account_id))
+                        .map(|_| club_member_view(state, club_id, account_id)),
+                };
+                frames.extend(club_notify(
+                    state,
+                    &session.id,
+                    club_id,
+                    method_id::club_listener::ON_SUBSCRIBE,
+                    &note,
+                )?);
+            }
+            Ok(frames)
+        }
+        method_id::club::UNSUBSCRIBE => {
+            let req = if let Some(b) = body {
+                UnsubscribeRequestV8::decode(b)?
+            } else {
+                UnsubscribeRequestV8::default()
+            };
+            if let Some(club_id) = req.club_id
+                && let Some(mut subs) = state.club_subscriptions.get_mut(&session.id)
+            {
+                subs.retain(|id| *id != club_id);
+            }
+            Ok(vec![serialize_frame(&resp_header, None)?])
+        }
+        method_id::club::JOIN => {
+            let req = if let Some(b) = body {
+                JoinRequestV2::decode(b)?
+            } else {
+                JoinRequestV2::default()
+            };
+            let Some(club_id) = req.club_id.filter(|id| *id != 0) else {
+                return Ok(vec![serialize_frame(&resp_header, None)?]);
+            };
+            let mut frames = vec![serialize_frame(&resp_header, None)?];
+            if state.clubs.contains_key(&club_id) && club_add_member(state, club_id, account_id) {
+                let note = MemberAddedNotificationV2 {
+                    agent_id: agent,
+                    club_id: Some(club_id),
+                    member: vec![club_member_view(state, club_id, account_id)],
+                };
+                frames.extend(club_notify(
+                    state,
+                    &session.id,
+                    club_id,
+                    method_id::club_listener::ON_MEMBER_ADDED,
+                    &note,
+                )?);
+            }
+            Ok(frames)
+        }
+        method_id::club::LEAVE => {
+            let req = if let Some(b) = body {
+                LeaveRequestV2::decode(b)?
+            } else {
+                LeaveRequestV2::default()
+            };
+            let Some(club_id) = req.club_id.filter(|id| *id != 0) else {
+                return Ok(vec![serialize_frame(&resp_header, None)?]);
+            };
+            let mut frames = vec![serialize_frame(&resp_header, None)?];
+            if club_remove_member(state, club_id, account_id) {
+                let note = MemberRemovedNotificationV2 {
+                    agent_id: agent,
+                    club_id: Some(club_id),
+                    member: vec![MemberRemovedAssignment {
+                        id: Some(club_member_id(account_id)),
+                        reason: Some(ClubRemovedReason::MemberLeft as i32),
+                    }],
+                };
+                frames.extend(club_notify(
+                    state,
+                    &session.id,
+                    club_id,
+                    method_id::club_listener::ON_MEMBER_REMOVED,
+                    &note,
+                )?);
+            }
+            Ok(frames)
+        }
+        method_id::club::KICK => {
+            let req = if let Some(b) = body {
+                KickRequestV2::decode(b)?
+            } else {
+                KickRequestV2::default()
+            };
+            let Some(club_id) = req.club_id.filter(|id| *id != 0) else {
+                return Ok(vec![serialize_frame(&resp_header, None)?]);
+            };
+            let target = account_from_member_id(&req.target_id);
+            let mut frames = vec![serialize_frame(&resp_header, None)?];
+            if target != 0 && club_remove_member(state, club_id, target) {
+                let note = MemberRemovedNotificationV2 {
+                    agent_id: agent,
+                    club_id: Some(club_id),
+                    member: vec![MemberRemovedAssignment {
+                        id: Some(club_member_id(target)),
+                        reason: Some(ClubRemovedReason::MemberKicked as i32),
+                    }],
+                };
+                frames.extend(club_notify(
+                    state,
+                    &session.id,
+                    club_id,
+                    method_id::club_listener::ON_MEMBER_REMOVED,
+                    &note,
+                )?);
+            }
+            Ok(frames)
+        }
+        method_id::club::GET_MEMBERS => {
+            let req = if let Some(b) = body {
+                GetMembersRequest::decode(b)?
+            } else {
+                GetMembersRequest::default()
+            };
+            let mut member = Vec::new();
+            if let Some(club_id) = req.club_id {
+                if let Some(ids) = state.club_members.get(&club_id) {
+                    for id in ids.value() {
+                        member.push(club_member_view(state, club_id, *id));
+                    }
+                }
+                member.sort_by_key(|m| {
+                    m.id.as_ref()
+                        .and_then(|id| id.account_id.or(id.unique_id))
+                        .unwrap_or(0)
+                });
+            }
+            let resp = GetMembersResponse {
+                member,
+                continuation: None,
+            };
+            Ok(vec![serialize_frame(
+                &resp_header,
+                Some(&resp.encode_to_vec()),
+            )?])
+        }
+        method_id::club::UPDATE_MEMBER_STATE => {
+            let req = if let Some(b) = body {
+                UpdateMemberStateRequest::decode(b)?
+            } else {
+                UpdateMemberStateRequest::default()
+            };
+            let Some(club_id) = req.club_id.filter(|id| *id != 0) else {
+                return Ok(vec![serialize_frame(&resp_header, None)?]);
+            };
+            let target = account_from_member_id(&req.member_id).max(account_id);
+            let opts = req.options.unwrap_or_default();
+            let state_assignment = MemberStateAssignment {
+                member_id: Some(club_member_id(target)),
+                attribute: opts.attribute,
+                presence_level: opts.presence_level,
+                moderator_mute: opts.moderator_mute,
+                whisper_level: opts.whisper_level,
+                note: opts.note,
+            };
+            state
+                .club_member_states
+                .insert((club_id, target), state_assignment.clone());
+            let note = MemberStateChangedNotificationV2 {
+                agent_id: agent,
+                club_id: Some(club_id),
+                assignment: vec![state_assignment],
+            };
+            let mut frames = vec![serialize_frame(&resp_header, None)?];
+            frames.extend(club_notify(
+                state,
+                &session.id,
+                club_id,
+                method_id::club_listener::ON_MEMBER_STATE_CHANGED,
+                &note,
+            )?);
+            Ok(frames)
+        }
+        method_id::club::UPDATE_SUBSCRIBER_STATE => {
+            let req = if let Some(b) = body {
+                UpdateSubscriberStateRequest::decode(b)?
+            } else {
+                UpdateSubscriberStateRequest::default()
+            };
+            let Some(club_id) = req.club_id.filter(|id| *id != 0) else {
+                return Ok(vec![serialize_frame(&resp_header, None)?]);
+            };
+            let opts = req.options.unwrap_or_default();
+            let voice = opts.voice.map(|v| MemberVoiceState {
+                id: Some(session.id.clone()),
+                stream_id: v.stream_id,
+                joined: v.joined,
+                microphone: v.microphone,
+                active: v.active,
+            });
+            let note = SubscriberStateChangedNotificationV2 {
+                agent_id: agent,
+                club_id: Some(club_id),
+                assignment: vec![SubscriberStateAssignment {
+                    member_id: Some(club_member_id(account_id)),
+                    active: Some(true),
+                    voice,
+                }],
+            };
+            let mut frames = vec![serialize_frame(&resp_header, None)?];
+            frames.extend(club_notify(
+                state,
+                &session.id,
+                club_id,
+                method_id::club_listener::ON_SUBSCRIBER_STATE_CHANGED,
+                &note,
+            )?);
+            Ok(frames)
+        }
+        method_id::club::ASSIGN_ROLE | method_id::club::UNASSIGN_ROLE => {
+            let assign = method_id == method_id::club::ASSIGN_ROLE;
+            let (club_id, options) = if assign {
+                let req = if let Some(b) = body {
+                    AssignRoleRequestV2::decode(b)?
+                } else {
+                    AssignRoleRequestV2::default()
+                };
+                (req.club_id, req.options.unwrap_or_default())
+            } else {
+                let req = if let Some(b) = body {
+                    UnassignRoleRequestV2::decode(b)?
+                } else {
+                    UnassignRoleRequestV2::default()
+                };
+                (req.club_id, req.options.unwrap_or_default())
+            };
+            let Some(club_id) = club_id.filter(|id| *id != 0) else {
+                return Ok(vec![serialize_frame(&resp_header, None)?]);
+            };
+            let target = account_from_member_id(&options.member_id);
+            if target != 0 {
+                let mut entry = state
+                    .club_member_roles
+                    .entry((club_id, target))
+                    .or_default();
+                if assign {
+                    for r in &options.role {
+                        if !entry.contains(r) {
+                            entry.push(*r);
+                        }
+                    }
+                } else {
+                    entry.retain(|r| !options.role.contains(r));
+                }
+                drop(entry);
+            }
+            let note = MemberRoleChangedNotificationV2 {
+                agent_id: agent,
+                club_id: Some(club_id),
+                assignment: vec![RoleAssignmentV2 {
+                    member_id: Some(club_member_id(target)),
+                    role: options.role,
+                }],
+            };
+            let mut frames = vec![serialize_frame(&resp_header, None)?];
+            frames.extend(club_notify(
+                state,
+                &session.id,
+                club_id,
+                method_id::club_listener::ON_MEMBER_ROLE_CHANGED,
+                &note,
+            )?);
+            Ok(frames)
+        }
+        method_id::club::SEND_INVITATION => {
+            let req = if let Some(b) = body {
+                SendInvitationRequestV4::decode(b)?
+            } else {
+                SendInvitationRequestV4::default()
+            };
+            let Some(club_id) = req.club_id.filter(|id| *id != 0) else {
+                return Ok(vec![serialize_frame(&resp_header, None)?]);
+            };
+            let opts = req.options.unwrap_or_default();
+            let target = account_from_member_id(&opts.target_id);
+            let Some(desc) = state.clubs.get(&club_id).map(|e| e.value().clone()) else {
+                return Ok(vec![serialize_frame(&resp_header, None)?]);
+            };
+            if target == 0 {
+                return Ok(vec![serialize_frame(&resp_header, None)?]);
+            }
+            let id = state
+                .next_club_invitation_id
+                .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+            let invitation = ClubInvitation {
+                id: Some(id),
+                inviter: Some(club_member_description(account_id)),
+                invitee: Some(club_member_description(target)),
+                club: Some(desc),
+                slot: opts.slot,
+                attribute: opts.attribute,
+                creation_time: Some(now_secs()),
+                expiration_time: None,
+                suggester: None,
+            };
+            state
+                .club_invitations
+                .insert(id, (target, invitation.clone()));
+            let mut frames = vec![serialize_frame(&resp_header, None)?];
+            let note = InvitationAddedNotificationV2 {
+                agent_id: agent,
+                club_id: Some(club_id),
+                invitation: Some(invitation.clone()),
+            };
+            frames.extend(club_notify(
+                state,
+                &session.id,
+                club_id,
+                method_id::club_listener::ON_INVITATION_ADDED,
+                &note,
+            )?);
+            let membership_note = ReceivedInvitationAddedNotification {
+                agent_id: Some(club_member_id(target)),
+                invitation: Some(invitation),
+            };
+            frames.extend(club_membership_notify(
+                state,
+                &session.id,
+                target,
+                method_id::club_membership_listener::ON_RECEIVED_INVITATION_ADDED,
+                &membership_note,
+            )?);
+            Ok(frames)
+        }
+        method_id::club::ACCEPT_INVITATION
+        | method_id::club::DECLINE_INVITATION
+        | method_id::club::REVOKE_INVITATION => {
+            let (club_id, inv_id) = match method_id {
+                method_id::club::ACCEPT_INVITATION => {
+                    let req = if let Some(b) = body {
+                        AcceptInvitationRequestV4::decode(b)?
+                    } else {
+                        AcceptInvitationRequestV4::default()
+                    };
+                    (req.club_id, req.invitation_id.unwrap_or(0))
+                }
+                method_id::club::DECLINE_INVITATION => {
+                    let req = if let Some(b) = body {
+                        DeclineInvitationRequestV3::decode(b)?
+                    } else {
+                        DeclineInvitationRequestV3::default()
+                    };
+                    (req.club_id, req.invitation_id.unwrap_or(0))
+                }
+                _ => {
+                    let req = if let Some(b) = body {
+                        RevokeInvitationRequestV4::decode(b)?
+                    } else {
+                        RevokeInvitationRequestV4::default()
+                    };
+                    (req.club_id, req.invitation_id.unwrap_or(0))
+                }
+            };
+            let Some((target, invitation)) = state
+                .club_invitations
+                .get(&inv_id)
+                .map(|e| e.value().clone())
+            else {
+                return Ok(vec![serialize_frame(&resp_header, None)?]);
+            };
+            let invitation_club = invitation
+                .club
+                .as_ref()
+                .and_then(|c| c.id)
+                .or(club_id)
+                .unwrap_or(0);
+            let invitee_ok =
+                method_id == method_id::club::REVOKE_INVITATION || target == account_id;
+            if method_id == method_id::club::REVOKE_INVITATION
+                && club_id.is_some_and(|cid| cid != 0 && cid != invitation_club)
+            {
+                return Ok(vec![serialize_frame(&resp_header, None)?]);
+            }
+            if !invitee_ok {
+                return Ok(vec![serialize_frame(&resp_header, None)?]);
+            }
+            state.club_invitations.remove(&inv_id);
+            let reason = match method_id {
+                method_id::club::ACCEPT_INVITATION => InvitationRemovedReason::Accepted as i32,
+                method_id::club::DECLINE_INVITATION => InvitationRemovedReason::Declined as i32,
+                _ => InvitationRemovedReason::Revoked as i32,
+            };
+            let mut frames = vec![serialize_frame(&resp_header, None)?];
+            if method_id == method_id::club::ACCEPT_INVITATION {
+                club_add_member(state, invitation_club, target);
+                let note = MemberAddedNotificationV2 {
+                    agent_id: agent,
+                    club_id: Some(invitation_club),
+                    member: vec![club_member_view(state, invitation_club, target)],
+                };
+                frames.extend(club_notify(
+                    state,
+                    &session.id,
+                    invitation_club,
+                    method_id::club_listener::ON_MEMBER_ADDED,
+                    &note,
+                )?);
+            }
+            let note = InvitationRemovedNotificationV2 {
+                agent_id: agent,
+                club_id: Some(invitation_club),
+                invitation_id: Some(inv_id),
+                reason: Some(reason),
+            };
+            frames.extend(club_notify(
+                state,
+                &session.id,
+                invitation_club,
+                method_id::club_listener::ON_INVITATION_REMOVED,
+                &note,
+            )?);
+            let membership_note = ReceivedInvitationRemovedNotification {
+                agent_id: Some(club_member_id(target)),
+                invitation_id: Some(inv_id),
+                reason: Some(reason),
+            };
+            frames.extend(club_membership_notify(
+                state,
+                &session.id,
+                target,
+                method_id::club_membership_listener::ON_RECEIVED_INVITATION_REMOVED,
+                &membership_note,
+            )?);
+            Ok(frames)
+        }
+        method_id::club::GET_INVITATIONS => {
+            let req = if let Some(b) = body {
+                GetInvitationsRequest::decode(b)?
+            } else {
+                GetInvitationsRequest::default()
+            };
+            let mut invitation: Vec<ClubInvitation> = state
+                .club_invitations
+                .iter()
+                .filter(|e| {
+                    req.club_id.is_none_or(|cid| {
+                        e.value().1.club.as_ref().and_then(|c| c.id).or(Some(cid)) == Some(cid)
+                    })
+                })
+                .map(|e| e.value().1.clone())
+                .collect();
+            invitation.sort_by_key(|i| i.id);
+            let resp = GetInvitationsResponse {
+                invitation,
+                continuation: None,
+            };
+            Ok(vec![serialize_frame(
+                &resp_header,
+                Some(&resp.encode_to_vec()),
+            )?])
+        }
+        method_id::club::SEND_SUGGESTION => {
+            let req = if let Some(b) = body {
+                SendSuggestionRequestV2::decode(b)?
+            } else {
+                SendSuggestionRequestV2::default()
+            };
+            let Some(club_id) = req.club_id.filter(|id| *id != 0) else {
+                return Ok(vec![serialize_frame(&resp_header, None)?]);
+            };
+            let opts = req.options.unwrap_or_default();
+            let target = account_from_member_id(&opts.target_id);
+            let id = state
+                .next_club_suggestion_id
+                .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+            let suggestion = ClubSuggestion {
+                id: Some(id),
+                club_id: Some(club_id),
+                suggester: Some(club_member_description(account_id)),
+                suggestee: (target != 0).then(|| club_member_description(target)),
+                slot: opts.slot,
+                attribute: opts.attribute,
+                creation_time: Some(now_secs()),
+                expiration_time: None,
+            };
+            state
+                .club_suggestions
+                .entry(club_id)
+                .or_default()
+                .insert(id, suggestion.clone());
+            let note = SuggestionAddedNotificationV2 {
+                agent_id: agent,
+                club_id: Some(club_id),
+                suggestion: Some(suggestion),
+            };
+            let mut frames = vec![serialize_frame(&resp_header, None)?];
+            frames.extend(club_notify(
+                state,
+                &session.id,
+                club_id,
+                method_id::club_listener::ON_SUGGESTION_ADDED,
+                &note,
+            )?);
+            Ok(frames)
+        }
+        method_id::club::ACCEPT_SUGGESTION | method_id::club::DECLINE_SUGGESTION => {
+            let accept = method_id == method_id::club::ACCEPT_SUGGESTION;
+            let (club_id, suggestion_id) = if accept {
+                let req = if let Some(b) = body {
+                    AcceptSuggestionRequest::decode(b)?
+                } else {
+                    AcceptSuggestionRequest::default()
+                };
+                (req.club_id, req.suggestion_id.unwrap_or(0))
+            } else {
+                let req = if let Some(b) = body {
+                    DeclineSuggestionRequest::decode(b)?
+                } else {
+                    DeclineSuggestionRequest::default()
+                };
+                (req.club_id, req.suggestion_id.unwrap_or(0))
+            };
+            let Some(club_id) = club_id.filter(|id| *id != 0) else {
+                return Ok(vec![serialize_frame(&resp_header, None)?]);
+            };
+            let removed = state
+                .club_suggestions
+                .get(&club_id)
+                .and_then(|m| m.remove(&suggestion_id).map(|(_, s)| s));
+            if accept && let Some(suggestion) = removed.as_ref() {
+                let suggestee =
+                    account_from_member_id(&suggestion.suggestee.as_ref().and_then(|s| s.id));
+                if suggestee != 0 {
+                    club_add_member(state, club_id, suggestee);
+                }
+            }
+            let reason = if accept {
+                SuggestionRemovedReason::Approved as i32
+            } else {
+                SuggestionRemovedReason::Declined as i32
+            };
+            let note = SuggestionRemovedNotificationV2 {
+                agent_id: agent,
+                club_id: Some(club_id),
+                suggestion_id: Some(suggestion_id),
+                reason: Some(reason),
+            };
+            let mut frames = vec![serialize_frame(&resp_header, None)?];
+            frames.extend(club_notify(
+                state,
+                &session.id,
+                club_id,
+                method_id::club_listener::ON_SUGGESTION_REMOVED,
+                &note,
+            )?);
+            Ok(frames)
+        }
+        method_id::club::GET_SUGGESTIONS => {
+            let req = if let Some(b) = body {
+                GetSuggestionsRequest::decode(b)?
+            } else {
+                GetSuggestionsRequest::default()
+            };
+            let mut suggestion: Vec<ClubSuggestion> = req
+                .club_id
+                .and_then(|cid| {
+                    state
+                        .club_suggestions
+                        .get(&cid)
+                        .map(|m| m.iter().map(|e| e.value().clone()).collect::<Vec<_>>())
+                })
+                .unwrap_or_default();
+            suggestion.sort_by_key(|s| s.id);
+            let resp = GetSuggestionsResponse {
+                suggestion,
+                continuation: None,
+            };
+            Ok(vec![serialize_frame(
+                &resp_header,
+                Some(&resp.encode_to_vec()),
+            )?])
+        }
+        method_id::club::CREATE_TICKET => {
+            let req = if let Some(b) = body {
+                CreateTicketRequest::decode(b)?
+            } else {
+                CreateTicketRequest::default()
+            };
+            let Some(club_id) = req.club_id.filter(|id| *id != 0) else {
+                return Ok(vec![serialize_frame(&resp_header, None)?]);
+            };
+            let opts = req.options.unwrap_or_default();
+            let num = state
+                .next_club_ticket_id
+                .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+            let ticket_id = format!("{num}");
+            let ticket = ClubTicket {
+                id: Some(ticket_id.clone()),
+                creator: Some(club_member_description(account_id)),
+                club: state.clubs.get(&club_id).map(|e| e.value().clone()),
+                slot: opts.slot,
+                attribute: opts.attribute,
+                current_redeem_count: Some(0),
+                allowed_redeem_count: opts.allowed_redeem_count,
+                creation_time: Some(now_secs()),
+                expiration_time: opts.expiration_time,
+            };
+            state
+                .club_tickets
+                .entry(club_id)
+                .or_default()
+                .insert(ticket_id, ticket.clone());
+            let resp = CreateTicketResponse {
+                ticket: Some(ticket),
+            };
+            Ok(vec![serialize_frame(
+                &resp_header,
+                Some(&resp.encode_to_vec()),
+            )?])
+        }
+        method_id::club::DESTROY_TICKET => {
+            let req = if let Some(b) = body {
+                DestroyTicketRequest::decode(b)?
+            } else {
+                DestroyTicketRequest::default()
+            };
+            if let (Some(club_id), Some(ticket_id)) = (req.club_id, req.ticket_id)
+                && let Some(tickets) = state.club_tickets.get(&club_id)
+            {
+                tickets.remove(&ticket_id);
+            }
+            Ok(vec![serialize_frame(&resp_header, None)?])
+        }
+        method_id::club::REDEEM_TICKET => {
+            let req = if let Some(b) = body {
+                RedeemTicketRequest::decode(b)?
+            } else {
+                RedeemTicketRequest::default()
+            };
+            if let Some(ticket_id) = req.ticket_id {
+                let mut found = None;
+                for club in state.club_tickets.iter() {
+                    if club.value().contains_key(&ticket_id) {
+                        found = Some(*club.key());
+                        break;
+                    }
+                }
+                if let Some(club_id) = found
+                    && let Some(tickets) = state.club_tickets.get(&club_id)
+                    && let Some(mut ticket) = tickets.get_mut(&ticket_id)
+                {
+                    let current = ticket.current_redeem_count.unwrap_or(0);
+                    let allowed = ticket.allowed_redeem_count.unwrap_or(u32::MAX);
+                    if current < allowed {
+                        ticket.current_redeem_count = Some(current + 1);
+                    }
+                    drop(ticket);
+                    club_add_member(state, club_id, account_id);
+                }
+            }
+            Ok(vec![serialize_frame(&resp_header, None)?])
+        }
+        method_id::club::GET_TICKET => {
+            let req = if let Some(b) = body {
+                GetTicketRequest::decode(b)?
+            } else {
+                GetTicketRequest::default()
+            };
+            let ticket = req.ticket_id.and_then(|id| {
+                state
+                    .club_tickets
+                    .iter()
+                    .find_map(|club| club.value().get(&id).map(|t| t.value().clone()))
+            });
+            let resp = GetTicketResponse { ticket };
+            Ok(vec![serialize_frame(
+                &resp_header,
+                Some(&resp.encode_to_vec()),
+            )?])
+        }
+        method_id::club::GET_TICKETS => {
+            let req = if let Some(b) = body {
+                GetTicketsRequest::decode(b)?
+            } else {
+                GetTicketsRequest::default()
+            };
+            let mut ticket: Vec<ClubTicket> = req
+                .club_id
+                .and_then(|cid| {
+                    state
+                        .club_tickets
+                        .get(&cid)
+                        .map(|m| m.iter().map(|e| e.value().clone()).collect::<Vec<_>>())
+                })
+                .unwrap_or_default();
+            ticket.sort_by(|a, b| a.id.cmp(&b.id));
+            let resp = GetTicketsResponse {
+                ticket,
+                continuation: None,
+            };
+            Ok(vec![serialize_frame(
+                &resp_header,
+                Some(&resp.encode_to_vec()),
+            )?])
+        }
+        method_id::club::ADD_BAN => {
+            let req = if let Some(b) = body {
+                AddBanRequest::decode(b)?
+            } else {
+                AddBanRequest::default()
+            };
+            let Some(club_id) = req.club_id.filter(|id| *id != 0) else {
+                return Ok(vec![serialize_frame(&resp_header, None)?]);
+            };
+            let opts = req.options.unwrap_or_default();
+            let target = account_from_member_id(&opts.target_id);
+            if target != 0 {
+                let ban = ClubBan {
+                    id: Some(club_member_id(target)),
+                    battle_tag: None,
+                    creator: Some(club_member_description(account_id)),
+                    attribute: opts.attribute,
+                    reason: opts.reason,
+                    creation_time: Some(now_secs()),
+                };
+                state
+                    .club_bans
+                    .entry(club_id)
+                    .or_default()
+                    .insert(target, ban);
+            }
+            Ok(vec![serialize_frame(&resp_header, None)?])
+        }
+        method_id::club::REMOVE_BAN => {
+            let req = if let Some(b) = body {
+                RemoveBanRequest::decode(b)?
+            } else {
+                RemoveBanRequest::default()
+            };
+            let target = account_from_member_id(&req.target_id);
+            if let Some(club_id) = req.club_id
+                && let Some(bans) = state.club_bans.get(&club_id)
+            {
+                bans.remove(&target);
+            }
+            Ok(vec![serialize_frame(&resp_header, None)?])
+        }
+        method_id::club::GET_BAN => {
+            let req = if let Some(b) = body {
+                GetBanRequest::decode(b)?
+            } else {
+                GetBanRequest::default()
+            };
+            let target = account_from_member_id(&req.target_id);
+            let ban = req.club_id.and_then(|cid| {
+                state
+                    .club_bans
+                    .get(&cid)
+                    .and_then(|m| m.get(&target).map(|e| e.value().clone()))
+            });
+            let resp = GetBanResponse { ban };
+            Ok(vec![serialize_frame(
+                &resp_header,
+                Some(&resp.encode_to_vec()),
+            )?])
+        }
+        method_id::club::GET_BANS => {
+            let req = if let Some(b) = body {
+                GetBansRequest::decode(b)?
+            } else {
+                GetBansRequest::default()
+            };
+            let mut ban: Vec<ClubBan> = req
+                .club_id
+                .and_then(|cid| {
+                    state
+                        .club_bans
+                        .get(&cid)
+                        .map(|m| m.iter().map(|e| e.value().clone()).collect::<Vec<_>>())
+                })
+                .unwrap_or_default();
+            ban.sort_by_key(|b| {
+                b.id.as_ref()
+                    .and_then(|id| id.account_id.or(id.unique_id))
+                    .unwrap_or(0)
+            });
+            let resp = GetBansResponse {
+                ban,
+                continuation: None,
+            };
+            Ok(vec![serialize_frame(
+                &resp_header,
+                Some(&resp.encode_to_vec()),
+            )?])
+        }
+        method_id::club::SUBSCRIBE_STREAM => {
+            let req = if let Some(b) = body {
+                SubscribeStreamRequest::decode(b)?
+            } else {
+                SubscribeStreamRequest::default()
+            };
+            if let Some(club_id) = req.club_id {
+                for stream_id in req.stream_id {
+                    if let Some(stream) = state
+                        .club_streams
+                        .get(&club_id)
+                        .and_then(|m| m.get(&stream_id).map(|e| e.value().clone()))
+                    {
+                        let _ = stream;
+                    }
+                }
+            }
+            Ok(vec![serialize_frame(&resp_header, None)?])
+        }
+        method_id::club::UNSUBSCRIBE_STREAM => {
+            let _req = if let Some(b) = body {
+                UnsubscribeStreamRequest::decode(b)?
+            } else {
+                UnsubscribeStreamRequest::default()
+            };
+            Ok(vec![serialize_frame(&resp_header, None)?])
+        }
+        method_id::club::CREATE_STREAM => {
+            let req = if let Some(b) = body {
+                CreateStreamRequest::decode(b)?
+            } else {
+                CreateStreamRequest::default()
+            };
+            let Some(club_id) = req.club_id.filter(|id| *id != 0) else {
+                return Ok(vec![serialize_frame(&resp_header, None)?]);
+            };
+            let opts = req.options.unwrap_or_default();
+            let sid = state
+                .next_club_stream_id
+                .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+            let stream = Stream {
+                club_id: Some(club_id),
+                id: Some(sid),
+                attribute: opts.attribute,
+                name: opts.name,
+                subject: opts.subject,
+                access: opts.access,
+                voice_level: opts.voice_level,
+                creation_time: Some(now_secs()),
+            };
+            state
+                .club_streams
+                .entry(club_id)
+                .or_default()
+                .insert(sid, stream.clone());
+            let note = StreamAddedNotificationV2 {
+                agent_id: agent,
+                club_id: Some(club_id),
+                stream: Some(stream),
+            };
+            let mut frames = vec![serialize_frame(
+                &resp_header,
+                Some(
+                    &CreateStreamResponse {
+                        club_id: Some(club_id),
+                        stream_id: Some(sid),
+                    }
+                    .encode_to_vec(),
+                ),
+            )?];
+            frames.extend(club_notify(
+                state,
+                &session.id,
+                club_id,
+                method_id::club_listener::ON_STREAM_ADDED,
+                &note,
+            )?);
+            Ok(frames)
+        }
+        method_id::club::DESTROY_STREAM => {
+            let req = if let Some(b) = body {
+                DestroyStreamRequest::decode(b)?
+            } else {
+                DestroyStreamRequest::default()
+            };
+            let Some(club_id) = req.club_id.filter(|id| *id != 0) else {
+                return Ok(vec![serialize_frame(&resp_header, None)?]);
+            };
+            if let Some(sid) = req.stream_id {
+                if let Some(streams) = state.club_streams.get(&club_id) {
+                    streams.remove(&sid);
+                }
+                state.club_stream_messages.remove(&(club_id, sid));
+                let note = StreamRemovedNotificationV2 {
+                    agent_id: agent,
+                    club_id: Some(club_id),
+                    stream_id: Some(sid),
+                };
+                let mut frames = vec![serialize_frame(&resp_header, None)?];
+                frames.extend(club_notify(
+                    state,
+                    &session.id,
+                    club_id,
+                    method_id::club_listener::ON_STREAM_REMOVED,
+                    &note,
+                )?);
+                return Ok(frames);
+            }
+            Ok(vec![serialize_frame(&resp_header, None)?])
+        }
+        method_id::club::GET_STREAMS => {
+            let req = if let Some(b) = body {
+                GetStreamsRequest::decode(b)?
+            } else {
+                GetStreamsRequest::default()
+            };
+            let mut stream: Vec<Stream> = req
+                .club_id
+                .and_then(|cid| {
+                    state
+                        .club_streams
+                        .get(&cid)
+                        .map(|m| m.iter().map(|e| e.value().clone()).collect::<Vec<_>>())
+                })
+                .unwrap_or_default();
+            stream.sort_by_key(|s| s.id);
+            let resp = GetStreamsResponse {
+                stream,
+                view: Vec::new(),
+                continuation: None,
+            };
+            Ok(vec![serialize_frame(
+                &resp_header,
+                Some(&resp.encode_to_vec()),
+            )?])
+        }
+        method_id::club::UPDATE_STREAM_STATE => {
+            let req = if let Some(b) = body {
+                UpdateStreamStateRequest::decode(b)?
+            } else {
+                UpdateStreamStateRequest::default()
+            };
+            let Some(club_id) = req.club_id.filter(|id| *id != 0) else {
+                return Ok(vec![serialize_frame(&resp_header, None)?]);
+            };
+            let Some(stream_id) = req.stream_id else {
+                return Ok(vec![serialize_frame(&resp_header, None)?]);
+            };
+            let opts = req.options.unwrap_or_default();
+            let mut assignment = StreamStateAssignment {
+                stream_id: Some(stream_id),
+                attribute: opts.attribute,
+                name: opts.name,
+                subject: opts.subject,
+                access: opts.access,
+                stream_subscription_removed: None,
+                voice_level: opts.voice_level,
+            };
+            if let Some(streams) = state.club_streams.get_mut(&club_id)
+                && let Some(mut stream) = streams.get_mut(&stream_id)
+            {
+                stream.attribute = assignment.attribute.clone();
+                if let Some(v) = assignment.name.clone() {
+                    stream.name = Some(v);
+                }
+                if let Some(v) = assignment.subject.clone() {
+                    stream.subject = Some(v);
+                }
+                if let Some(v) = assignment.access.clone() {
+                    stream.access = Some(v);
+                }
+                if let Some(v) = assignment.voice_level {
+                    stream.voice_level = Some(v);
+                }
+                assignment.stream_subscription_removed = Some(false);
+            }
+            let note = StreamStateChangedNotificationV2 {
+                agent_id: agent,
+                club_id: Some(club_id),
+                stream_id: Some(stream_id),
+                assignment: Some(assignment),
+            };
+            let mut frames = vec![serialize_frame(&resp_header, None)?];
+            frames.extend(club_notify(
+                state,
+                &session.id,
+                club_id,
+                method_id::club_listener::ON_STREAM_STATE_CHANGED,
+                &note,
+            )?);
+            Ok(frames)
+        }
+        method_id::club::SET_STREAM_FOCUS => {
+            let _req = if let Some(b) = body {
+                SetStreamFocusRequest::decode(b)?
+            } else {
+                SetStreamFocusRequest::default()
+            };
+            Ok(vec![serialize_frame(&resp_header, None)?])
+        }
+        method_id::club::GET_STREAM_VOICE_TOKEN => {
+            let _req = if let Some(b) = body {
+                GetStreamVoiceTokenRequest::decode(b)?
+            } else {
+                GetStreamVoiceTokenRequest::default()
+            };
+            let resp = GetStreamVoiceTokenResponse::default();
+            Ok(vec![serialize_frame(
+                &resp_header,
+                Some(&resp.encode_to_vec()),
+            )?])
+        }
+        method_id::club::KICK_FROM_STREAM_VOICE => {
+            let _req = if let Some(b) = body {
+                KickFromStreamVoiceRequest::decode(b)?
+            } else {
+                KickFromStreamVoiceRequest::default()
+            };
+            Ok(vec![serialize_frame(&resp_header, None)?])
+        }
+        method_id::club::CREATE_MESSAGE => {
+            let req = if let Some(b) = body {
+                CreateMessageRequest::decode(b)?
+            } else {
+                CreateMessageRequest::default()
+            };
+            let Some(club_id) = req.club_id.filter(|id| *id != 0) else {
+                return Ok(vec![serialize_frame(&resp_header, None)?]);
+            };
+            let Some(stream_id) = req.stream_id else {
+                return Ok(vec![serialize_frame(&resp_header, None)?]);
+            };
+            let opts = req.options.unwrap_or_default();
+            let pos = state
+                .next_club_message_id
+                .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+            let message = StreamMessage {
+                id: Some(MessageId {
+                    epoch: Some(now_secs()),
+                    position: Some(pos),
+                    origin: Some(MessageOrigin::Player as u32),
+                    external_message_id: None,
+                }),
+                author: Some(club_member_description(account_id)),
+                content_chain: vec![ContentChain {
+                    content: opts.content,
+                    embed: Vec::new(),
+                    mention: opts.mention,
+                    edit_time: None,
+                }],
+                destroyer: None,
+                destroyed: Some(false),
+                destroy_time: None,
+                author_external_network: None,
+            };
+            state
+                .club_stream_messages
+                .entry((club_id, stream_id))
+                .or_default()
+                .push(message.clone());
+            let note = StreamMessageAddedNotification {
+                agent_id: agent,
+                club_id: Some(club_id),
+                stream_id: Some(stream_id),
+                message: Some(message.clone()),
+                message_origin: Some(0),
+            };
+            let mut frames = vec![serialize_frame(
+                &resp_header,
+                Some(
+                    &CreateMessageResponse {
+                        message: Some(message),
+                    }
+                    .encode_to_vec(),
+                ),
+            )?];
+            frames.extend(club_notify(
+                state,
+                &session.id,
+                club_id,
+                method_id::club_listener::ON_STREAM_MESSAGE_ADDED,
+                &note,
+            )?);
+            Ok(frames)
+        }
+        method_id::club::DESTROY_MESSAGE => {
+            let req = if let Some(b) = body {
+                DestroyMessageRequest::decode(b)?
+            } else {
+                DestroyMessageRequest::default()
+            };
+            let Some((club_id, stream_id)) = club_id_stream(&req.club_id, &req.stream_id) else {
+                return Ok(vec![serialize_frame(&resp_header, None)?]);
+            };
+            let mut updated = None;
+            if let Some(mut entry) = state.club_stream_messages.get_mut(&(club_id, stream_id)) {
+                for message in entry.iter_mut() {
+                    if message.id == req.message_id {
+                        message.destroyer = Some(club_member_description(account_id));
+                        message.destroyed = Some(true);
+                        message.destroy_time = Some(now_secs());
+                        updated = Some(message.clone());
+                        break;
+                    }
+                }
+            }
+            let mut frames = vec![serialize_frame(
+                &resp_header,
+                Some(
+                    &DestroyMessageResponse {
+                        message: updated.clone(),
+                    }
+                    .encode_to_vec(),
+                ),
+            )?];
+            if let Some(message) = updated {
+                let note = StreamMessageUpdatedNotificationV2 {
+                    agent_id: agent,
+                    club_id: Some(club_id),
+                    stream_id: Some(stream_id),
+                    message: Some(message),
+                };
+                frames.extend(club_notify(
+                    state,
+                    &session.id,
+                    club_id,
+                    method_id::club_listener::ON_STREAM_MESSAGE_UPDATED,
+                    &note,
+                )?);
+            }
+            Ok(frames)
+        }
+        method_id::club::EDIT_MESSAGE => {
+            let req = if let Some(b) = body {
+                EditMessageRequest::decode(b)?
+            } else {
+                EditMessageRequest::default()
+            };
+            let Some((club_id, stream_id)) = club_id_stream(&req.club_id, &req.stream_id) else {
+                return Ok(vec![serialize_frame(&resp_header, None)?]);
+            };
+            let opts = req.options.unwrap_or_default();
+            let mut updated = None;
+            if let Some(mut entry) = state.club_stream_messages.get_mut(&(club_id, stream_id)) {
+                for message in entry.iter_mut() {
+                    if message.id == req.message_id {
+                        if let Some(chain) = message.content_chain.first_mut() {
+                            chain.content = opts.content.clone();
+                            chain.mention = opts.mention.clone();
+                            chain.edit_time = Some(now_secs());
+                        }
+                        updated = Some(message.clone());
+                        break;
+                    }
+                }
+            }
+            let mut frames = vec![serialize_frame(
+                &resp_header,
+                Some(
+                    &EditMessageResponse {
+                        message: updated.clone(),
+                    }
+                    .encode_to_vec(),
+                ),
+            )?];
+            if let Some(message) = updated {
+                let note = StreamMessageUpdatedNotificationV2 {
+                    agent_id: agent,
+                    club_id: Some(club_id),
+                    stream_id: Some(stream_id),
+                    message: Some(message),
+                };
+                frames.extend(club_notify(
+                    state,
+                    &session.id,
+                    club_id,
+                    method_id::club_listener::ON_STREAM_MESSAGE_UPDATED,
+                    &note,
+                )?);
+            }
+            Ok(frames)
+        }
+        method_id::club::SET_TYPING_INDICATOR => {
+            let req = if let Some(b) = body {
+                SetTypingIndicatorRequestV3::decode(b)?
+            } else {
+                SetTypingIndicatorRequestV3::default()
+            };
+            let Some(club_id) = req.club_id.filter(|id| *id != 0) else {
+                return Ok(vec![serialize_frame(&resp_header, None)?]);
+            };
+            let Some(stream_id) = req.stream_id else {
+                return Ok(vec![serialize_frame(&resp_header, None)?]);
+            };
+            let note = StreamTypingIndicatorNotificationV2 {
+                agent_id: agent,
+                club_id: Some(club_id),
+                stream_id: Some(stream_id),
+                indicator: vec![StreamTypingIndicator {
+                    author_id: Some(club_member_id(account_id)),
+                    indicator: req.indicator,
+                    epoch: Some(now_secs()),
+                }],
+            };
+            let mut frames = vec![serialize_frame(&resp_header, None)?];
+            frames.extend(club_notify(
+                state,
+                &session.id,
+                club_id,
+                method_id::club_listener::ON_STREAM_TYPING_INDICATOR,
+                &note,
+            )?);
+            Ok(frames)
+        }
+        method_id::club::ADVANCE_STREAM_VIEW_TIME => {
+            let req = if let Some(b) = body {
+                AdvanceStreamViewTimeRequest::decode(b)?
+            } else {
+                AdvanceStreamViewTimeRequest::default()
+            };
+            let Some(club_id) = req.club_id.filter(|id| *id != 0) else {
+                return Ok(vec![serialize_frame(&resp_header, None)?]);
+            };
+            let mut view: Vec<StreamAdvanceViewTime> = req
+                .stream_id
+                .iter()
+                .map(|sid| StreamAdvanceViewTime {
+                    stream_id: Some(*sid),
+                    view_time: Some(now_secs()),
+                })
+                .collect();
+            if let Some(sid) = req.stream_id_deprecated {
+                view.push(StreamAdvanceViewTime {
+                    stream_id: Some(sid),
+                    view_time: Some(now_secs()),
+                });
+            }
+            let note = StreamAdvanceViewTimeNotificationV2 {
+                agent_id: agent,
+                club_id: Some(club_id),
+                view,
+            };
+            let mut frames = vec![serialize_frame(&resp_header, None)?];
+            frames.extend(club_notify(
+                state,
+                &session.id,
+                club_id,
+                method_id::club_listener::ON_STREAM_ADVANCE_VIEW_TIME,
+                &note,
+            )?);
+            Ok(frames)
+        }
+        method_id::club::GET_STREAM_HISTORY => {
+            let req = if let Some(b) = body {
+                GetStreamHistoryRequest::decode(b)?
+            } else {
+                GetStreamHistoryRequest::default()
+            };
+            let message = club_id_stream(&req.club_id, &req.stream_id)
+                .and_then(|key| {
+                    state
+                        .club_stream_messages
+                        .get(&key)
+                        .map(|e| e.value().clone())
+                })
+                .unwrap_or_default();
+            let resp = GetStreamHistoryResponse {
+                message,
+                continuation: None,
+            };
+            Ok(vec![serialize_frame(
+                &resp_header,
+                Some(&resp.encode_to_vec()),
+            )?])
+        }
+        method_id::club::GET_STREAM_MESSAGE => {
+            let req = if let Some(b) = body {
+                GetStreamMessageRequest::decode(b)?
+            } else {
+                GetStreamMessageRequest::default()
+            };
+            let message = club_id_stream(&req.club_id, &req.stream_id).and_then(|key| {
+                state
+                    .club_stream_messages
+                    .get(&key)
+                    .and_then(|e| e.value().iter().find(|m| m.id == req.message_id).cloned())
+            });
+            let resp = GetStreamMessageResponse { message };
+            Ok(vec![serialize_frame(
+                &resp_header,
+                Some(&resp.encode_to_vec()),
+            )?])
+        }
+        // Unproven bindings from the PLAN §E7 audit: leave unimplemented.
+        method_id::club::ADD_MEMBER
+        | method_id::club::GET_MEMBER
+        | method_id::club::GET_INVITATION
+        | method_id::club::GET_SUGGESTION
+        | method_id::club::GET_STREAM
+        | method_id::club::SET_MESSAGE_PINNED => {
+            warn!(
+                session_id = %session.id,
+                method_id,
+                "unproven ClubService method binding (PLAN §E7); ignoring"
+            );
+            Ok(Vec::new())
+        }
+        _ => {
+            warn!(session_id = %session.id, method_id, "unknown club method");
+            Ok(Vec::new())
+        }
+    }
+}
+
+fn club_id_stream(club: &Option<u64>, stream: &Option<u64>) -> Option<(u64, u64)> {
+    Some(((*club).filter(|v| *v != 0)?, (*stream)?))
+}
+
 // --- SocialNetwork v2 (desktop app) ---
 
 /// SocialNetworkService v2 dispatch (`0x4D9BC79B`, G6).
@@ -8463,6 +10263,23 @@ mod tests {
             club_mention_view: dashmap::DashMap::new(),
             club_stream_mentions: dashmap::DashMap::new(),
             club_membership_subscriptions: dashmap::DashMap::new(),
+
+            club_details: dashmap::DashMap::new(),
+            club_streams: dashmap::DashMap::new(),
+            club_stream_messages: dashmap::DashMap::new(),
+            club_member_roles: dashmap::DashMap::new(),
+            club_member_states: dashmap::DashMap::new(),
+            club_bans: dashmap::DashMap::new(),
+            club_tickets: dashmap::DashMap::new(),
+            club_suggestions: dashmap::DashMap::new(),
+            club_settings: dashmap::DashMap::new(),
+            club_subscriptions: dashmap::DashMap::new(),
+            next_club_id: std::sync::atomic::AtomicU64::new(1),
+            next_club_stream_id: std::sync::atomic::AtomicU64::new(1),
+            next_club_message_id: std::sync::atomic::AtomicU64::new(1),
+            next_club_invitation_id: std::sync::atomic::AtomicU64::new(1),
+            next_club_suggestion_id: std::sync::atomic::AtomicU64::new(1),
+            next_club_ticket_id: std::sync::atomic::AtomicU64::new(1),
             realm_ip: "127.0.0.1".to_string(),
             realm_port: 8085,
             web_login_base_url: "http://127.0.0.1:8080".to_string(),
@@ -11800,5 +13617,166 @@ mod tests {
         let parsed = parse_frame(&mut buf).unwrap().unwrap();
         assert_eq!(parsed.header.is_response, Some(true));
         assert!(parsed.body.is_none());
+    }
+    fn club_service_header(method: u32) -> Header {
+        Header {
+            service_id: 1,
+            method_id: Some(method),
+            token: 0,
+            service_hash: Some(service_hash::CLUB_SERVICE_V1),
+            is_response: Some(false),
+            ..Default::default()
+        }
+    }
+
+    /// ClubService v1: create a club with a stream, subscribe, join,
+    /// send a message and receive ClubListener pushes; unproven bindings
+    /// are no-ops.
+    #[tokio::test]
+    async fn club_service_create_subscribe_message_flow() {
+        let (state, mut a, mut b, mut b_rx) = friends_state_with_sessions();
+        let create = CreateRequest {
+            options: Some(ClubCreateOptions {
+                r#type: Some(UniqueClubType {
+                    program: Some(0x576f57),
+                    name: Some("Test".to_string()),
+                }),
+                name: Some("Test Club".to_string()),
+                stream: Some(CreateStreamOptions {
+                    name: Some("General".to_string()),
+                    ..Default::default()
+                }),
+                ..Default::default()
+            }),
+            ..Default::default()
+        };
+        let frames = handle_club_service(
+            &state,
+            &mut a,
+            &club_service_header(method_id::club::CREATE),
+            method_id::club::CREATE,
+            Some(&create.encode_to_vec()),
+        )
+        .await
+        .unwrap();
+        assert_eq!(frames.len(), 1);
+        let mut buf = BytesMut::from(frames[0].as_ref());
+        let parsed = parse_frame(&mut buf).unwrap().unwrap();
+        let created = CreateResponse::decode(parsed.body.unwrap()).unwrap();
+        let club_id = created.club_id.unwrap();
+        let stream_id = state
+            .club_streams
+            .get(&club_id)
+            .and_then(|m| m.iter().next().map(|e| *e.key()))
+            .unwrap();
+
+        // Both subscribe; each receives its own SubscribeNotification push.
+        for s in [&mut a, &mut b] {
+            let req = SubscribeRequestV8 {
+                club_id: Some(club_id),
+                ..Default::default()
+            };
+            let frames = handle_club_service(
+                &state,
+                s,
+                &club_service_header(method_id::club::SUBSCRIBE),
+                method_id::club::SUBSCRIBE,
+                Some(&req.encode_to_vec()),
+            )
+            .await
+            .unwrap();
+            assert_eq!(frames.len(), 2, "NoData + SubscribeNotification");
+        }
+        // B also gets A's later message through its push channel.
+        let join = JoinRequestV2 {
+            club_id: Some(club_id),
+            ..Default::default()
+        };
+        let frames = handle_club_service(
+            &state,
+            &mut b,
+            &club_service_header(method_id::club::JOIN),
+            method_id::club::JOIN,
+            Some(&join.encode_to_vec()),
+        )
+        .await
+        .unwrap();
+        // B received its own MemberAdded push in frames[1] (subscribed).
+        assert_eq!(frames.len(), 2);
+
+        let msg = CreateMessageRequest {
+            club_id: Some(club_id),
+            stream_id: Some(stream_id),
+            options: Some(CreateMessageOptions {
+                content: Some("hello".to_string()),
+                ..Default::default()
+            }),
+            ..Default::default()
+        };
+        let frames = handle_club_service(
+            &state,
+            &mut a,
+            &club_service_header(method_id::club::CREATE_MESSAGE),
+            method_id::club::CREATE_MESSAGE,
+            Some(&msg.encode_to_vec()),
+        )
+        .await
+        .unwrap();
+        // A is subscribed, so club_notify returns its own push too.
+        assert_eq!(frames.len(), 2);
+        let pushed = b_rx.try_recv().expect("B got StreamMessageAdded");
+        let mut buf = BytesMut::from(pushed.as_ref());
+        let parsed = parse_frame(&mut buf).unwrap().unwrap();
+        assert_eq!(
+            parsed.header.service_hash,
+            Some(service_hash::CLUB_LISTENER_V1)
+        );
+        assert_eq!(
+            parsed.header.method_id,
+            Some(method_id::club_listener::ON_STREAM_MESSAGE_ADDED)
+        );
+        let note = StreamMessageAddedNotification::decode(parsed.body.unwrap()).unwrap();
+        assert_eq!(note.club_id, Some(club_id));
+        assert_eq!(note.stream_id, Some(stream_id));
+
+        let history = GetStreamHistoryRequest {
+            club_id: Some(club_id),
+            stream_id: Some(stream_id),
+            ..Default::default()
+        };
+        let frames = handle_club_service(
+            &state,
+            &mut a,
+            &club_service_header(method_id::club::GET_STREAM_HISTORY),
+            method_id::club::GET_STREAM_HISTORY,
+            Some(&history.encode_to_vec()),
+        )
+        .await
+        .unwrap();
+        let mut buf = BytesMut::from(frames[0].as_ref());
+        let parsed = parse_frame(&mut buf).unwrap().unwrap();
+        let hist = GetStreamHistoryResponse::decode(parsed.body.unwrap()).unwrap();
+        assert_eq!(hist.message.len(), 1);
+        assert_eq!(
+            hist.message[0]
+                .content_chain
+                .first()
+                .unwrap()
+                .content
+                .as_deref(),
+            Some("hello")
+        );
+
+        // Unproven binding (AddMember 0x1d) returns no frames.
+        let frames = handle_club_service(
+            &state,
+            &mut a,
+            &club_service_header(method_id::club::ADD_MEMBER),
+            method_id::club::ADD_MEMBER,
+            None,
+        )
+        .await
+        .unwrap();
+        assert!(frames.is_empty());
     }
 }
