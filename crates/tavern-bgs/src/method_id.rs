@@ -70,7 +70,15 @@ pub mod account {
     /// v2 AccountService (0x22DC2464) method ids — distinct numbering
     /// from the v1 service. Verified in the v2 client descriptors.
     pub const GET_SIGNED_ACCOUNT_STATE_V2: u32 = 1;
+    /// 1.60.1.70245+ only; absent from the 1.15.9.69722 descriptor.
+    pub const GET_AUTHORIZED_DATA_V2: u32 = 99;
     pub const GET_ACCOUNT_INFO: u32 = 101;
+    pub const GET_OPT_INS_V2: u32 = 103;
+    pub const GET_RESTRICTION_V2: u32 = 104;
+    pub const GET_SECURITY_STATUS_V2: u32 = 105;
+    pub const GET_CAIS_V2: u32 = 106;
+    pub const GET_PARENTAL_CONTROL_V2: u32 = 107;
+    pub const GET_GAME_ACCOUNT_LINKS_V2: u32 = 108;
     pub const GET_GAME_ACCOUNT_INFO: u32 = 201;
     pub const GET_GAME_ACCOUNT_RESTRICTION: u32 = 203;
 }

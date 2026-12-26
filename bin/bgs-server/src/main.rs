@@ -1891,7 +1891,14 @@ async fn handle_account_service(
         // response shapes are not fully reverse-engineered; we serve the
         // closest v1 shape as a best-effort (bgs-dialects.md gap).
         method_id::account::GET_SIGNED_ACCOUNT_STATE_V2 => "GetSignedAccountState (v2)",
+        method_id::account::GET_AUTHORIZED_DATA_V2 => "GetAuthorizedData (v2)",
         method_id::account::GET_ACCOUNT_INFO => "GetAccountInfo (v2)",
+        method_id::account::GET_OPT_INS_V2 => "GetOptIns (v2)",
+        method_id::account::GET_RESTRICTION_V2 => "GetRestriction (v2)",
+        method_id::account::GET_SECURITY_STATUS_V2 => "GetSecurityStatus (v2)",
+        method_id::account::GET_CAIS_V2 => "GetCAIS (v2)",
+        method_id::account::GET_PARENTAL_CONTROL_V2 => "GetParentalControl (v2)",
+        method_id::account::GET_GAME_ACCOUNT_LINKS_V2 => "GetGameAccountLinks (v2)",
         method_id::account::GET_GAME_ACCOUNT_INFO => "GetGameAccountInfo (v2)",
         method_id::account::GET_GAME_ACCOUNT_RESTRICTION => "GetGameAccountRestriction (v2)",
         _ => "unknown",
@@ -1908,18 +1915,18 @@ async fn handle_account_service(
         ..Default::default()
     };
 
-    let body = build_account_response(state, session, service_hash, method_id, body);
+    let body = build_account_response(state, session, service_hash, method_id, body).await?;
     let frame = serialize_frame(&resp_header, body.as_deref())?;
     Ok(vec![frame])
 }
 
-fn build_account_response(
-    _state: &Arc<BgsState>,
+async fn build_account_response(
+    state: &Arc<BgsState>,
     session: &BgsSession,
     service_hash: u32,
     method_id: u32,
     body: Option<&[u8]>,
-) -> Option<Vec<u8>> {
+) -> anyhow::Result<Option<Vec<u8>>> {
     // Helper: first game account from session, or a stub
     let first_ga = session
         .game_accounts
@@ -1948,35 +1955,102 @@ fn build_account_response(
     // the service hash: the v1 numbering is distinct and must not cross
     // arms. Unknown v2 methods get NoData.
     if service_hash == tavern_bgs::service_hash::ACCOUNT_SERVICE_V2 {
-        return match method_id {
+        return Ok(match method_id {
             method_id::account::GET_SIGNED_ACCOUNT_STATE_V2 => {
-                // GetSignedAccountStateResponse { token = 1 }. TODO(A1):
-                // battle_tag is not a signed state; replace with a real
-                // signed token or confirm the client ignores the value.
-                let resp = tavern_bgs::GetSignedAccountStateResponse {
-                    token: session.battle_tag.clone(),
-                };
-                Some(resp.encode_to_vec())
+                // GetSignedAccountStateResponse { token = 1 } — left
+                // unset. What the client does with a signed state is
+                // unproven (REA/capture question, PLAN §A4); the old
+                // battle_tag value asserted a meaning nothing supports.
+                Some(tavern_bgs::GetSignedAccountStateResponse::default().encode_to_vec())
+            }
+            method_id::account::GET_AUTHORIZED_DATA_V2 => {
+                // 1.60.1.70245+ only. Tavern has no authorized-data
+                // source; an empty repeated field is a valid response.
+                Some(tavern_bgs::GetAuthorizedDataResponse::default().encode_to_vec())
             }
             method_id::account::GET_ACCOUNT_INFO => {
-                // GetAccountInfoResponse { info = AccountInfo }
-                let info = tavern_bgs::AccountInfo {
+                // GetAccountInfoResponse { info = AccountInfo }, populated
+                // from the account row where the data exists. `country` is
+                // the stored alpha-3 code; `legal_region` reuses the
+                // account region (the row does not distinguish); there is
+                // no source for default_currency, ratings_board_minimum_age,
+                // or flags, so they stay unset.
+                let mut info = tavern_bgs::AccountInfo {
                     account_id: session._account_id,
-                    home_region: Some(1),
+                    home_region: None,
                     email: None,
                     full_name: None,
                     battle_tag: session.battle_tag.clone(),
                     phone_number: None,
                     country: None,
-                    legal_region: Some(1),
+                    legal_region: None,
                     legal_locale: None,
                     default_currency: None,
-                    preferred_region: Some(1),
+                    preferred_region: None,
                     birthdate: None,
                     ratings_board_minimum_age: None,
                     flags: vec![],
                 };
+                if let Some(id) = session._account_id
+                    && let Some(account) =
+                        tavern_db::accounts::find_by_id(&state.db, id as i64).await?
+                {
+                    info.email = Some(account.email);
+                    info.country = Some(account.country_code);
+                    info.home_region = Some(account.region as u32);
+                    info.preferred_region = Some(account.region as u32);
+                    info.legal_region = Some(account.region as u32);
+                    info.legal_locale = Some(account.locale);
+                    info.birthdate = account.birth_date;
+                    info.phone_number = account.mobile_number;
+                    info.full_name = match (&account.first_name, &account.last_name) {
+                        (Some(first), Some(last)) => Some(format!("{first} {last}")),
+                        (Some(first), None) => Some(first.clone()),
+                        _ => None,
+                    };
+                }
                 let resp = tavern_bgs::GetAccountInfoResponse { info: Some(info) };
+                Some(resp.encode_to_vec())
+            }
+            method_id::account::GET_OPT_INS_V2 => {
+                // No opt-in data in Tavern; valid empty response.
+                Some(tavern_bgs::GetOptInsResponse::default().encode_to_vec())
+            }
+            method_id::account::GET_RESTRICTION_V2 => {
+                // No account-level restrictions for a normal account.
+                Some(tavern_bgs::GetRestrictionResponse::default().encode_to_vec())
+            }
+            method_id::account::GET_SECURITY_STATUS_V2 => {
+                // Authenticator state lives on the account row but the
+                // session does not carry it; guessing would assert what
+                // is unproven — leave unset (REA question: does the
+                // client act on SecurityStatus during logon?).
+                Some(tavern_bgs::GetSecurityStatusResponse::default().encode_to_vec())
+            }
+            method_id::account::GET_CAIS_V2 => {
+                // CAIS (under-age controls): not modeled in Tavern.
+                // prost renders the acronym as `Cais`.
+                Some(tavern_bgs::GetCaisResponse::default().encode_to_vec())
+            }
+            method_id::account::GET_PARENTAL_CONTROL_V2 => {
+                // Parental controls: not modeled in Tavern.
+                Some(tavern_bgs::GetParentalControlResponse::default().encode_to_vec())
+            }
+            method_id::account::GET_GAME_ACCOUNT_LINKS_V2 => {
+                // The session's game accounts are the links.
+                let resp = tavern_bgs::GetGameAccountLinksResponse {
+                    links: Some(tavern_bgs::GameAccountLinks {
+                        handles: session
+                            .game_accounts
+                            .iter()
+                            .map(|g| tavern_bgs::GameAccountHandleV2 {
+                                id: Some(u64::from(g.id)),
+                                title_id: Some(g.program),
+                                region: Some(g.region),
+                            })
+                            .collect(),
+                    }),
+                };
                 Some(resp.encode_to_vec())
             }
             method_id::account::GET_GAME_ACCOUNT_INFO => {
@@ -2009,11 +2083,11 @@ fn build_account_response(
                 Some(resp.encode_to_vec())
             }
             _ => None,
-        };
+        });
     }
 
     // v1 AccountService methods (0x62DA0891).
-    match method_id {
+    Ok(match method_id {
         method_id::account::RESOLVE_ACCOUNT => {
             // ResolveAccountResponse { AccountId id = 12 }
             let resp = ResolveAccountResponse {
@@ -2210,7 +2284,7 @@ fn build_account_response(
         // Subscribe(25), Unsubscribe(26), GetCAISInfo(35),
         // GetAuthorizedData(37), GetSignedAccountState(44): NoData
         _ => None,
-    }
+    })
 }
 // --- SessionService ---
 

@@ -304,19 +304,24 @@ message LogonQueueUpdateNotification {
 // --- v2 Attribute/Variant (bgs.protocol.v2.*) ---
 //
 // VariantV2 uses field numbers 1-6; the v1 Variant above uses 2-10.
-// Do not reuse the v1 Variant for v2 attributes.
+// Do not reuse the v1 Variant for v2 attributes. The v1 Variant is a
+// flat set of optionals in the 1.13.2 descriptor; the v2 Variant is a
+// oneof (1.15.9 attribute_types.proto) — matched here so the generated
+// API cannot express a multi-field value.
 message AttributeV2 {
   optional string name = 1;
   optional VariantV2 value = 2;
 }
 
 message VariantV2 {
-  optional bool bool_value = 1;
-  optional int64 int_value = 2;
-  optional double float_value = 3;
-  optional string string_value = 4;
-  optional bytes blob_value = 5;
-  optional uint64 uint_value = 6;
+  oneof type {
+    bool bool_value = 1;
+    int64 int_value = 2;
+    double float_value = 3;
+    string string_value = 4;
+    bytes blob_value = 5;
+    uint64 uint_value = 6;
+  }
 }
 
 // --- v2 GameUtilities (bnet.protocol.game_utilities.v2.client) ---
@@ -349,12 +354,120 @@ message GetAllValuesForAttributeResponseV2 {
 message GetSignedAccountStateRequest {}
 
 message GetSignedAccountStateResponse {
+  // Unset by Tavern: what the client does with a signed state token is
+  // unproven (REA/capture question — PLAN §A4). Sending battle_tag here
+  // asserted a meaning no descriptor or trace supports.
   optional string token = 1;
+}
+
+// --- v2 AccountService methods 99-108 ---
+//
+// 99 exists only in 1.60.1.70245+ (absent from the 1.15.9.69722
+// descriptor); 103-108 are in both. Shapes verified in the per-build
+// account_service.proto / account_types.proto outputs.
+
+// 1.60.1.70245+ only.
+message AuthorizedData {
+  optional string data = 1;
+  repeated uint32 license = 2;
+}
+
+message GetAuthorizedDataRequest {
+  repeated string tag = 1;
+}
+
+message GetAuthorizedDataResponse {
+  repeated AuthorizedData data = 1;
+}
+
+message OptIns {
+  repeated uint64 ids = 1;
+}
+
+message GetOptInsRequest {}
+
+message GetOptInsResponse {
+  optional OptIns opt_ins = 1;
+}
+
+message GetRestrictionRequest {}
+
+message GetRestrictionResponse {
+  repeated Restriction restrictions = 1;
+}
+
+// SecurityStatusV2 — bgs.protocol.account.v2.SecurityStatus (distinct from
+// the v1 AccountState.security_status SecurityStatus above, which has
+// different field numbers).
+message SecurityStatusV2 {
+  optional bool authenticator_enabled = 1;
+  optional bool sqa_enabled = 2;
+  optional bool authenticator_required = 3;
+}
+
+message GetSecurityStatusRequest {}
+
+message GetSecurityStatusResponse {
+  optional SecurityStatusV2 status = 1;
+}
+
+message CAISPlayTimeInfo {
+  optional uint32 played_duration_minutes = 1;
+  optional uint32 rested_duration_minutes = 2;
+  optional uint64 last_heard_time_ms = 3;
+}
+
+message CAIS {
+  optional bool is_under_cais = 1;
+  optional uint32 identity_verification = 2;
+  optional CAISPlayTimeInfo play_time = 10;
+}
+
+message GetCAISRequest {}
+
+message GetCAISResponse {
+  optional CAIS cais = 1;
+}
+
+message ParentalControlSchedule {
+  optional string timezone = 1;
+  optional uint32 minutes_per_day = 2;
+  optional uint32 minutes_per_week = 3;
+  repeated bool play_schedule = 4;
+}
+
+message ParentalControlFlags {
+  optional bool in_game_purchase_disabled = 1;
+}
+
+message ParentalControl {
+  optional bool enabled = 1;
+  optional ParentalControlSchedule schedule = 2;
+  optional ParentalControlFlags flags = 3;
+}
+
+message GetParentalControlRequest {}
+
+message GetParentalControlResponse {
+  optional ParentalControl control = 1;
+}
+
+message GameAccountLinks {
+  repeated GameAccountHandleV2 handles = 1;
+}
+
+message GetGameAccountLinksRequest {}
+
+message GetGameAccountLinksResponse {
+  optional GameAccountLinks links = 1;
 }
 
 message GetAccountInfoRequest {}
 
 // AccountInfo — bgs.protocol.account.v2.AccountInfo
+// AccountInfo — bgs.protocol.account.v2.AccountInfo. Field 15
+// (`age_verification`) exists in the descriptor but Tavern does not model
+// it; responses leave it unset (proto2-legal).
 message AccountInfo {
   optional uint64 account_id = 1;
   optional uint32 home_region = 2;

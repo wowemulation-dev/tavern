@@ -41,7 +41,8 @@ async fn concurrency_middleware(req: Request, next: Next) -> axum::response::Res
 /// TLS-wrapping TCP listener so `axum::serve` can serve HTTPS directly.
 ///
 /// Accepts a TCP connection, performs the TLS handshake, and hands the
-/// resulting [`TlsStream`] to axum. The client (WoW 1.13.x) dials
+/// resulting [`tokio_rustls::server::TlsStream`] to axum. The client
+/// (WoW 1.13.x) dials
 /// `https://<region>.wowemu.dev/client/login/external` and validates the
 /// presented certificate against its embedded bundle (patched
 /// `SignatureModulus` + served bundle) or the OS trust store.

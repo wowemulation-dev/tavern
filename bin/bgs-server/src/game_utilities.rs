@@ -39,7 +39,7 @@ use rand::RngCore;
 use tavern_bgs::frame::serialize_frame;
 use tavern_bgs::{
     Attribute, AttributeV2, ClientRequest, ClientResponse, Header, ProcessTaskRequest,
-    ProcessTaskResponse, Variant, VariantV2,
+    ProcessTaskResponse, Variant, VariantV2, variant_v2,
 };
 use tracing::{info, warn};
 
@@ -143,7 +143,11 @@ fn extract_command_v2(
         .and_then(|a| a.name.clone());
     let realm_address = all
         .find(|a| a.name.as_deref() == Some("Param_RealmAddress"))
-        .and_then(|a| a.value.as_ref().and_then(|v| v.uint_value));
+        .and_then(|a| a.value.as_ref())
+        .and_then(|v| match v.r#type.as_ref() {
+            Some(variant_v2::Type::UintValue(n)) => Some(*n),
+            _ => None,
+        });
     log_command(command.as_deref(), sid);
     (command, realm_address)
 }
@@ -351,15 +355,15 @@ fn to_variant(value: AttrValue) -> Variant {
 }
 
 /// Convert a dialect-agnostic value to the v2 `Variant` (field numbers 1-6).
+/// The v2 Variant is a oneof (1.15.9 descriptor), so exactly one field is
+/// ever set — the generated API enforces that.
 fn to_variant_v2(value: AttrValue) -> VariantV2 {
     match value {
         AttrValue::Uint(v) => VariantV2 {
-            uint_value: Some(v),
-            ..Default::default()
+            r#type: Some(variant_v2::Type::UintValue(v)),
         },
         AttrValue::Blob(b) => VariantV2 {
-            blob_value: Some(b),
-            ..Default::default()
+            r#type: Some(variant_v2::Type::BlobValue(b)),
         },
     }
 }
@@ -607,8 +611,7 @@ mod tests {
         let address = AttributeV2 {
             name: Some("Param_RealmAddress".to_string()),
             value: Some(VariantV2 {
-                uint_value: Some(u64::from(REALM_ID)),
-                ..Default::default()
+                r#type: Some(variant_v2::Type::UintValue(u64::from(REALM_ID))),
             }),
         };
         let (name, addr) = extract_command_v2(&[command], &[address], "test");
