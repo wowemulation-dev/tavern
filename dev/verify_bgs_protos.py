@@ -302,6 +302,8 @@ def check_method_ids(builds):
         "game_utilities": [0x3FC1274D, 0x5DBB51C2],
         "presence": [0x138D200C],
         "presence_listener": [0xF4729709],
+        "friends": [0x5869BE8C],
+        "friends_listener": [0xDBC01A89],
     }
     failures = 0
     for mod, consts in mods.items():

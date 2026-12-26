@@ -152,3 +152,42 @@ pub mod presence_listener {
     pub const ON_PRESENCE_STATE_UPDATED: u32 = 1;
     pub const ON_SUBSCRIBE_FAILURE: u32 = 2;
 }
+
+/// FriendsService v2 (0x5869BE8C) — v2 game client and desktop (G4-G6).
+/// Methods 15-18 (labels) exist only in 1.60.1.70245+ builds.
+pub mod friends {
+    pub const SUBSCRIBE: u32 = 1;
+    pub const UNSUBSCRIBE: u32 = 2;
+    pub const GET_SENT_INVITATIONS: u32 = 3;
+    pub const GET_RECEIVED_INVITATIONS: u32 = 4;
+    pub const GET_FRIENDS: u32 = 5;
+    pub const IS_FRIEND: u32 = 6;
+    pub const VIEW_FRIENDS: u32 = 7;
+    pub const SEND_INVITATION: u32 = 8;
+    pub const ACCEPT_INVITATION: u32 = 9;
+    pub const REVOKE_INVITATION: u32 = 10;
+    pub const REVOKE_ALL_INVITATIONS: u32 = 11;
+    pub const IGNORE_INVITATION: u32 = 12;
+    pub const REMOVE_FRIEND: u32 = 13;
+    pub const UPDATE_FRIEND_STATE: u32 = 14;
+    /// 1.60.1.70245+ only (labels).
+    pub const GET_LABELS: u32 = 15;
+    pub const CREATE_LABEL: u32 = 16;
+    pub const RENAME_LABEL: u32 = 17;
+    pub const REMOVE_LABEL: u32 = 18;
+}
+
+/// FriendsListener v2 (0xDBC01A89) — server pushes (S→C), G4-G6.
+/// Methods 8-10 (labels) exist only in 1.60.1.70245+ builds.
+pub mod friends_listener {
+    pub const ON_FRIEND_ADDED: u32 = 1;
+    pub const ON_FRIEND_REMOVED: u32 = 2;
+    pub const ON_RECEIVED_INVITATION_ADDED: u32 = 3;
+    pub const ON_RECEIVED_INVITATION_REMOVED: u32 = 4;
+    pub const ON_SENT_INVITATION_ADDED: u32 = 5;
+    pub const ON_SENT_INVITATION_REMOVED: u32 = 6;
+    pub const ON_UPDATE_FRIEND_STATE: u32 = 7;
+    pub const ON_LABEL_CREATED: u32 = 8;
+    pub const ON_LABEL_UPDATED: u32 = 9;
+    pub const ON_LABEL_REMOVED: u32 = 10;
+}

@@ -24,18 +24,30 @@ use tavern_bgs::frame::{parse_frame, serialize_frame};
 use tavern_bgs::method_id;
 use tavern_bgs::service_hash;
 use tavern_bgs::{
-    AccountLevelInfo, AccountState, BatchSubscribeRequest, BatchUnsubscribeRequest, ConnectRequest,
-    ConnectResponse, CreateSessionRequest, CreateSessionResponse, DestroySessionRequest,
-    DisconnectNotification, ExternalChallengeNotification, GameAccountHandle, GameAccountHandleV2,
-    GameAccountList, GameAccountState, GameLevelInfo, GameSessionInfo, GameStatus, GameTimeInfo,
-    GenerateAuthTokenResponse, GetAccountStateResponse, GetGameAccountStateResponse,
-    GetGameSessionInfoResponse, GetGameTimeRemainingInfoResponse, GetLicensesResponse, Header,
-    LogonCompleteNotification, LogonQueueUpdateRequest, LogonRecord, LogonRequest, LogonRequestV2,
-    LogonResult, PresenceField, PresenceFieldKey, PresenceFieldState,
-    PresenceStateUpdatedNotification, ProcessId, QueryRequest, QueryResponse,
+    AcceptInvitationRequestV2, AccountLevelInfo, AccountState, AttributeV2, BatchSubscribeRequest,
+    BatchUnsubscribeRequest, ConnectRequest, ConnectResponse, CreateLabelRequest,
+    CreateLabelResponse, CreateSessionRequest, CreateSessionResponse, DestroySessionRequest,
+    DisconnectNotification, ExternalChallengeNotification, FriendAddedNotification,
+    FriendOfFriendV2, FriendRemovedNotification, FriendStateAssignment, FriendV2,
+    GameAccountHandle, GameAccountHandleV2, GameAccountList, GameAccountState, GameLevelInfo,
+    GameSessionInfo, GameStatus, GameTimeInfo, GenerateAuthTokenResponse, GetAccountStateResponse,
+    GetFriendsResponse, GetGameAccountStateResponse, GetGameSessionInfoResponse,
+    GetGameTimeRemainingInfoResponse, GetLabelsResponse, GetLicensesResponse,
+    GetReceivedInvitationsResponse, GetSentInvitationsResponse, Header, IgnoreInvitationRequestV2,
+    IsFriendRequest, IsFriendResponse, Label, LabelAssignment, LabelCreatedNotification,
+    LabelRemovedNotification, LabelUpdatedNotification, LogonCompleteNotification,
+    LogonQueueUpdateRequest, LogonRecord, LogonRequest, LogonRequestV2, LogonResult, PresenceField,
+    PresenceFieldKey, PresenceFieldState, PresenceStateUpdatedNotification, ProcessId,
+    QueryRequest, QueryResponse, ReceivedInvitationAddedNotificationV2,
+    ReceivedInvitationRemovedNotificationV2, ReceivedInvitationV2, RemoveFriendRequestV2,
+    RemoveLabelRequest, RemovedFriendAssignment, RemovedInvitationAssignment, RenameLabelRequest,
     ResolveAccountResponse, RestoreSessionRequest, RestoreSessionResponse,
+    RevokeInvitationRequestV2, SendInvitationRequestV2, SendInvitationTarget,
+    SentInvitationAddedNotificationV2, SentInvitationRemovedNotificationV2, SentInvitationV2,
     SessionCreatedNotification, SessionDestroyedNotification, SessionId, SessionKey,
-    SessionVariables, UpdateRequest, VerifyAuthTokenRequest, VerifyWebCredentialsRequest,
+    SessionVariables, TitleTag, UpdateFriendStateNotificationV2, UpdateFriendStateRequestV2,
+    UpdateRequest, UserDescriptionV2, VerifyAuthTokenRequest, VerifyWebCredentialsRequest,
+    ViewFriendsRequestV2, ViewFriendsResponseV2,
 };
 use tokio::net::TcpListener;
 use tracing::{info, warn};
@@ -156,6 +168,23 @@ type PresenceFieldKeyTuple = (u32, u32, u32, u64);
 /// Presence v2 per-account field map.
 type PresenceFieldMap = dashmap::DashMap<PresenceFieldKeyTuple, tavern_bgs::PresenceField>;
 
+/// Friends v2 invitation record (in-memory).
+#[derive(Debug, Clone)]
+pub struct FriendInvitationRecord {
+    pub id: u64,
+    pub from: u64,
+    pub to: u64,
+    pub level: u32,
+    pub program: u32,
+    pub attributes: Vec<AttributeV2>,
+    pub creation_time_s: u64,
+    pub note: Option<String>,
+    pub title_tag: Option<TitleTag>,
+    pub target_name: Option<String>,
+    pub inviter_battle_tag: Option<String>,
+    pub inviter_full_name: Option<String>,
+}
+
 /// Shared BGS server state.
 /// An entry in the login queue.
 pub struct QueueEntry {
@@ -185,6 +214,18 @@ pub struct BgsState {
     pub presence_state: dashmap::DashMap<u64, PresenceFieldMap>,
     /// Presence v2 subscriptions: session id → subscribed account ids.
     pub presence_subscriptions: dashmap::DashMap<String, Vec<u64>>,
+    /// Friends v2: account id → friend account id → Friend (per-account view).
+    pub friends: dashmap::DashMap<u64, dashmap::DashMap<u64, FriendV2>>,
+    /// Friends v2 invitations by id.
+    pub friend_invitations: dashmap::DashMap<u64, FriendInvitationRecord>,
+    /// Friends v2 labels: account id → label id → Label.
+    pub friend_labels: dashmap::DashMap<u64, dashmap::DashMap<u32, Label>>,
+    /// Sessions subscribed to FriendsListener notifications.
+    pub friends_subscriptions: dashmap::DashMap<String, ()>,
+    /// Next Friends v2 invitation id.
+    pub next_friend_invitation_id: std::sync::atomic::AtomicU64,
+    /// Next Friends v2 label id.
+    pub next_friend_label_id: std::sync::atomic::AtomicU64,
     /// World-server address handed to clients via `Param_ServerAddresses`
     /// in the `Command_RealmJoinRequest_v1` response (env `REALM_ADDRESS`,
     /// `REALM_PORT`). The realm server itself is an external integration;
@@ -439,6 +480,10 @@ pub async fn dispatch_frame(
         service_hash::PRESENCE_SERVICE_V2 => {
             handle_presence_service(state, session, header, method_id, body).await
         }
+        // Friends — v2 game client and desktop (G4-G6).
+        service_hash::FRIENDS_SERVICE_V2 => {
+            handle_friends_service(state, session, header, method_id, body).await
+        }
         // SessionListener — v2 desktop push service (S→C only). The
         // server sends OnSessionCreated/OnSessionDestroyed on this
         // hash; frames arriving on it are ignored.
@@ -451,8 +496,7 @@ pub async fn dispatch_frame(
         }
         // Known v2 social services (bgs-dialects.md §social) — hashes known,
         // handlers not implemented. Log instead of "unknown service".
-        service_hash::FRIENDS_SERVICE_V2
-        | service_hash::FRIENDS_LISTENER_V2
+        service_hash::FRIENDS_LISTENER_V2
         | service_hash::PRESENCE_LISTENER_V2
         | service_hash::WHISPER_SERVICE_V2
         | service_hash::WHISPER_LISTENER_V2
@@ -2837,6 +2881,12 @@ fn main() -> anyhow::Result<()> {
                 active_accounts: dashmap::DashMap::new(),
                 presence_state: dashmap::DashMap::new(),
                 presence_subscriptions: dashmap::DashMap::new(),
+                friends: dashmap::DashMap::new(),
+                friend_invitations: dashmap::DashMap::new(),
+                friend_labels: dashmap::DashMap::new(),
+                friends_subscriptions: dashmap::DashMap::new(),
+                next_friend_invitation_id: std::sync::atomic::AtomicU64::new(1),
+                next_friend_label_id: std::sync::atomic::AtomicU64::new(1),
                 realm_ip: std::env::var("REALM_ADDRESS")
                     .unwrap_or_else(|_| "127.0.0.1".to_string()),
                 realm_port: std::env::var("REALM_PORT")
@@ -3189,11 +3239,774 @@ async fn handle_presence_service(
     }
 }
 
+// --- Friends (v2 game client + desktop) ---
+
+/// Friends listener push frame (`0xDBC01A89`, S→C).
+fn friends_listener_frame(method: u32, body: &impl prost::Message) -> anyhow::Result<Bytes> {
+    let hdr = Header {
+        service_id: 1,
+        method_id: Some(method),
+        token: 0,
+        service_hash: Some(service_hash::FRIENDS_LISTENER_V2),
+        is_response: Some(false),
+        ..Default::default()
+    };
+    serialize_frame(&hdr, Some(&body.encode_to_vec())).map_err(Into::into)
+}
+
+/// Deliver a FriendsListener notification to `target_account`'s active
+/// session when it subscribed (Subscribe, method 1). The caller's own
+/// session gets the frame in the returned list (works over TCP too);
+/// other sessions get it through their push channel.
+fn friends_notify(
+    state: &BgsState,
+    caller_session_id: &str,
+    target_account: u64,
+    method: u32,
+    body: &impl prost::Message,
+) -> anyhow::Result<Vec<Bytes>> {
+    let mut frames = Vec::new();
+    let Some(session_id) = state
+        .active_accounts
+        .get(&target_account)
+        .map(|r| r.value().clone())
+    else {
+        return Ok(frames);
+    };
+    if !state
+        .friends_subscriptions
+        .contains_key(session_id.as_str())
+    {
+        return Ok(frames);
+    }
+    let frame = friends_listener_frame(method, body)?;
+    if session_id == caller_session_id {
+        frames.push(frame);
+    } else if let Some(tx) = state.push_channels.get(session_id.as_str()) {
+        let _ = tx.send(frame);
+    }
+    Ok(frames)
+}
+
+fn now_secs() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_secs()
+}
+
+fn sent_invitation_view(rec: &FriendInvitationRecord) -> SentInvitationV2 {
+    SentInvitationV2 {
+        id: Some(rec.id),
+        target_name: rec.target_name.clone(),
+        level: Some(rec.level),
+        program: Some(rec.program),
+        attributes: rec.attributes.clone(),
+        creation_time_s: Some(rec.creation_time_s),
+        note: rec.note.clone(),
+        title_tag: rec.title_tag.clone(),
+    }
+}
+
+fn received_invitation_view(rec: &FriendInvitationRecord) -> ReceivedInvitationV2 {
+    ReceivedInvitationV2 {
+        id: Some(rec.id),
+        inviter: Some(UserDescriptionV2 {
+            account_id: Some(rec.from),
+            battle_tag: rec.inviter_battle_tag.clone(),
+            full_name: rec.inviter_full_name.clone(),
+        }),
+        level: Some(rec.level),
+        program: Some(rec.program),
+        attributes: rec.attributes.clone(),
+        creation_time_s: Some(rec.creation_time_s),
+        expiration_time_s: None,
+        ..Default::default()
+    }
+}
+
+/// Resolve a SendInvitation target: account id first, then email on the
+/// accounts table, then BattleTag (runtime query; no offline cache entry).
+async fn resolve_friend_target(
+    state: &BgsState,
+    target: &SendInvitationTarget,
+) -> anyhow::Result<Option<u64>> {
+    use tavern_bgs::send_invitation_target::Type;
+    match target.r#type.as_ref() {
+        Some(Type::AccountId(id)) => Ok(Some(*id)),
+        Some(Type::Email(email)) => Ok(tavern_db::accounts::find_by_email(&state.db, email)
+            .await?
+            .map(|a| a.id as u64)),
+        Some(Type::BattleTag(battle_tag)) => {
+            let id: Option<i64> =
+                sqlx::query_scalar("SELECT id FROM accounts WHERE battletag = $1")
+                    .bind(battle_tag)
+                    .fetch_optional(&state.db)
+                    .await?;
+            Ok(id.map(|i| i as u64))
+        }
+        _ => Ok(None),
+    }
+}
+
+/// FriendsService v2 dispatch (`0x5869BE8C`, G4-G6).
+///
+/// In-memory friendship state: per-account friend views, invitations, and
+/// labels; listener push notifications only for subscribed sessions.
+async fn handle_friends_service(
+    state: &Arc<BgsState>,
+    session: &mut BgsSession,
+    header: &Header,
+    method_id: u32,
+    body: Option<&[u8]>,
+) -> anyhow::Result<Vec<Bytes>> {
+    if header.is_response.unwrap_or(false) {
+        return Ok(Vec::new());
+    }
+    let resp_header = Header {
+        service_id: header.service_id,
+        method_id: header.method_id,
+        token: header.token,
+        service_hash: header.service_hash,
+        is_response: Some(true),
+        status: Some(0),
+        ..Default::default()
+    };
+    let Some(account_id) = session._account_id else {
+        warn!(session_id = %session.id, "Friends request before authentication");
+        return Ok(Vec::new());
+    };
+    match method_id {
+        method_id::friends::SUBSCRIBE => {
+            state.friends_subscriptions.insert(session.id.clone(), ());
+            Ok(vec![serialize_frame(&resp_header, None)?])
+        }
+        method_id::friends::UNSUBSCRIBE => {
+            state.friends_subscriptions.remove(&session.id);
+            Ok(vec![serialize_frame(&resp_header, None)?])
+        }
+        method_id::friends::GET_SENT_INVITATIONS => {
+            let mut invitations: Vec<SentInvitationV2> = state
+                .friend_invitations
+                .iter()
+                .filter(|e| e.value().from == account_id)
+                .map(|e| sent_invitation_view(e.value()))
+                .collect();
+            invitations.sort_by_key(|i| i.id);
+            let resp = GetSentInvitationsResponse {
+                invitations,
+                continuation: None,
+            };
+            Ok(vec![serialize_frame(
+                &resp_header,
+                Some(&resp.encode_to_vec()),
+            )?])
+        }
+        method_id::friends::GET_RECEIVED_INVITATIONS => {
+            let mut invitations: Vec<ReceivedInvitationV2> = state
+                .friend_invitations
+                .iter()
+                .filter(|e| e.value().to == account_id)
+                .map(|e| received_invitation_view(e.value()))
+                .collect();
+            invitations.sort_by_key(|i| i.id);
+            let resp = GetReceivedInvitationsResponse {
+                invitations,
+                continuation: None,
+            };
+            Ok(vec![serialize_frame(
+                &resp_header,
+                Some(&resp.encode_to_vec()),
+            )?])
+        }
+        method_id::friends::GET_FRIENDS => {
+            let mut friends: Vec<FriendV2> = state
+                .friends
+                .get(&account_id)
+                .map(|m| m.iter().map(|r| r.value().clone()).collect())
+                .unwrap_or_default();
+            friends.sort_by_key(|f| f.id);
+            let resp = GetFriendsResponse {
+                friends,
+                continuation: None,
+            };
+            Ok(vec![serialize_frame(
+                &resp_header,
+                Some(&resp.encode_to_vec()),
+            )?])
+        }
+        method_id::friends::IS_FRIEND => {
+            let req = if let Some(b) = body {
+                IsFriendRequest::decode(b)?
+            } else {
+                IsFriendRequest::default()
+            };
+            let result = req.target_account_id.unwrap_or(0);
+            let is_friend = state
+                .friends
+                .get(&account_id)
+                .is_some_and(|m| m.contains_key(&result));
+            let resp = IsFriendResponse {
+                result: Some(is_friend),
+            };
+            Ok(vec![serialize_frame(
+                &resp_header,
+                Some(&resp.encode_to_vec()),
+            )?])
+        }
+        method_id::friends::VIEW_FRIENDS => {
+            let req = if let Some(b) = body {
+                ViewFriendsRequestV2::decode(b)?
+            } else {
+                ViewFriendsRequestV2::default()
+            };
+            let target = req.target_account_id.unwrap_or(0);
+            let mut friends: Vec<FriendOfFriendV2> = state
+                .friends
+                .get(&target)
+                .map(|m| {
+                    m.iter()
+                        .map(|r| {
+                            let f = r.value();
+                            FriendOfFriendV2 {
+                                id: f.id,
+                                level: f.level,
+                                full_name: f.full_name.clone(),
+                                battle_tag: f.battle_tag.clone(),
+                            }
+                        })
+                        .collect()
+                })
+                .unwrap_or_default();
+            friends.sort_by_key(|f| f.id);
+            let resp = ViewFriendsResponseV2 {
+                friends,
+                continuation: None,
+            };
+            Ok(vec![serialize_frame(
+                &resp_header,
+                Some(&resp.encode_to_vec()),
+            )?])
+        }
+        method_id::friends::SEND_INVITATION => {
+            let req = if let Some(b) = body {
+                SendInvitationRequestV2::decode(b)?
+            } else {
+                SendInvitationRequestV2::default()
+            };
+            let Some(target) = req.target.as_ref() else {
+                warn!(session_id = %session.id, "SendInvitation without target");
+                return Ok(vec![serialize_frame(&resp_header, None)?]);
+            };
+            let Some(target_id) = resolve_friend_target(state, target).await? else {
+                warn!(session_id = %session.id, "SendInvitation target not resolved");
+                return Ok(vec![serialize_frame(&resp_header, None)?]);
+            };
+            if target_id == account_id {
+                return Ok(vec![serialize_frame(&resp_header, None)?]);
+            }
+            let opts = req.options.clone().unwrap_or_default();
+            let id = state
+                .next_friend_invitation_id
+                .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+            let rec = FriendInvitationRecord {
+                id,
+                from: account_id,
+                to: target_id,
+                level: opts.level.unwrap_or(1),
+                program: 0x576f57, // "WoW" fixed32
+                attributes: opts.attributes.clone(),
+                creation_time_s: now_secs(),
+                note: opts.note.clone(),
+                title_tag: opts.title_tag.clone(),
+                target_name: target.name.clone().or_else(|| {
+                    use tavern_bgs::send_invitation_target::Type;
+                    match target.r#type.as_ref() {
+                        Some(Type::BattleTag(tag)) => Some(tag.clone()),
+                        Some(Type::Email(email)) => Some(email.clone()),
+                        _ => None,
+                    }
+                }),
+                inviter_battle_tag: session.battle_tag.clone(),
+                inviter_full_name: None,
+            };
+            state.friend_invitations.insert(id, rec.clone());
+            let recv_note = ReceivedInvitationAddedNotificationV2 {
+                agent_account_id: Some(target_id),
+                invitations: vec![received_invitation_view(&rec)],
+            };
+            let sent_note = SentInvitationAddedNotificationV2 {
+                agent_account_id: Some(account_id),
+                invitations: vec![sent_invitation_view(&rec)],
+            };
+            let mut frames = vec![serialize_frame(&resp_header, None)?];
+            frames.extend(friends_notify(
+                state,
+                &session.id,
+                target_id,
+                method_id::friends_listener::ON_RECEIVED_INVITATION_ADDED,
+                &recv_note,
+            )?);
+            frames.extend(friends_notify(
+                state,
+                &session.id,
+                account_id,
+                method_id::friends_listener::ON_SENT_INVITATION_ADDED,
+                &sent_note,
+            )?);
+            Ok(frames)
+        }
+        method_id::friends::ACCEPT_INVITATION => {
+            let req = if let Some(b) = body {
+                AcceptInvitationRequestV2::decode(b)?
+            } else {
+                AcceptInvitationRequestV2::default()
+            };
+            let inv_id = req.invitation_id.unwrap_or(0);
+            let Some(rec) = state
+                .friend_invitations
+                .get(&inv_id)
+                .map(|r| r.value().clone())
+            else {
+                return Ok(vec![serialize_frame(&resp_header, None)?]);
+            };
+            if rec.to != account_id {
+                return Ok(vec![serialize_frame(&resp_header, None)?]);
+            }
+            state.friend_invitations.remove(&inv_id);
+            let level = req
+                .options
+                .as_ref()
+                .and_then(|o| o.level)
+                .unwrap_or(rec.level);
+            let now = now_secs();
+            let other = FriendV2 {
+                id: Some(rec.from),
+                level: Some(level),
+                battle_tag: rec.inviter_battle_tag.clone(),
+                full_name: rec.inviter_full_name.clone(),
+                attributes: rec.attributes.clone(),
+                creation_time_s: Some(now),
+                note: None,
+                title_tag: None,
+                labels: vec![],
+            };
+            let watcher = FriendV2 {
+                id: Some(account_id),
+                level: Some(rec.level),
+                battle_tag: session.battle_tag.clone(),
+                full_name: None,
+                attributes: rec.attributes.clone(),
+                creation_time_s: Some(now),
+                note: rec.note.clone(),
+                title_tag: rec.title_tag.clone(),
+                labels: vec![],
+            };
+            state
+                .friends
+                .entry(account_id)
+                .or_default()
+                .insert(rec.from, other.clone());
+            state
+                .friends
+                .entry(rec.from)
+                .or_default()
+                .insert(account_id, watcher.clone());
+            let added_to_accepter = FriendAddedNotification {
+                agent_account_id: Some(account_id),
+                friends: vec![other],
+            };
+            let added_to_sender = FriendAddedNotification {
+                agent_account_id: Some(rec.from),
+                friends: vec![watcher],
+            };
+            let removed_for_accepter = ReceivedInvitationRemovedNotificationV2 {
+                agent_account_id: Some(account_id),
+                assignments: vec![RemovedInvitationAssignment {
+                    invitation_id: Some(inv_id),
+                    reason: Some(0), // INVITATION_REMOVED_REASON_ACCEPTED
+                }],
+            };
+            let removed_for_sender = SentInvitationRemovedNotificationV2 {
+                agent_account_id: Some(rec.from),
+                assignments: vec![RemovedInvitationAssignment {
+                    invitation_id: Some(inv_id),
+                    reason: Some(0),
+                }],
+            };
+            let mut frames = vec![serialize_frame(&resp_header, None)?];
+            frames.extend(friends_notify(
+                state,
+                &session.id,
+                account_id,
+                method_id::friends_listener::ON_FRIEND_ADDED,
+                &added_to_accepter,
+            )?);
+            frames.extend(friends_notify(
+                state,
+                &session.id,
+                rec.from,
+                method_id::friends_listener::ON_FRIEND_ADDED,
+                &added_to_sender,
+            )?);
+            frames.extend(friends_notify(
+                state,
+                &session.id,
+                account_id,
+                method_id::friends_listener::ON_RECEIVED_INVITATION_REMOVED,
+                &removed_for_accepter,
+            )?);
+            frames.extend(friends_notify(
+                state,
+                &session.id,
+                rec.from,
+                method_id::friends_listener::ON_SENT_INVITATION_REMOVED,
+                &removed_for_sender,
+            )?);
+            Ok(frames)
+        }
+        method_id::friends::REVOKE_INVITATION => {
+            let req = if let Some(b) = body {
+                RevokeInvitationRequestV2::decode(b)?
+            } else {
+                RevokeInvitationRequestV2::default()
+            };
+            let inv_id = req.invitation_id.unwrap_or(0);
+            let Some(rec) = state
+                .friend_invitations
+                .get(&inv_id)
+                .map(|r| r.value().clone())
+            else {
+                return Ok(vec![serialize_frame(&resp_header, None)?]);
+            };
+            if rec.from != account_id {
+                return Ok(vec![serialize_frame(&resp_header, None)?]);
+            }
+            state.friend_invitations.remove(&inv_id);
+            let removed_for_sender = SentInvitationRemovedNotificationV2 {
+                agent_account_id: Some(rec.from),
+                assignments: vec![RemovedInvitationAssignment {
+                    invitation_id: Some(inv_id),
+                    reason: Some(2), // INVITATION_REMOVED_REASON_REVOKED
+                }],
+            };
+            let removed_for_recipient = ReceivedInvitationRemovedNotificationV2 {
+                agent_account_id: Some(rec.to),
+                assignments: vec![RemovedInvitationAssignment {
+                    invitation_id: Some(inv_id),
+                    reason: Some(2),
+                }],
+            };
+            let mut frames = vec![serialize_frame(&resp_header, None)?];
+            frames.extend(friends_notify(
+                state,
+                &session.id,
+                rec.from,
+                method_id::friends_listener::ON_SENT_INVITATION_REMOVED,
+                &removed_for_sender,
+            )?);
+            frames.extend(friends_notify(
+                state,
+                &session.id,
+                rec.to,
+                method_id::friends_listener::ON_RECEIVED_INVITATION_REMOVED,
+                &removed_for_recipient,
+            )?);
+            Ok(frames)
+        }
+        method_id::friends::REVOKE_ALL_INVITATIONS => {
+            let ids: Vec<u64> = state
+                .friend_invitations
+                .iter()
+                .filter(|e| e.value().from == account_id)
+                .map(|e| *e.key())
+                .collect();
+            let mut frames = vec![serialize_frame(&resp_header, None)?];
+            for inv_id in ids {
+                let Some(rec) = state.friend_invitations.remove(&inv_id).map(|(_, v)| v) else {
+                    continue;
+                };
+                let removed_for_sender = SentInvitationRemovedNotificationV2 {
+                    agent_account_id: Some(rec.from),
+                    assignments: vec![RemovedInvitationAssignment {
+                        invitation_id: Some(inv_id),
+                        reason: Some(2),
+                    }],
+                };
+                let removed_for_recipient = ReceivedInvitationRemovedNotificationV2 {
+                    agent_account_id: Some(rec.to),
+                    assignments: vec![RemovedInvitationAssignment {
+                        invitation_id: Some(inv_id),
+                        reason: Some(2),
+                    }],
+                };
+                frames.extend(friends_notify(
+                    state,
+                    &session.id,
+                    rec.from,
+                    method_id::friends_listener::ON_SENT_INVITATION_REMOVED,
+                    &removed_for_sender,
+                )?);
+                frames.extend(friends_notify(
+                    state,
+                    &session.id,
+                    rec.to,
+                    method_id::friends_listener::ON_RECEIVED_INVITATION_REMOVED,
+                    &removed_for_recipient,
+                )?);
+            }
+            Ok(frames)
+        }
+        method_id::friends::IGNORE_INVITATION => {
+            let req = if let Some(b) = body {
+                IgnoreInvitationRequestV2::decode(b)?
+            } else {
+                IgnoreInvitationRequestV2::default()
+            };
+            let inv_id = req.invitation_id.unwrap_or(0);
+            let Some(rec) = state
+                .friend_invitations
+                .get(&inv_id)
+                .map(|r| r.value().clone())
+            else {
+                return Ok(vec![serialize_frame(&resp_header, None)?]);
+            };
+            if rec.to != account_id {
+                return Ok(vec![serialize_frame(&resp_header, None)?]);
+            }
+            state.friend_invitations.remove(&inv_id);
+            let removed_for_recipient = ReceivedInvitationRemovedNotificationV2 {
+                agent_account_id: Some(rec.to),
+                assignments: vec![RemovedInvitationAssignment {
+                    invitation_id: Some(inv_id),
+                    reason: Some(3), // INVITATION_REMOVED_REASON_IGNORED
+                }],
+            };
+            let removed_for_sender = SentInvitationRemovedNotificationV2 {
+                agent_account_id: Some(rec.from),
+                assignments: vec![RemovedInvitationAssignment {
+                    invitation_id: Some(inv_id),
+                    reason: Some(3),
+                }],
+            };
+            let mut frames = vec![serialize_frame(&resp_header, None)?];
+            frames.extend(friends_notify(
+                state,
+                &session.id,
+                account_id,
+                method_id::friends_listener::ON_RECEIVED_INVITATION_REMOVED,
+                &removed_for_recipient,
+            )?);
+            frames.extend(friends_notify(
+                state,
+                &session.id,
+                rec.from,
+                method_id::friends_listener::ON_SENT_INVITATION_REMOVED,
+                &removed_for_sender,
+            )?);
+            Ok(frames)
+        }
+        method_id::friends::REMOVE_FRIEND => {
+            let req = if let Some(b) = body {
+                RemoveFriendRequestV2::decode(b)?
+            } else {
+                RemoveFriendRequestV2::default()
+            };
+            let target = req.target_account_id.unwrap_or(0);
+            if let Some(m) = state.friends.get(&account_id) {
+                m.remove(&target);
+            }
+            if let Some(m) = state.friends.get(&target) {
+                m.remove(&account_id);
+            }
+            let removed_for_caller = FriendRemovedNotification {
+                agent_account_id: Some(account_id),
+                assignments: vec![RemovedFriendAssignment { id: Some(target) }],
+            };
+            let removed_for_target = FriendRemovedNotification {
+                agent_account_id: Some(target),
+                assignments: vec![RemovedFriendAssignment {
+                    id: Some(account_id),
+                }],
+            };
+            let mut frames = vec![serialize_frame(&resp_header, None)?];
+            frames.extend(friends_notify(
+                state,
+                &session.id,
+                account_id,
+                method_id::friends_listener::ON_FRIEND_REMOVED,
+                &removed_for_caller,
+            )?);
+            frames.extend(friends_notify(
+                state,
+                &session.id,
+                target,
+                method_id::friends_listener::ON_FRIEND_REMOVED,
+                &removed_for_target,
+            )?);
+            Ok(frames)
+        }
+        method_id::friends::UPDATE_FRIEND_STATE => {
+            let req = if let Some(b) = body {
+                UpdateFriendStateRequestV2::decode(b)?
+            } else {
+                UpdateFriendStateRequestV2::default()
+            };
+            let target = req.target_account_id.unwrap_or(0);
+            let opts = req.options.clone().unwrap_or_default();
+            let mut updated = None;
+            if let Some(m) = state.friends.get(&account_id)
+                && let Some(mut entry) = m.get_mut(&target)
+            {
+                let f = entry.value_mut();
+                if !opts.attributes.is_empty() {
+                    f.attributes = opts.attributes.clone();
+                }
+                if opts.note.is_some() {
+                    f.note = opts.note.clone();
+                }
+                if opts.title_tag.is_some() {
+                    f.title_tag = opts.title_tag.clone();
+                }
+                if let Some(labels) = opts.labels.as_ref() {
+                    f.labels = labels.label_ids.clone();
+                }
+                updated = Some(f.clone());
+            }
+            let mut frames = vec![serialize_frame(&resp_header, None)?];
+            if let Some(friend) = updated {
+                let note = UpdateFriendStateNotificationV2 {
+                    agent_account_id: Some(account_id),
+                    assignments: vec![FriendStateAssignment {
+                        id: friend.id,
+                        level: friend.level,
+                        attributes: friend.attributes.clone(),
+                        note: friend.note.clone(),
+                        title_tag: friend.title_tag.clone(),
+                        labels: Some(LabelAssignment {
+                            label_ids: friend.labels.clone(),
+                        }),
+                    }],
+                };
+                frames.extend(friends_notify(
+                    state,
+                    &session.id,
+                    account_id,
+                    method_id::friends_listener::ON_UPDATE_FRIEND_STATE,
+                    &note,
+                )?);
+            }
+            Ok(frames)
+        }
+        method_id::friends::GET_LABELS => {
+            let mut labels: Vec<Label> = state
+                .friend_labels
+                .get(&account_id)
+                .map(|m| m.iter().map(|r| r.value().clone()).collect())
+                .unwrap_or_default();
+            labels.sort_by_key(|l| l.id);
+            let resp = GetLabelsResponse { labels };
+            Ok(vec![serialize_frame(
+                &resp_header,
+                Some(&resp.encode_to_vec()),
+            )?])
+        }
+        method_id::friends::CREATE_LABEL => {
+            let req = if let Some(b) = body {
+                CreateLabelRequest::decode(b)?
+            } else {
+                CreateLabelRequest::default()
+            };
+            let id = state
+                .next_friend_label_id
+                .fetch_add(1, std::sync::atomic::Ordering::Relaxed) as u32;
+            let label = Label {
+                id: Some(id),
+                name: req.name.clone(),
+            };
+            state
+                .friend_labels
+                .entry(account_id)
+                .or_default()
+                .insert(id, label.clone());
+            let note = LabelCreatedNotification {
+                label: Some(label.clone()),
+            };
+            let resp = CreateLabelResponse { label: Some(label) };
+            let mut frames = vec![serialize_frame(&resp_header, Some(&resp.encode_to_vec()))?];
+            frames.extend(friends_notify(
+                state,
+                &session.id,
+                account_id,
+                method_id::friends_listener::ON_LABEL_CREATED,
+                &note,
+            )?);
+            Ok(frames)
+        }
+        method_id::friends::RENAME_LABEL => {
+            let req = if let Some(b) = body {
+                RenameLabelRequest::decode(b)?
+            } else {
+                RenameLabelRequest::default()
+            };
+            let id = req.label_id.unwrap_or(0);
+            let mut note = None;
+            if let Some(m) = state.friend_labels.get(&account_id)
+                && let Some(mut entry) = m.get_mut(&id)
+            {
+                entry.value_mut().name = req.name.clone();
+                note = Some(LabelUpdatedNotification {
+                    label: Some(entry.value().clone()),
+                });
+            }
+            let mut frames = vec![serialize_frame(&resp_header, None)?];
+            if let Some(n) = note {
+                frames.extend(friends_notify(
+                    state,
+                    &session.id,
+                    account_id,
+                    method_id::friends_listener::ON_LABEL_UPDATED,
+                    &n,
+                )?);
+            }
+            Ok(frames)
+        }
+        method_id::friends::REMOVE_LABEL => {
+            let req = if let Some(b) = body {
+                RemoveLabelRequest::decode(b)?
+            } else {
+                RemoveLabelRequest::default()
+            };
+            let id = req.label_id.unwrap_or(0);
+            if let Some(m) = state.friend_labels.get(&account_id) {
+                m.remove(&id);
+            }
+            let note = LabelRemovedNotification { label_id: Some(id) };
+            let mut frames = vec![serialize_frame(&resp_header, None)?];
+            frames.extend(friends_notify(
+                state,
+                &session.id,
+                account_id,
+                method_id::friends_listener::ON_LABEL_REMOVED,
+                &note,
+            )?);
+            Ok(frames)
+        }
+        _ => {
+            info!(session_id = %session.id, method_id, "unknown friends method");
+            Ok(Vec::new())
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use prost::bytes::BytesMut;
-    use tavern_bgs::{PresenceFieldUpdate, VariantV2, variant_v2};
+    use tavern_bgs::{
+        AcceptInvitationOptionsV2, PresenceFieldUpdate, SendInvitationOptionsV2, VariantV2,
+        variant_v2,
+    };
 
     /// v2 queue update: AUTHENTICATION_LISTENER_V2 / method 2, body is
     /// `LogonQueueUpdateNotification { state = 1 }` wrapping a
@@ -3287,6 +4100,12 @@ mod tests {
             active_accounts: dashmap::DashMap::new(),
             presence_state: dashmap::DashMap::new(),
             presence_subscriptions: dashmap::DashMap::new(),
+            friends: dashmap::DashMap::new(),
+            friend_invitations: dashmap::DashMap::new(),
+            friend_labels: dashmap::DashMap::new(),
+            friends_subscriptions: dashmap::DashMap::new(),
+            next_friend_invitation_id: std::sync::atomic::AtomicU64::new(1),
+            next_friend_label_id: std::sync::atomic::AtomicU64::new(1),
             realm_ip: "127.0.0.1".to_string(),
             realm_port: 8085,
             web_login_base_url: "http://127.0.0.1:8080".to_string(),
@@ -3718,5 +4537,278 @@ mod tests {
         assert_eq!(note.states.len(), 1);
         assert_eq!(note.states[0].account_id, Some(42));
         assert_eq!(note.states[0].fields.len(), 1);
+    }
+
+    fn friends_header(method: u32) -> Header {
+        Header {
+            service_id: 1,
+            method_id: Some(method),
+            token: 0,
+            service_hash: Some(service_hash::FRIENDS_SERVICE_V2),
+            is_response: Some(false),
+            ..Default::default()
+        }
+    }
+
+    fn friends_state_with_sessions() -> (
+        Arc<BgsState>,
+        BgsSession,
+        BgsSession,
+        tokio::sync::mpsc::UnboundedReceiver<Bytes>,
+    ) {
+        let state = session_test_state();
+        let mut a = BgsSession::new("sess-a".to_string(), Transport::Tcp);
+        a._account_id = Some(42);
+        a.battle_tag = Some("Tester#1001".to_string());
+        let mut b = BgsSession::new("sess-b".to_string(), Transport::Tcp);
+        b._account_id = Some(7);
+        b.battle_tag = Some("Friend#7".to_string());
+        state.active_accounts.insert(42, "sess-a".to_string());
+        state.active_accounts.insert(7, "sess-b".to_string());
+        let (tx, rx) = tokio::sync::mpsc::unbounded_channel();
+        state.push_channels.insert("sess-b".to_string(), tx);
+        (state, a, b, rx)
+    }
+
+    /// Friends v2: invite → accept → friend list → remove, with listener
+    /// notifications delivered to subscribed sessions.
+    #[tokio::test]
+    async fn friends_invitation_accept_and_remove_flow() {
+        let (state, mut a, mut b, mut b_rx) = friends_state_with_sessions();
+
+        // Both subscribe to FriendsListener notifications.
+        for s in [&mut a, &mut b] {
+            let frames = handle_friends_service(
+                &state,
+                s,
+                &friends_header(method_id::friends::SUBSCRIBE),
+                method_id::friends::SUBSCRIBE,
+                None,
+            )
+            .await
+            .unwrap();
+            assert_eq!(frames.len(), 1);
+        }
+
+        // A invites B by account id.
+        let invite = SendInvitationRequestV2 {
+            target: Some(SendInvitationTarget {
+                name: None,
+                r#type: Some(tavern_bgs::send_invitation_target::Type::AccountId(7)),
+            }),
+            options: Some(SendInvitationOptionsV2 {
+                level: Some(2),
+                note: Some("hi".to_string()),
+                ..Default::default()
+            }),
+        };
+        let frames = handle_friends_service(
+            &state,
+            &mut a,
+            &friends_header(method_id::friends::SEND_INVITATION),
+            method_id::friends::SEND_INVITATION,
+            Some(&invite.encode_to_vec()),
+        )
+        .await
+        .unwrap();
+        assert_eq!(frames.len(), 2, "NoData response + own SentInvitationAdded");
+
+        // B got the ReceivedInvitationAdded push on the FriendsListener hash.
+        let pushed = b_rx.try_recv().expect("B got ReceivedInvitationAdded");
+        let mut buf = BytesMut::from(pushed.as_ref());
+        let parsed = parse_frame(&mut buf).unwrap().unwrap();
+        assert_eq!(
+            parsed.header.service_hash,
+            Some(service_hash::FRIENDS_LISTENER_V2)
+        );
+        assert_eq!(
+            parsed.header.method_id,
+            Some(method_id::friends_listener::ON_RECEIVED_INVITATION_ADDED)
+        );
+        let note = ReceivedInvitationAddedNotificationV2::decode(parsed.body.unwrap()).unwrap();
+        assert_eq!(note.agent_account_id, Some(7));
+        let inv_id = note.invitations[0].id.unwrap();
+        assert_eq!(note.invitations[0].level, Some(2));
+
+        // B sees the pending invitation.
+        let frames = handle_friends_service(
+            &state,
+            &mut b,
+            &friends_header(method_id::friends::GET_RECEIVED_INVITATIONS),
+            method_id::friends::GET_RECEIVED_INVITATIONS,
+            None,
+        )
+        .await
+        .unwrap();
+        let mut buf = BytesMut::from(frames[0].as_ref());
+        let parsed = parse_frame(&mut buf).unwrap().unwrap();
+        let resp = GetReceivedInvitationsResponse::decode(parsed.body.unwrap()).unwrap();
+        assert_eq!(resp.invitations.len(), 1);
+        assert_eq!(resp.invitations[0].id, Some(inv_id));
+
+        // B accepts.
+        let accept = AcceptInvitationRequestV2 {
+            invitation_id: Some(inv_id),
+            options: Some(AcceptInvitationOptionsV2 { level: Some(2) }),
+        };
+        let frames = handle_friends_service(
+            &state,
+            &mut b,
+            &friends_header(method_id::friends::ACCEPT_INVITATION),
+            method_id::friends::ACCEPT_INVITATION,
+            Some(&accept.encode_to_vec()),
+        )
+        .await
+        .unwrap();
+        assert!(frames.len() >= 3, "response + pushes");
+
+        // Both sides have the friend.
+        for (s, expected) in [(&mut a, 7u64), (&mut b, 42u64)] {
+            let frames = handle_friends_service(
+                &state,
+                s,
+                &friends_header(method_id::friends::GET_FRIENDS),
+                method_id::friends::GET_FRIENDS,
+                None,
+            )
+            .await
+            .unwrap();
+            let mut buf = BytesMut::from(frames[0].as_ref());
+            let parsed = parse_frame(&mut buf).unwrap().unwrap();
+            let resp = GetFriendsResponse::decode(parsed.body.unwrap()).unwrap();
+            assert_eq!(resp.friends.len(), 1);
+            assert_eq!(resp.friends[0].id, Some(expected));
+        }
+
+        // IsFriend reflects the friendship.
+        let check = IsFriendRequest {
+            target_account_id: Some(7),
+        };
+        let frames = handle_friends_service(
+            &state,
+            &mut a,
+            &friends_header(method_id::friends::IS_FRIEND),
+            method_id::friends::IS_FRIEND,
+            Some(&check.encode_to_vec()),
+        )
+        .await
+        .unwrap();
+        let mut buf = BytesMut::from(frames[0].as_ref());
+        let parsed = parse_frame(&mut buf).unwrap().unwrap();
+        let resp = IsFriendResponse::decode(parsed.body.unwrap()).unwrap();
+        assert_eq!(resp.result, Some(true));
+
+        // A removes the friend.
+        let remove = RemoveFriendRequestV2 {
+            target_account_id: Some(7),
+        };
+        handle_friends_service(
+            &state,
+            &mut a,
+            &friends_header(method_id::friends::REMOVE_FRIEND),
+            method_id::friends::REMOVE_FRIEND,
+            Some(&remove.encode_to_vec()),
+        )
+        .await
+        .unwrap();
+        let frames = handle_friends_service(
+            &state,
+            &mut a,
+            &friends_header(method_id::friends::GET_FRIENDS),
+            method_id::friends::GET_FRIENDS,
+            None,
+        )
+        .await
+        .unwrap();
+        let mut buf = BytesMut::from(frames[0].as_ref());
+        let parsed = parse_frame(&mut buf).unwrap().unwrap();
+        let raw = parsed.body.unwrap_or_default();
+        let resp = GetFriendsResponse::decode(raw).unwrap_or_default();
+        assert!(resp.friends.is_empty());
+    }
+
+    /// Friends v2 labels (1.60.1.70245+ methods 15-18): create, get,
+    /// rename, remove.
+    #[tokio::test]
+    async fn friends_labels_flow() {
+        let state = session_test_state();
+        let mut session = BgsSession::new("sess-a".to_string(), Transport::Tcp);
+        session._account_id = Some(42);
+        state.active_accounts.insert(42, "sess-a".to_string());
+
+        let create = CreateLabelRequest {
+            name: Some("Guild".to_string()),
+        };
+        let frames = handle_friends_service(
+            &state,
+            &mut session,
+            &friends_header(method_id::friends::CREATE_LABEL),
+            method_id::friends::CREATE_LABEL,
+            Some(&create.encode_to_vec()),
+        )
+        .await
+        .unwrap();
+        let mut buf = BytesMut::from(frames[0].as_ref());
+        let parsed = parse_frame(&mut buf).unwrap().unwrap();
+        let resp = CreateLabelResponse::decode(parsed.body.unwrap()).unwrap();
+        let label = resp.label.unwrap();
+        assert_eq!(label.name.as_deref(), Some("Guild"));
+        let label_id = label.id.unwrap();
+
+        let rename = RenameLabelRequest {
+            label_id: Some(label_id),
+            name: Some("Raiders".to_string()),
+        };
+        handle_friends_service(
+            &state,
+            &mut session,
+            &friends_header(method_id::friends::RENAME_LABEL),
+            method_id::friends::RENAME_LABEL,
+            Some(&rename.encode_to_vec()),
+        )
+        .await
+        .unwrap();
+
+        let frames = handle_friends_service(
+            &state,
+            &mut session,
+            &friends_header(method_id::friends::GET_LABELS),
+            method_id::friends::GET_LABELS,
+            None,
+        )
+        .await
+        .unwrap();
+        let mut buf = BytesMut::from(frames[0].as_ref());
+        let parsed = parse_frame(&mut buf).unwrap().unwrap();
+        let resp = GetLabelsResponse::decode(parsed.body.unwrap()).unwrap();
+        assert_eq!(resp.labels.len(), 1);
+        assert_eq!(resp.labels[0].name.as_deref(), Some("Raiders"));
+
+        let remove = RemoveLabelRequest {
+            label_id: Some(label_id),
+        };
+        handle_friends_service(
+            &state,
+            &mut session,
+            &friends_header(method_id::friends::REMOVE_LABEL),
+            method_id::friends::REMOVE_LABEL,
+            Some(&remove.encode_to_vec()),
+        )
+        .await
+        .unwrap();
+        let frames = handle_friends_service(
+            &state,
+            &mut session,
+            &friends_header(method_id::friends::GET_LABELS),
+            method_id::friends::GET_LABELS,
+            None,
+        )
+        .await
+        .unwrap();
+        let mut buf = BytesMut::from(frames[0].as_ref());
+        let parsed = parse_frame(&mut buf).unwrap().unwrap();
+        let raw = parsed.body.unwrap_or_default();
+        let resp = GetLabelsResponse::decode(raw).unwrap_or_default();
+        assert!(resp.labels.is_empty());
     }
 }

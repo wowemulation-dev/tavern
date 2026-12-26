@@ -645,11 +645,11 @@ the capture checklist live in `docs/client-testing.md` §9.
 
 ## E. Full service coverage (all clients and desktop tools)
 
-**Status (2026-12-26): E1 landed; E3 item 1 (presence v2) landed.** E2-E6
-open. Source of truth: [`docs/bgs-service-map.md`](../docs/bgs-service-map.md)
-— 7 generations (35 descriptor trees), 46 BGS services, 992 distinct BGS
-messages in the union (Tavern's `bgs.proto` has 183; 478 message names not
-yet covered).
+**Status (2026-12-26): E1 landed; E3 items 1-2 (presence v2, friends v2)
+landed.** E2-E6 open. Source of truth:
+[`docs/bgs-service-map.md`](../docs/bgs-service-map.md) — 7 generations
+(35 descriptor trees), 46 BGS services, 992 distinct BGS messages in the
+union (Tavern's `bgs.proto` has 234; 450 message names not yet covered).
 
 **Scope (2026-12-26):** only network services on Battle.net / Blizzard
 domains — `battle.net`, `blizzard.com`, and their Chinese domain variants
@@ -672,7 +672,7 @@ to:
 - agent (2.42.2.9922) — no BGS services; its remaining remote services are
   Nydus/telemetry (TACT/CDN is out of scope, cascette-rs).
 
-Coverage today: 16 BGS services implemented, 30 known-not-implemented (since
+Coverage today: 18 BGS services implemented, 28 known-not-implemented (since
 E1), 0 missing constants; remote endpoints E5 not yet implemented except the
 BGS/OAuth/account logins.
 
@@ -700,8 +700,9 @@ BGS/OAuth/account logins.
 
 - Import the missing message definitions per service and generation from the
   client descriptors (desktop 610 messages; G5 505; G0 435; union 992
-  package-qualified / 650 distinct simple names; 478 names absent from
-  Tavern — presence v2's 20 messages added in the E3.1 slice). Keep the
+  package-qualified / 650 distinct simple names; 450 names absent from
+  Tavern — presence v2's 20 messages and friends v2's 51 added in the E3
+  slices). Keep the
   v1/v2 naming convention (`V2` suffix for v2 collisions)
   and per-build validation via `dev/verify_bgs_protos.py`.
 - Extend the verifier to require a Tavern message for every client BGS
@@ -709,7 +710,7 @@ BGS/OAuth/account logins.
 
 ### E3. Game-client service implementations
 
-Implement the 32 known-not-implemented BGS services across their generations
+Implement the 28 known-not-implemented BGS services across their generations
 (method tables in `docs/bgs-service-map.md`). Suggested order:
 
 1. ~~Presence v2 (`PresenceService`/`PresenceListener`, G4-G6) — required by
@@ -720,7 +721,11 @@ Implement the 32 known-not-implemented BGS services across their generations
    in-memory per-account field storage plus subscriber push
    (`OnPresenceStateUpdated` on `0xF4729709` method 1); tests; verifier
    covers the new constants.
-2. Friends v1 (G0-G3) and v2 (G4-G6), `FriendsNotify`/`FriendsListener`.
+2. ~~Friends v1 (G0-G3) and v2 (G4-G6), `FriendsNotify`/`FriendsListener`.~~
+   **Friends v2 landed 2026-12-26**: 51 friends.v2 messages + FriendLevel
+   enum; `FriendsService` handlers 1-18 (invitations, friends, state,
+   labels) with in-memory per-account state and `FriendsListener` pushes
+   1-10; tests. **Open: Friends v1 (G0-G3) + `FriendsNotify`.**
 3. Whisper v2, notification v2, block_list v1, report v1/v2-legacy/v3,
    user_manager (G0-G3).
 4. Club membership v1 (G0-G6), channel v2, voice v3, recent_players v1, sns

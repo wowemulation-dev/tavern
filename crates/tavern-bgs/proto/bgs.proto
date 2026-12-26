@@ -1263,3 +1263,283 @@ message QueryResponse {
 message UpdateRequest {
   repeated PresenceFieldUpdate updates = 1;
 }
+
+// --- Friends v2 (v2 game client + desktop, G4-G6) ---
+//
+// FriendsService v2 (0x5869BE8C) and FriendsListener v2 (0xDBC01A89).
+// Shapes follow 1.60.1.71619 (superset; older v2 builds skip unknown
+// fields). Message names that collide with other packages carry a V2
+// suffix.
+
+enum FriendLevel {
+  FRIEND_LEVEL_BATTLE_TAG = 1;
+  FRIEND_LEVEL_REAL_ID = 2;
+  FRIEND_LEVEL_TITLE = 3;
+}
+
+message AcceptInvitationOptionsV2 {
+  optional uint32 level = 1;
+}
+
+message AcceptInvitationRequestV2 {
+  optional uint64 invitation_id = 1;
+  optional AcceptInvitationOptionsV2 options = 2;
+}
+
+message CreateLabelRequest {
+  optional string name = 1;
+}
+
+message CreateLabelResponse {
+  optional Label label = 1;
+}
+
+message FriendV2 {
+  optional uint64 id = 1;
+  optional uint32 level = 2;
+  optional string battle_tag = 3;
+  optional string full_name = 4;
+  repeated AttributeV2 attributes = 5;
+  optional uint64 creation_time_s = 6;
+  optional string note = 7;
+  optional TitleTag title_tag = 8;
+  repeated uint32 labels = 9;
+}
+
+message FriendAddedNotification {
+  optional uint64 agent_account_id = 1;
+  repeated FriendV2 friends = 2;
+}
+
+message FriendOfFriendV2 {
+  optional uint64 id = 1;
+  optional uint32 level = 2;
+  optional string full_name = 3;
+  optional string battle_tag = 4;
+}
+
+message FriendRemovedNotification {
+  optional uint64 agent_account_id = 1;
+  repeated RemovedFriendAssignment assignments = 2;
+}
+
+message FriendStateAssignment {
+  optional uint64 id = 1;
+  optional uint32 level = 2;
+  repeated AttributeV2 attributes = 3;
+  optional string note = 4;
+  optional TitleTag title_tag = 5;
+  optional LabelAssignment labels = 6;
+}
+
+message GetFriendsOptions {
+  optional bool fetch_names = 1;
+  optional bool fetch_notes = 2;
+  optional bool fetch_title_tags = 3;
+  optional bool fetch_labels = 4;
+}
+
+message GetFriendsRequest {
+  optional GetFriendsOptions options = 1;
+  optional uint64 continuation = 2;
+}
+
+message GetFriendsResponse {
+  repeated FriendV2 friends = 1;
+  optional uint64 continuation = 2;
+}
+
+message GetLabelsRequest {
+}
+
+message GetLabelsResponse {
+  repeated Label labels = 1;
+}
+
+message GetReceivedInvitationsRequest {
+  optional uint64 continuation = 1;
+}
+
+message GetReceivedInvitationsResponse {
+  repeated ReceivedInvitationV2 invitations = 1;
+  optional uint64 continuation = 2;
+}
+
+message GetSentInvitationsRequest {
+  optional uint64 continuation = 1;
+}
+
+message GetSentInvitationsResponse {
+  repeated SentInvitationV2 invitations = 1;
+  optional uint64 continuation = 2;
+}
+
+message IgnoreInvitationRequestV2 {
+  optional uint64 invitation_id = 1;
+}
+
+message IsFriendRequest {
+  optional uint64 target_account_id = 1;
+}
+
+message IsFriendResponse {
+  optional bool result = 1;
+}
+
+message Label {
+  optional uint32 id = 1;
+  optional string name = 2;
+}
+
+message LabelAssignment {
+  repeated uint32 label_ids = 1 [packed = true];
+}
+
+message LabelCreatedNotification {
+  optional Label label = 1;
+}
+
+message LabelRemovedNotification {
+  optional uint32 label_id = 1;
+}
+
+message LabelUpdatedNotification {
+  optional Label label = 1;
+}
+
+message ReceivedInvitationV2 {
+  optional uint64 id = 1;
+  optional UserDescriptionV2 inviter = 2;
+  optional UserDescriptionV2 invitee = 3 [deprecated = true];
+  optional uint32 level = 4;
+  optional fixed32 program = 5;
+  repeated AttributeV2 attributes = 6;
+  optional uint64 creation_time_s = 7;
+  optional uint64 expiration_time_s = 8;
+}
+
+message ReceivedInvitationAddedNotificationV2 {
+  optional uint64 agent_account_id = 1;
+  repeated ReceivedInvitationV2 invitations = 2;
+}
+
+message ReceivedInvitationRemovedNotificationV2 {
+  optional uint64 agent_account_id = 1;
+  repeated RemovedInvitationAssignment assignments = 2;
+}
+
+message RemoveFriendRequestV2 {
+  optional uint64 target_account_id = 1;
+}
+
+message RemoveLabelRequest {
+  optional uint32 label_id = 1;
+}
+
+message RemovedFriendAssignment {
+  optional uint64 id = 1;
+}
+
+message RemovedInvitationAssignment {
+  optional uint64 invitation_id = 1;
+  optional uint32 reason = 2;
+}
+
+message RenameLabelRequest {
+  optional uint32 label_id = 1;
+  optional string name = 2;
+}
+
+message RevokeAllInvitationsRequestV2 {
+}
+
+message RevokeInvitationRequestV2 {
+  optional uint64 invitation_id = 1;
+}
+
+message SendInvitationOptionsV2 {
+  optional uint32 level = 1;
+  repeated AttributeV2 attributes = 2;
+  optional string note = 4;
+  optional TitleTag title_tag = 5;
+}
+
+message SendInvitationRequestV2 {
+  optional SendInvitationTarget target = 1;
+  optional SendInvitationOptionsV2 options = 2;
+}
+
+message SendInvitationTarget {
+  optional string name = 1;
+  oneof type {
+    uint64 account_id = 10;
+    string email = 11;
+    string battle_tag = 12;
+    string phone_number = 13;
+  }
+}
+
+message SentInvitationV2 {
+  optional uint64 id = 1;
+  optional string target_name = 2;
+  optional uint32 level = 3;
+  optional fixed32 program = 4;
+  repeated AttributeV2 attributes = 5;
+  optional uint64 creation_time_s = 6;
+  optional string note = 7;
+  optional TitleTag title_tag = 8;
+}
+
+message SentInvitationAddedNotificationV2 {
+  optional uint64 agent_account_id = 1;
+  repeated SentInvitationV2 invitations = 2;
+}
+
+message SentInvitationRemovedNotificationV2 {
+  optional uint64 agent_account_id = 1;
+  repeated RemovedInvitationAssignment assignments = 2;
+}
+
+message SubscribeRequestV2 {
+}
+
+message TitleTag {
+  repeated uint32 ids = 1 [packed = true];
+}
+
+message UnsubscribeRequestV2 {
+}
+
+message UpdateFriendStateNotificationV2 {
+  optional uint64 agent_account_id = 1;
+  repeated FriendStateAssignment assignments = 2;
+}
+
+message UpdateFriendStateOptions {
+  repeated AttributeV2 attributes = 1;
+  optional string note = 2;
+  optional TitleTag title_tag = 3;
+  optional LabelAssignment labels = 4;
+}
+
+message UpdateFriendStateRequestV2 {
+  optional uint64 target_account_id = 1;
+  optional UpdateFriendStateOptions options = 2;
+}
+
+message UserDescriptionV2 {
+  optional uint64 account_id = 1;
+  optional string battle_tag = 2;
+  optional string full_name = 3;
+}
+
+message ViewFriendsRequestV2 {
+  optional uint64 target_account_id = 1;
+  optional uint64 continuation = 2;
+}
+
+message ViewFriendsResponseV2 {
+  repeated FriendOfFriendV2 friends = 1;
+  optional uint64 continuation = 2;
+}
+
