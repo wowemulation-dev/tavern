@@ -14,7 +14,9 @@
 > wow-classic/bgs-dialects.md`, `v2-capture-run.md`, and the canonical
 > per-build schemas in `protobuf-decompiler/output/<build>/bgs/low/pb/client/`.
 > Desktop schemas come from `management/src/reverse-engineering/battle.net/
-> bna/2.50.6/16125/proto/`. Everything below is a summary.
+> bna/2.50.6/16125/proto/`. Everything below is a summary. The full
+> per-generation service matrix is in
+> [`bgs-service-map.md`](bgs-service-map.md).
 
 ## Three dialects, not two
 

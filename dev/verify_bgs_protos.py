@@ -423,11 +423,45 @@ def check_coverage(builds):
     return len(missing)
 
 
+def print_service_map(builds):
+    """Group builds by (service -> method set) generation and print the matrix."""
+    from collections import defaultdict
+    groups = defaultdict(list)
+    for bn, b in builds.items():
+        sig = tuple(sorted(
+            (s["descriptor_name"],
+             tuple((m["name"], m["id"]) for m in s["methods"]))
+            for s in b.services if s["descriptor_name"]
+        ))
+        groups[sig].append(bn)
+    gens = sorted(groups.items(), key=lambda kv: sorted(kv[1])[0])
+    names = [f"G{i}" for i in range(len(gens))]
+    print("== generations ==")
+    for i, (sig, bl) in enumerate(gens):
+        methods = sum(len(ms) for _, ms in sig)
+        print(f"{names[i]}: {len(sig)} services, {methods} methods; "
+              f"{', '.join(sorted(bl))}")
+    all_svcs = sorted({dn for sig, _ in gens for dn, _ in sig},
+                      key=lambda d: fnv1a_32(d))
+    print("\n| Service | Hash | " + " | ".join(names) + " |")
+    print("| --- | --- | " + " | ".join("---:" for _ in names) + " |")
+    for dn in all_svcs:
+        cells = []
+        for sig, _ in gens:
+            d = dict(sig)
+            cells.append(str(len(d[dn])) if dn in d else "-")
+        short = dn[len("bnet.protocol."):] if dn.startswith("bnet.protocol.") else dn
+        print(f"| `{short}` | `{fnv1a_32(dn):08X}` | " + " | ".join(cells) + " |")
+
+
 def main():
     tmp = tempfile.mkdtemp(prefix="tavern-proto-verify-")
     builds = load_builds(tmp)
     tm = load_tavern(tmp)
     print(f"builds: {len(builds)}, tavern messages: {len(tm)}")
+    if "--service-map" in sys.argv:
+        print_service_map(builds)
+        return
     failures = 0
     failures += check_service_hashes(builds)
     failures += check_method_ids(builds)
