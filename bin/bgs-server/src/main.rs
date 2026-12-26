@@ -1173,6 +1173,38 @@ async fn complete_authentication(
     session.authenticated = true;
     session._account_id = Some(account_id as u64);
     kick_existing_session(state, account_id as u64, &session.id);
+    // Load the account's battle tag: LogonRecord, the v1/v2 AccountInfo
+    // responses, and the persisted bgs_sessions row all read
+    // session.battle_tag, and the account row is the only source. The
+    // restore path sets it from the row; without this a fresh logon
+    // carries an empty battle tag everywhere.
+    if let Some(account) = tavern_db::accounts::find_by_id(&state.db, account_id).await? {
+        session.battle_tag = Some(account.battletag);
+    }
+    // v2: persist the restorable session row. The desktop
+    // RestoreSessionRequest (bna 2.50.6) presents the session key issued
+    // in OnSessionCreated and carries no SSO id, so the row must exist
+    // before the key can be redeemed. The v1 line keeps its own insert
+    // at GenerateSSOToken, where the client explicitly requests the
+    // credential. The sso_id is a random primary key; the v2 restore
+    // path never reads it back.
+    if session.dialect.is_some_and(|d| d.is_v2()) {
+        let sso_id = uuid::Uuid::new_v4().as_u128().to_le_bytes().to_vec();
+        if let Err(e) = tavern_db::bgs_sessions::insert(
+            &state.db,
+            &sso_id,
+            account_id,
+            session.battle_tag.as_deref().unwrap_or(""),
+            session.build,
+            session.platform.as_deref(),
+            session.locale.as_deref(),
+            session.session_key.as_ref().map(|k| k.as_slice()),
+        )
+        .await
+        {
+            warn!(session_id = %session.id, "v2 session row persist failed: {e}");
+        }
+    }
     // Load game accounts from the database.
     let ga_rows = tavern_db::game_accounts::find_by_account(&state.db, account_id).await?;
 
