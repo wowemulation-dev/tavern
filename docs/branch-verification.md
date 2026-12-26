@@ -250,7 +250,7 @@ method bindings remain intentionally unproven).
 | F4 | `GameSessionInfo`, `GameTimeRemainingInfo`, `IgrId` omit client deprecated fields | intentional; documented in `bgs.proto` |
 | F5 | `AccountInfoV2` omits `age_verification` (15) added in 1.60.1.70245+ | documented in PLAN §A4 (field left unset) |
 | F6 | `LogonQueueUpdateRequest` client fields are `required`, tavern has `optional` | pre-existing on `main`; wire-compatible for decoding |
-| F7 | `docs/bgs-protocol-versions.md` "Implementation status (2026-12-26)" still describes the pre-fix gaps | docs drift; refresh in a follow-up |
+| F7 | `docs/bgs-protocol-versions.md` "Implementation status (2026-12-26)" still describes the pre-fix gaps | fixed in this pass (implementation status refreshed after §E7) |
 | F8 | Pre-existing message diffs (ErrorInfo, ObjectAddress, AccountLevelInfo, AccountState, GetAccountStateResponse, GetGameAccountStateResponse, PrivacyInfo) | pre-existing on `main`, untouched by the branch |
 
 ## 8. Changes not verifiable from client descriptors

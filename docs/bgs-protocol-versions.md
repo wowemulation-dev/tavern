@@ -352,32 +352,38 @@ The current Tavern protos (`SessionOptions`, keep-alive `SessionVariables`,
    dispatch, listener hashes, and message shapes; it is not derived from a
    version number.
 
-## Implementation status (2026-12-26)
+## Implementation status (2026-12-26, updated after §E7)
 
-| Surface | v1 1.13.x | v1 1.14.x-1.15.8 | v2 game client |
-| --- | --- | --- | --- |
-| In-client login (`/client/login/external`) | done, live-verified | done | unverified; browser leg uses the web login flow (PLAN §A2) |
-| Web SRP (`/login/...`, `/bnetserver/login/`) | done | done | server route exists; v2 challenge-token binding missing on web SRP, OAuth, and authenticator paths |
-| BGS logon | done | done (v1) | implemented (`LogonRequestV2`) but ignores cached `LogonOptions.auth_token` |
-| Logon completion push | done (`LogonResult`) | done (v1) | implemented (`LogonCompleteNotification`/`LogonRecord`), capture-unverified |
-| External challenge handoff | n/a | n/a | push implemented; URL targets POST-only `/client/login/external` (wrong entry) |
-| Credential verification | done (`VerifyWebCredentials` 7) | done (7/8; 5 dropped in 1.14.4) | handlers exist (`VerifyAuthToken` 2, `GenerateAuthToken` 3); token model incomplete |
-| Account state | 13/30-34 implemented, wrappers wrong for 33/34; 25/26/35/37/44 empty stubs; 15/45/46 missing | same plus 45/46 missing | 1/101/201/203 shapes implemented; 99/103-108 missing; request bodies ignored |
-| Realm list ticket / list / join | done (`ProcessClientRequest`) | done (`ProcessClientRequest`) | `ProcessTask` implemented, capture-unverified |
-| GameUtilities extras | n/a | Register/Unregister (11/12) mis-keyed to v2; GetAllValuesForAttribute (10) unhandled | GetAllValuesForAttribute (2) unhandled |
-| Queue pushes | done (12/13) | done (12/13) | wrong body (`LogonQueueUpdateRequest` instead of `LogonQueueUpdateNotification`); end frame uses v1 hash |
-| Desktop session service | n/a | n/a | n/a; desktop session proto/handlers wrong (PLAN §B) |
+| Surface | v1 1.13.x | v1 1.14.x-1.15.8 | v2 game client | v2 desktop (bna) |
+| --- | --- | --- | --- | --- |
+| In-client login (`/client/login/external`) | done, live-verified | done | implemented; browser leg uses the web login flow (PLAN §A2, capture-open) | n/a |
+| Web SRP (`/login/...`, `/bnetserver/login/`) | done | done | server route exists; authenticator path carries the token, web SRP/OAuth token binding remains open (PLAN §A2) | n/a |
+| BGS logon | done | done (v1) | implemented (`LogonRequestV2`, challenge/cached `auth_token` modal); token format/binding strictness capture-open (PLAN §A1) | n/a |
+| Logon completion push | done (`LogonResult`) | done (v1) | implemented (`LogonCompleteNotification`/`LogonRecord`), capture-unverified | n/a |
+| External challenge handoff | n/a | n/a | push implemented; exact 1.15.x challenge URL/token callback capture-open (PLAN §A2) | n/a |
+| Credential verification | done (`VerifyWebCredentials` 7) | done (7/8; 5 dropped in 1.14.4) | `VerifyAuthToken`/`GenerateAuthToken` + challenge/cached token tables landed; token format/binding capture-open (PLAN §A1) | n/a |
+| Account state | complete: 13/15/25/26/30-35/37/44; wrappers match descriptors | complete: 13/25/26/30-37/44/45/46 | complete: 1/99/101/103-108/201/203; `GetSignedAccountState.token` semantics capture-open (PLAN §A4) | v1 AccountService + AccountNotify |
+| Realm list ticket / list / join | done (`ProcessClientRequest`) | done (`ProcessClientRequest`) | `ProcessTask` implemented (searches attribute + payload), capture-unverified (PLAN §A5) | n/a |
+| GameUtilities extras | n/a | Register/Unregister (11/12) keyed to v1; GetAllValuesForAttribute (10) handled | GetAllValuesForAttribute (2) handled | n/a |
+| Queue pushes | done (12/13) | done (12/13) | `LogonQueueUpdateNotification` (2) + NoData end (3) on dialect listener; admission policy capture-open (PLAN §A3) | n/a |
+| Desktop session service | n/a | n/a | n/a | complete `SessionService` 1-6 + listener 1/2/4/5/6 pushes on `0xBCA72135`; capture semantics open (PLAN §B) |
+| Social / binary-only services | descriptor-backed v1 services + ClubMembership/ClubService/ClubListener (proven bindings); G0 social RPCs are world-connection-only (out of BGS scope) | descriptor-backed v1 services | all v2 game services implemented (friends/presence/whisper/notification/block list/report v3/account/auth) | all 36 bna services registered; channel v2 + club membership + ClubService/ClubListener in-memory backends; 53/56 ClubService proven, 3 unproven bindings ignored |
 
 The work list for all open items is [`PLAN.md`](../PLAN.md). Short version:
 
-- v2 game client: auth-token roles, external-challenge browser binding,
-  queue notification shape, AccountService 99/103-108 and request parsing,
-  GameUtilities dispatch keying, dead hash/proto cleanup, realm tuples.
-- v2 desktop app: SessionService proto/handlers/listener pushes.
-- v1/1.14.x: AccountService 45/46 and response wrappers, Resources
-  GetTitleIcons, WPP and management coordination.
-- Verification: Rust unit tests, load-test v2 flows, live captures for
-  1.15.9, 1.60.1, 1.60.1.71619, 5.5.4, and bna 2.50.6.
+- Service coverage is complete: all 50 BGS services (46 descriptor-backed +
+  4 binary-only) have handlers or push senders; 53/56 ClubService bindings
+  and legacy notification v1 SendNotification/OnNotificationReceived are
+  implemented; three ClubService and three legacy v1 bindings remain
+  unproven and are ignored with warnings (PLAN §E7).
+- Capture-dependent items only: A1 token format/binding strictness, A2
+  exact 1.15.x challenge URL/token callback, A3 queue admission, B session
+  notification semantics, A4 signed-state token, A5 ProcessTask list choice,
+  D2 live captures for 1.15.9/1.60.1/71619/5.5.4/bna 2.50.6.
+- C4 WPP/management verification remains open in the WPP fork (non-0x46
+  opcode table and `V12_0_0_65390` handler fallback); the 71619 module
+  edits remain uncommitted there.
+- Nydus/entitlement payload field names stay capture-gated (PLAN §E5).
 
 ### Not blocking
 

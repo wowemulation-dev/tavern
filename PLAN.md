@@ -667,7 +667,9 @@ the capture checklist live in `docs/client-testing.md` §9.
   `docs/test-data.md`, `docs/plan.md`, `README.md`, and `AGENTS.md` were
   aligned with this plan on 2026-12-26.
 - Update their status tables, gap lists, and source references after the
-  fixes land.
+  fixes land. **2026-12-26:** `docs/bgs-protocol-versions.md`
+  implementation status refreshed after §E7 (all 50 services, binary-only
+  bindings, capture-gated items, WPP/F7 cleanup).
 - Update `management/src/reverse-engineering/wow-classic/bgs-dialects.md`
   with the v2 queue notification shape, account request fields, and session
   service facts once verified.
