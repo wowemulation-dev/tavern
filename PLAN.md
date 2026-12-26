@@ -659,13 +659,13 @@ the capture checklist live in `docs/client-testing.md` §9.
 
 ## E. Full service coverage (all clients and desktop tools)
 
-**Status (2026-12-26): E1 landed; E3 all 46 BGS services and item 5
-method-level gaps landed; E5 remote endpoint stubs landed.** E2 and the E6
-full-message coverage gate remain open (E4 behavioral depth remains).
-Source of truth: [`docs/bgs-service-map.md`](../docs/bgs-service-map.md) —
-7 generations (35 descriptor trees), 46 BGS services, 992 distinct BGS
-messages in the union (Tavern's `bgs.proto` has 515; 258 client simple
-names still unmatched).
+**Status (2026-12-26): E1-E3, E5 endpoint stubs, and E6 verification
+gates landed.** E4 behavioral depth remains (all 32 desktop services have
+handlers). Source of truth:
+[`docs/bgs-service-map.md`](../docs/bgs-service-map.md) — 7 generations
+(35 descriptor trees), 46 BGS services, 992 package-qualified messages in
+the union (650 distinct BGS simple names); Tavern's `bgs.proto` has 740
+messages and covers 650/650 client BGS message names.
 
 **Scope (2026-12-26):** only network services on Battle.net / Blizzard
 domains — `battle.net`, `blizzard.com`, and their Chinese domain variants
@@ -712,22 +712,23 @@ CN hosts) landed — see §E5; store/shop remains optional.
 - Docs updated: `docs/bgs-service-map.md` matrix and
   `docs/branch-verification.md` §6.
 
-### E2. Full BGS proto message coverage
+### E2. Full BGS proto message coverage — landed 2026-12-26
 
-- Import the missing message definitions per service and generation from the
-  client descriptors (desktop 610 messages; G5 505; G0 435; union 992
-  package-qualified / 685 distinct simple names; 258 simple names absent
-  from Tavern — presence v2's 20 messages, friends v2's 51, friends v1's
-  30, whisper v2's 25 (plus shared message/event/embed types),
-  notification v2's 5, block_list v1's 13, report's 20, user_manager v1's
-  13, presence v1's 19, diag/publication/voice's 17, sns/recent_players'
-  23, club_membership closure's 40, channel v2 closure's 73 and
-  EncryptRequest/ContentHandleRequest added in the E3 slices). Keep the
-  v1/v2 naming convention (`V2`/`V3` suffix for successive simple-name
-  collisions; the verifier strips any trailing V-number suffix)
-  and per-build validation via `dev/verify_bgs_protos.py`.
-- Extend the verifier to require a Tavern message for every client BGS
-  message of every generation (currently only checks messages Tavern has).
+- All client BGS message names are covered: **650/650** (the verifier's
+  message-coverage gate reports missing: 0). The final slice imported 225
+  BGS messages plus 13 enums from the client descriptor union: remaining
+  club.v1 request/stream/notification/range/role types, legacy channel.v1,
+  account.v1/v2, authentication.v1, game_utilities.v1, challenge.v1,
+  notification.v1, config, profanity, and BGS option messages. Google
+  protobuf descriptor imports (`google.protobuf.*`, 35 simple names) are
+  excluded as non-BGS schema.
+- `bgs.proto` now has 740 messages (including V-number collision aliases);
+  message shapes choose the max-field descriptor variant; verifier:
+  728 exact-match, 12 known pre-existing non-exact, 0 unexpected.
+- Naming/conventions: `V2`/`V3`/... suffixes for successive simple-name
+  collisions; nested client messages are emitted top-level (name-based
+  verification); new enum value identifiers that would collide are
+  prefixed while numeric wire values are preserved.
 
 ### E3. Game-client service implementations
 
@@ -934,12 +935,15 @@ Ribbit/TACT/CDN stays in cascette-rs — this plan does not duplicate it.
 - Extend `dev/verify_bgs_protos.py` with a coverage gate: every client BGS
   service has a constant and a dispatch arm; every client BGS message has a
   Tavern counterpart per generation; report per-service implemented/known
-  counts. **Status:** service hashes + method ids + message-shape checks
-  already run (515 tavern messages, 0 failures; 258 client simple names
-  still without a tavern counterpart); the per-message coverage gate waits
-  on E2.
+  counts. **Landed 2026-12-26:** verifier now reports message coverage
+  (`650/650`, missing 0), service dispatch (`46/46` implemented,
+  0 known-not-implemented), service hashes (46 constants), method ids, and
+  message shapes (740 tavern messages, 728 exact, 12 known pre-existing
+  non-exact, 0 failures).
 - Unit tests per handler; synthetic client flows for each new service;
   descriptor-shape tests matching this plan's generation matrix.
+  **Status:** 137 tests pass across the workspace (handler flows for every
+  service area, BGS frame/descriptor shape tests, endpoint inventory tests).
 - Endpoint inventory tests: every host in the E5 table resolves to a
   Tavern handler or is documented as out of scope. **Status:** tests in
   `crates/tavern-account/tests/infra_endpoints.rs` cover Nydus paths, CN

@@ -3533,3 +3533,1584 @@ message ContentHandleRequest {
   required fixed32 stream = 2;
   optional fixed32 version = 3;
 }
+
+// --- Remaining BGS message coverage (E2) ---
+//
+// Messages imported from the client descriptor union beyond the service
+// closures above: legacy club/channel/account/auth/game_utilities types,
+// notification/event types, and BGS schema option/config messages. Shapes
+// follow the variant with the most fields across builds; type names reuse
+// existing tavern messages where shapes match. google.protobuf descriptor
+// messages are out of scope (not BGS wire messages).
+
+enum ClientIdentityRoutingType {
+  CLIENT_IDENTITY_ROUTING_DISABLED = 0;
+  CLIENT_IDENTITY_ROUTING_BATTLE_NET_ACCOUNT = 1;
+  CLIENT_IDENTITY_ROUTING_GAME_ACCOUNT = 2;
+  CLIENT_IDENTITY_ROUTING_INSTANCE_ID = 3;
+}
+
+enum ClientRegisterMethodType {
+  REGISTER_CLIENT_NONE = 0;
+  REGISTER_CLIENT_REGISTERED = 1;
+  REGISTER_CLIENT_UNREGISTERED = 2;
+  REGISTER_CLIENT_UNREGISTERED_NOTIFICATION = 3;
+}
+
+enum Kind {
+  ANY = 0;
+  ACCOUNT = 1;
+  GAME_ACCOUNT = 2;
+  ACCOUNT_OR_GAME_ACCOUNT = 3;
+  SERVICE = 4;
+  CHANNEL = 5;
+}
+
+enum LogOption {
+  HIDDEN = 1;
+  HEX = 2;
+  PII = 3;
+}
+
+enum Operation {
+  MATCH_NONE = 0;
+  MATCH_ANY = 1;
+  MATCH_ALL = 2;
+  MATCH_ALL_MOST_SPECIFIC = 3;
+}
+
+enum PresenceLevel {
+  PRESENCE_LEVEL_NONE = 0;
+  PRESENCE_LEVEL_BASIC = 1;
+  PRESENCE_LEVEL_RICH = 2;
+}
+
+enum RestrictionType {
+  UNKNOWN = 0;
+  GAME_ACCOUNT_BANNED = 1;
+  GAME_ACCOUNT_SUSPENDED = 2;
+  ACCOUNT_LOCKED = 3;
+  ACCOUNT_SQUELCHED = 4;
+  CLUB_MEMBERSHIP_LOCKED = 5;
+}
+
+enum ServiceType {
+  SERVICE_TYPE_RPC = 0;
+  SERVICE_TYPE_RPC_DIRECT = 1;
+  SERVICE_TYPE_EVENT = 2;
+  SERVICE_TYPE_EVENT_BROADCAST = 3;
+}
+
+enum StreamNotificationFilter {
+  STREAM_NOTIFICATION_FILTER_NONE = 0;
+  STREAM_NOTIFICATION_FILTER_MENTION = 1;
+  STREAM_NOTIFICATION_FILTER_ALL = 2;
+}
+
+enum StreamVoiceLevel {
+  VOICE_LEVEL_DISABLED = 0;
+  VOICE_LEVEL_PUSH_TO_TALK = 1;
+  VOICE_LEVEL_OPEN_MIC = 2;
+}
+
+enum SuggestionRemovedReason {
+  SUGGESTION_REMOVED_REASON_APPROVED = 0;
+  SUGGESTION_REMOVED_REASON_DECLINED = 1;
+  SUGGESTION_REMOVED_REASON_EXPIRED = 2;
+  SUGGESTION_REMOVED_REASON_CANCELED = 3;
+}
+
+enum VoiceMicrophoneState {
+  MICROPHONE_STATE_NORMAL = 0;
+  MICROPHONE_STATE_SELF_MUTE = 1;
+  MICROPHONE_STATE_SELF_DEAF = 2;
+}
+
+enum WhisperLevel {
+  WHISPER_LEVEL_OPEN = 0;
+  WHISPER_LEVEL_RESTRICTED = 1;
+}
+
+message AcceptSuggestionRequest {
+  optional MemberId agent_id = 1;
+  optional uint64 club_id = 2;
+  optional fixed64 suggestion_id = 3;
+}
+
+message AccountReference {
+  optional fixed32 id = 1;
+  optional string email = 2;
+  optional GameAccountHandle handle = 3;
+  optional string battle_tag = 4;
+  optional string phone_number = 5;
+  optional uint32 region = 10;
+}
+
+message AccountRestriction {
+  optional uint32 restriction_id = 1;
+  optional fixed32 program = 2;
+  optional RestrictionType type = 3;
+  repeated fixed32 platform = 4;
+  optional uint64 expire_time = 5;
+  optional uint64 created_time = 6;
+}
+
+message AccountSettingsNotification {
+  repeated AccountLicense licenses = 1;
+  optional bool is_using_rid = 2;
+  optional bool is_playing_from_igr = 3;
+  optional bool can_receive_voice = 4;
+  optional bool can_send_voice = 5;
+}
+
+message AccountStateNotification {
+  optional AccountState account_state = 1;
+  optional uint64 subscriber_id = 2;
+  optional AccountFieldTags account_tags = 3;
+  optional bool subscription_completed = 4;
+}
+
+message AccountStateTagged {
+  optional AccountState account_state = 1;
+  optional AccountFieldTags account_tags = 2;
+}
+
+message AddBanOptions {
+  optional MemberId target_id = 1;
+  repeated AttributeV2 attribute = 2;
+  optional string reason = 3;
+}
+
+message AddBanRequest {
+  optional MemberId agent_id = 1;
+  optional uint64 club_id = 2;
+  optional AddBanOptions options = 3;
+}
+
+message AddMemberRequest {
+  optional MemberId agent_id = 1;
+  optional uint64 club_id = 2;
+  optional CreateMemberOptions options = 3;
+}
+
+message Address {
+  required string address = 1;
+  optional uint32 port = 2;
+}
+
+message AdvanceActivityViewTimeRequest {
+  optional MemberId agent_id = 1;
+  optional uint64 club_id = 2;
+}
+
+message AdvanceStreamViewTimeRequest {
+  optional MemberId agent_id = 1;
+  optional uint64 club_id = 2;
+  optional uint64 stream_id_deprecated = 3;
+  repeated uint64 stream_id = 4 [packed = true];
+}
+
+message AgeVerification {
+  optional bool age_verified = 1;
+  optional bool age_verification_required = 2;
+  optional bool apply_restrictions = 3;
+}
+
+message AttributeFilter {
+  required Operation op = 1;
+  repeated Attribute attribute = 2;
+}
+
+message BGSFieldOptions {
+  optional LogOption log = 1;
+  optional bool shard_key = 2;
+  optional bool fanout_key = 3;
+  optional bool client_instance_key = 4;
+  optional string realized_enum = 5;
+}
+
+message BGSMessageOptions {
+  optional bool custom_select_shard = 1;
+  optional bool custom_validator = 2;
+}
+
+message BGSMethodOptions {
+  optional uint32 id = 1;
+  optional ClientIdentityRoutingType client_identity_routing = 2;
+  optional bool enable_fanout = 3;
+  optional string legacy_fanout_replacement = 4;
+  optional string forward_key = 5;
+  optional bool idempotent = 6;
+  optional bool handle_destination_unreachable = 7;
+  optional string custom_region_resolver = 8;
+  optional bool explicit_region_routing = 9;
+  optional bool obsolete = 10;
+  optional ClientRegisterMethodType client_register_type = 11;
+  optional string forward_key_proto_file = 12;
+  optional string forward_shard_name = 13;
+}
+
+message BGSServiceOptions {
+  optional string descriptor_name = 1;
+  optional uint32 version = 4;
+  optional string shard_name = 5;
+  optional bool resolve_client_instance = 6;
+  optional ServiceType type = 7;
+  optional string api_type = 8;
+  optional bool is_global = 9;
+}
+
+message Broadcast {
+  optional string content = 1;
+  optional MemberDescription creator = 2;
+  optional uint64 creation_time = 3;
+}
+
+message ChallengeExternalRequest {
+  optional string request_token = 1;
+  optional string payload_type = 2;
+  optional bytes payload = 3;
+}
+
+message ChallengeExternalResult {
+  optional string request_token = 1;
+  optional bool passed = 2;
+}
+
+message ChannelInfo {
+  required ChannelDescription description = 1;
+  repeated Member member = 2;
+}
+
+message ClientSdkVersionInfo {
+  optional string sdk_name = 1;
+  optional SemanticVersion sdk_version = 2;
+  optional SemanticVersion protocol_version = 3;
+}
+
+message Club {
+  optional uint64 id = 1;
+  optional UniqueClubType type = 2;
+  repeated AttributeV2 attribute = 3;
+  optional string name = 4;
+  optional string description = 5;
+  optional Broadcast broadcast = 6;
+  optional AvatarId avatar = 7;
+  optional PrivacyLevel privacy_level = 8;
+  optional VisibilityLevel visibility_level = 9;
+  optional uint32 member_count = 10;
+  optional uint64 creation_time = 11;
+  optional StreamPosition stream_position = 12;
+  optional ClubRoleSet role_set = 13;
+  repeated MemberDescription leader = 14;
+  optional string short_name = 15;
+  repeated AttributeV2 search_attribute = 16;
+  repeated TagIdentifier tag = 17;
+  optional string locale = 18;
+  optional string timezone = 19;
+}
+
+message ClubActivityNotification {
+  optional MemberId agent_id = 1;
+  optional MemberId subscriber_id = 2;
+  optional uint64 club_id = 3;
+}
+
+message ClubBan {
+  optional MemberId id = 1;
+  optional string battle_tag = 2;
+  optional MemberDescription creator = 3;
+  repeated AttributeV2 attribute = 4;
+  optional string reason = 5;
+  optional uint64 creation_time = 6;
+}
+
+message ClubBanRangeSet {
+  optional UnsignedIntRange count = 1;
+  optional UnsignedIntRange reason_range = 3;
+}
+
+message ClubCreateOptions {
+  optional UniqueClubType type = 1;
+  repeated AttributeV2 attribute = 2;
+  optional string name = 3;
+  optional string description = 4;
+  optional AvatarId avatar = 5;
+  optional PrivacyLevel privacy_level = 6;
+  optional string short_name = 7;
+  optional VisibilityLevel visibility_level = 8;
+  optional CreateMemberOptions member = 10;
+  optional CreateStreamOptions stream = 11;
+  optional TagOptions tag = 12;
+  repeated AttributeV2 search_attribute = 13;
+  optional string locale = 14;
+  optional string timezone = 15;
+}
+
+message ClubInvitationRangeSet {
+  optional UnsignedIntRange count = 1;
+}
+
+message ClubMemberRangeSet {
+  optional UnsignedIntRange count = 1;
+  optional UnsignedIntRange voice = 3;
+  optional UnsignedIntRange stream_subscriptions = 5;
+  optional UnsignedIntRange note_range = 7;
+}
+
+message ClubPrivilegeSet {
+  optional bool can_destroy = 1;
+  optional bool can_set_attribute = 10;
+  optional bool can_set_name = 11;
+  optional bool can_set_description = 12;
+  optional bool can_set_avatar = 13;
+  optional bool can_set_broadcast = 14;
+  optional bool can_set_privacy_level = 15;
+  optional bool can_set_visibility_level = 16;
+  optional bool can_set_timezone = 17;
+  optional bool can_set_locale = 18;
+  optional bool can_set_tags = 19;
+  optional bool can_add_member = 29;
+  optional bool can_kick_member = 30;
+  optional bool can_set_own_member_attribute = 31;
+  optional bool can_set_other_member_attribute = 32;
+  optional bool can_set_own_voice_state = 33;
+  optional bool can_set_own_presence_level = 34;
+  optional bool can_set_own_whisper_level = 35;
+  optional bool can_set_own_member_note = 36;
+  optional bool can_set_other_member_note = 37;
+  optional bool can_use_voice = 50;
+  optional bool can_voice_mute_member_for_all = 51;
+  optional bool can_get_invitation = 70;
+  optional bool can_send_invitation = 71;
+  optional bool can_send_guest_invitation = 72;
+  optional bool can_revoke_own_invitation = 73;
+  optional bool can_revoke_other_invitation = 74;
+  optional bool can_get_suggestion = 90;
+  optional bool can_suggest_member = 91;
+  optional bool can_approve_member = 92;
+  optional bool can_get_ticket = 110;
+  optional bool can_create_ticket = 111;
+  optional bool can_destroy_ticket = 112;
+  optional bool can_get_ban = 130;
+  optional bool can_add_ban = 131;
+  optional bool can_remove_ban = 132;
+  optional bool can_create_stream = 140;
+  optional bool can_destroy_stream = 141;
+  optional bool can_set_stream_position = 142;
+  optional bool can_set_stream_attribute = 143;
+  optional bool can_set_stream_name = 144;
+  optional bool can_set_stream_subject = 145;
+  optional bool can_set_stream_access = 146;
+  optional bool can_set_stream_voice_level = 147;
+  optional bool can_create_message = 180;
+  optional bool can_destroy_own_message = 181;
+  optional bool can_destroy_other_message = 182;
+  optional bool can_edit_own_message = 183;
+  optional bool can_pin_message = 184;
+  optional bool can_mention_all = 185;
+  optional bool can_mention_here = 186;
+  optional bool can_mention_member = 187;
+  optional bool can_mention_role = 188;
+}
+
+message ClubRole {
+  optional uint32 id = 1;
+  optional RoleState state = 2;
+  optional ClubPrivilegeSet privilege = 3;
+  optional bool always_grant_stream_access = 4;
+  optional bool allow_in_club_slot = 5;
+}
+
+message ClubRoleSet {
+  repeated ClubRole role = 1;
+  repeated uint32 default_role = 5 [packed = true];
+  optional bool assignment_respects_relegation_chain = 6;
+  optional string subtype = 7;
+}
+
+message ClubSettings {
+  repeated StreamSettings stream = 1;
+  optional bool stream_notification_filter_all = 2;
+  repeated AttributeV2 attribute = 3;
+  optional bool push_notification_filter_all = 4;
+}
+
+message ClubSettingsAssignment {
+  repeated StreamSettings stream = 1;
+  optional ClubSettings settings = 2;
+}
+
+message ClubSettingsOptions {
+  repeated StreamSettings stream = 1;
+  optional ClubSettings settings = 2;
+  optional uint32 version = 3;
+}
+
+message ClubStateAssignment {
+  optional uint64 club_id = 1;
+  repeated AttributeV2 attribute = 2;
+  optional string name = 3;
+  optional string description = 4;
+  optional Broadcast broadcast = 5;
+  optional AvatarId avatar = 6;
+  optional PrivacyLevel privacy_level = 7;
+  optional StreamPosition stream_position = 8;
+  optional string short_name = 9;
+  optional VisibilityLevel visibility_level = 10;
+  optional string locale = 11;
+  optional string timezone = 12;
+  repeated TagIdentifier tag = 13;
+  repeated AttributeV2 search_attribute = 14;
+  optional bool tag_cleared = 15;
+}
+
+message ClubStateOptions {
+  repeated AttributeV2 attribute = 1;
+  optional string name = 2;
+  optional string description = 3;
+  optional SetBroadcastOptions broadcast = 4;
+  optional AvatarId avatar = 5;
+  optional PrivacyLevel privacy_level = 6;
+  optional StreamPosition stream_position = 7;
+  optional string short_name = 8;
+  optional VisibilityLevel visibility_level = 9;
+  optional string locale = 10;
+  optional string timezone = 11;
+  optional TagOptions tag_options = 12;
+  repeated AttributeV2 search_attribute = 13;
+}
+
+message ClubStreamMessageContainer {
+  repeated StreamMessage message = 1;
+}
+
+message ClubStreamRangeSet {
+  optional UnsignedIntRange count = 1;
+  optional UnsignedIntRange name_range = 3;
+  optional UnsignedIntRange subject_range = 4;
+  optional UnsignedIntRange message_range = 5;
+}
+
+message ClubSuggestion {
+  optional fixed64 id = 1;
+  optional uint64 club_id = 2;
+  optional MemberDescription suggester = 3;
+  optional MemberDescription suggestee = 4;
+  optional ClubSlot slot = 5;
+  repeated AttributeV2 attribute = 6;
+  optional uint64 creation_time = 7;
+  optional uint64 expiration_time = 8;
+}
+
+message ClubSuggestionRangeSet {
+  optional UnsignedIntRange count = 1;
+}
+
+message ClubTicket {
+  optional string id = 1;
+  optional MemberDescription creator = 2;
+  optional ClubDescription club = 3;
+  optional ClubSlot slot = 4;
+  repeated AttributeV2 attribute = 5;
+  optional uint32 current_redeem_count = 6;
+  optional uint32 allowed_redeem_count = 7;
+  optional uint64 creation_time = 8;
+  optional uint64 expiration_time = 9;
+}
+
+message ClubTicketRangeSet {
+  optional UnsignedIntRange count = 1;
+}
+
+message ClubTypeRangeSet {
+  optional UnsignedIntRange name_range = 2;
+  optional UnsignedIntRange description_range = 3;
+  optional UnsignedIntRange broadcast_range = 4;
+  optional UnsignedIntRange short_name_range = 7;
+  optional ClubMemberRangeSet member = 25;
+  optional ClubStreamRangeSet stream = 26;
+  optional ClubInvitationRangeSet invitation = 27;
+  optional ClubSuggestionRangeSet suggestion = 28;
+  optional ClubTicketRangeSet ticket = 29;
+  optional ClubBanRangeSet ban = 30;
+}
+
+message ClubView {
+  optional uint64 club_id = 1;
+  optional ViewMarker marker = 2;
+}
+
+message CreateMessageOptions {
+  optional string content = 2;
+  optional MentionContent mention = 3;
+}
+
+message CreateMessageRequest {
+  optional MemberId agent_id = 1;
+  optional uint64 club_id = 2;
+  optional uint64 stream_id = 3;
+  optional CreateMessageOptions options = 4;
+}
+
+message CreateMessageResponse {
+  optional StreamMessage message = 1;
+}
+
+message CreateRequest {
+  optional MemberId agent_id = 1;
+  optional ClubCreateOptions options = 2;
+}
+
+message CreateResponse {
+  optional uint64 club_id = 1;
+}
+
+message CreateStreamOptions {
+  repeated AttributeV2 attribute = 1;
+  optional string name = 2;
+  optional string subject = 3;
+  optional StreamAccess access = 4;
+  optional StreamVoiceLevel voice_level = 5;
+}
+
+message CreateStreamRequest {
+  optional MemberId agent_id = 1;
+  optional uint64 club_id = 2;
+  optional CreateStreamOptions options = 3;
+}
+
+message CreateStreamResponse {
+  optional uint64 club_id = 1;
+  optional uint64 stream_id = 2;
+}
+
+message CreateTicketOptions {
+  optional ClubSlot slot = 1;
+  repeated AttributeV2 attribute = 2;
+  optional uint32 allowed_redeem_count = 3;
+  optional uint64 expiration_time = 4;
+  optional uint32 join_club_source = 5;
+}
+
+message CreateTicketRequest {
+  optional MemberId agent_id = 1;
+  optional uint64 club_id = 2;
+  optional CreateTicketOptions options = 3;
+}
+
+message CreateTicketResponse {
+  optional ClubTicket ticket = 1;
+}
+
+message DeclineSuggestionRequest {
+  optional MemberId agent_id = 1;
+  optional uint64 club_id = 2;
+  optional fixed64 suggestion_id = 3;
+}
+
+message DestroyMessageRequest {
+  optional MemberId agent_id = 1;
+  optional uint64 club_id = 2;
+  optional uint64 stream_id = 3;
+  optional MessageId message_id = 4;
+}
+
+message DestroyMessageResponse {
+  optional StreamMessage message = 1;
+}
+
+message DestroyRequest {
+  optional MemberId agent_id = 1;
+  optional uint64 club_id = 2;
+}
+
+message DestroyStreamRequest {
+  optional MemberId agent_id = 1;
+  optional uint64 club_id = 2;
+  optional uint64 stream_id = 3;
+}
+
+message DestroyTicketRequest {
+  optional MemberId agent_id = 1;
+  optional uint64 club_id = 2;
+  optional string ticket_id = 3;
+}
+
+message EchoRequest {
+  optional fixed64 time = 1;
+  optional bool network_only = 2;
+  optional bytes payload = 3;
+  optional ProcessId forward = 4;
+  optional string forward_client_id = 5;
+}
+
+message EchoResponse {
+  optional fixed64 time = 1;
+  optional bytes payload = 2;
+}
+
+message EditMessageRequest {
+  optional MemberId agent_id = 1;
+  optional uint64 club_id = 2;
+  optional uint64 stream_id = 3;
+  optional MessageId message_id = 4;
+  optional CreateMessageOptions options = 5;
+}
+
+message EditMessageResponse {
+  optional StreamMessage message = 1;
+}
+
+message Entitlement {
+  optional uint32 license_id = 1;
+  optional uint32 title_id = 2;
+  optional EntitlementFlags flags = 3;
+  optional uint64 expire_time_ms = 4;
+}
+
+message EntitlementFlags {
+  optional bool in_fraud_review = 1;
+}
+
+message EntityIdRestriction {
+  optional bool needed = 1;
+  optional Kind kind = 2;
+}
+
+message FieldRestriction {
+  oneof type {
+    SignedFieldRestriction signed = 1;
+    UnsignedFieldRestriction unsigned = 2;
+    FloatFieldRestriction float = 3;
+    StringFieldRestriction string = 4;
+    RepeatedFieldRestriction repeated = 5;
+    MessageFieldRestriction message = 6;
+    EntityIdRestriction entity_id = 7;
+    StringFieldRestriction bytes = 8;
+  }
+}
+
+message FloatFieldRestriction {
+  optional FloatRange limits = 1;
+  repeated float exclude = 2;
+}
+
+message FloatRange {
+  optional float min = 1;
+  optional float max = 2;
+}
+
+message GameAccountFlagUpdateRequest {
+  optional GameAccountHandle game_account = 1;
+  optional uint64 flag = 2;
+  optional bool active = 3;
+}
+
+message GameAccountNotification {
+  repeated GameAccountList game_accounts = 1;
+  optional uint64 subscriber_id = 2;
+  optional AccountFieldTags account_tags = 3;
+}
+
+message GameAccountOfflineNotification {
+  required EntityId game_account_id = 1;
+  optional ProcessId host = 2;
+  optional string session_id = 3;
+}
+
+message GameAccountOnlineNotification {
+  required EntityId game_account_id = 1;
+  optional ProcessId host = 2;
+  optional string session_id = 3;
+}
+
+message GameAccountSessionNotification {
+  optional GameAccountHandle game_account = 1;
+  optional GameSessionUpdateInfo session_info = 2;
+}
+
+message GameAccountStateNotification {
+  optional GameAccountState game_account_state = 1;
+  optional uint64 subscriber_id = 2;
+  optional GameAccountFieldTags game_account_tags = 3;
+  optional bool subscription_completed = 4;
+}
+
+message GameAccountStateTagged {
+  optional GameAccountState game_account_state = 1;
+  optional GameAccountFieldTags game_account_tags = 2;
+}
+
+message GameSessionUpdateInfo {
+  optional CAIS cais = 8;
+}
+
+message GetAchievementsFileRequest {
+  optional ProcessId host = 1;
+}
+
+message GetAchievementsFileResponse {
+  optional ContentHandle content_handle = 1;
+}
+
+message GetBanRequest {
+  optional MemberId agent_id = 1;
+  optional uint64 club_id = 2;
+  optional MemberId target_id = 3;
+}
+
+message GetBanResponse {
+  optional ClubBan ban = 1;
+}
+
+message GetBansRequest {
+  optional MemberId agent_id = 1;
+  optional uint64 club_id = 2;
+  optional uint64 continuation = 3;
+}
+
+message GetBansResponse {
+  repeated ClubBan ban = 1;
+  optional uint64 continuation = 2;
+}
+
+message GetClubActivityRequest {
+  optional MemberId agent_id = 1;
+  optional uint64 club_id = 2;
+  optional GetEventOptions options = 3;
+}
+
+message GetClubActivityResponse {
+  optional uint64 continuation = 2;
+}
+
+message GetClubTypeRequest {
+  optional MemberId agent_id = 1;
+  optional UniqueClubType type = 2;
+}
+
+message GetClubTypeResponse {
+  optional UniqueClubType type = 1;
+  optional ClubRoleSet role_set = 2;
+  optional ClubTypeRangeSet range_set = 3;
+  repeated LocalizedTag platform_tag_set = 4;
+  repeated LocalizedTag custom_tag_set = 5;
+}
+
+message GetDescriptionRequest {
+  optional MemberId agent_id = 1;
+  optional uint64 club_id = 2;
+}
+
+message GetDescriptionResponse {
+  optional ClubDescription club = 1;
+}
+
+message GetGameTimeRemainingInfoRequest {
+  optional EntityId game_account_id = 1;
+  optional EntityId account_id = 2;
+  optional string benefactor_id = 3;
+}
+
+message GetInvitationRequest {
+  optional MemberId agent_id = 1;
+  optional uint64 club_id = 2;
+  optional fixed64 invitation_id = 3;
+}
+
+message GetInvitationResponse {
+  optional ClubInvitation invitation = 1;
+}
+
+message GetInvitationsRequest {
+  optional MemberId agent_id = 1;
+  optional uint64 club_id = 2;
+  optional uint64 continuation = 3;
+}
+
+message GetInvitationsResponse {
+  repeated ClubInvitation invitation = 1;
+  optional uint64 continuation = 2;
+}
+
+message GetLicensesRequest {
+  optional EntityId target_id = 1;
+  optional bool fetch_account_licenses = 2;
+  optional bool fetch_game_account_licenses = 3;
+  optional bool fetch_dynamic_account_licenses = 4;
+  optional fixed32 program = 5;
+  optional bool exclude_unknown_program = 6;
+}
+
+message GetMemberRequest {
+  optional MemberId agent_id = 1;
+  optional uint64 club_id = 2;
+  optional MemberId member_id = 3;
+}
+
+message GetMemberResponse {
+  optional Member member = 1;
+}
+
+message GetMembersRequest {
+  optional MemberId agent_id = 1;
+  optional uint64 club_id = 2;
+  optional uint64 continuation = 4;
+}
+
+message GetMembersResponse {
+  repeated Member member = 1;
+  optional uint64 continuation = 2;
+}
+
+message GetPlayerVariablesRequest {
+  repeated PlayerVariables player_variables = 1;
+  optional ProcessId host = 2;
+}
+
+message GetPlayerVariablesResponse {
+  repeated PlayerVariables player_variables = 1;
+}
+
+message GetStreamHistoryRequest {
+  optional MemberId agent_id = 1;
+  optional uint64 club_id = 2;
+  optional uint64 stream_id = 3;
+  optional GetEventOptions options = 4;
+}
+
+message GetStreamHistoryResponse {
+  repeated StreamMessage message = 1;
+  optional uint64 continuation = 2;
+}
+
+message GetStreamMessageRequest {
+  optional MemberId agent_id = 1;
+  optional uint64 club_id = 2;
+  optional uint64 stream_id = 3;
+  optional MessageId message_id = 4;
+}
+
+message GetStreamMessageResponse {
+  optional StreamMessage message = 1;
+}
+
+message GetStreamRequest {
+  optional MemberId agent_id = 1;
+  optional uint64 club_id = 2;
+  optional uint64 stream_id = 3;
+}
+
+message GetStreamResponse {
+  optional Stream stream = 1;
+}
+
+message GetStreamVoiceTokenRequest {
+  optional MemberId agent_id = 1;
+  optional uint64 club_id = 2;
+  optional uint64 stream_id = 3;
+  optional uint32 version = 4;
+}
+
+message GetStreamVoiceTokenResponse {
+  optional string channel_uri = 1;
+  optional VoiceCredentials credentials = 2;
+}
+
+message GetStreamsRequest {
+  optional MemberId agent_id = 1;
+  optional uint64 club_id = 2;
+  optional uint64 continuation = 3;
+}
+
+message GetStreamsResponse {
+  repeated Stream stream = 1;
+  repeated StreamView view = 2;
+  optional uint64 continuation = 3;
+}
+
+message GetSuggestionRequest {
+  optional MemberId agent_id = 1;
+  optional uint64 club_id = 2;
+  optional fixed64 suggestion_id = 3;
+}
+
+message GetSuggestionResponse {
+  optional ClubSuggestion suggestion = 1;
+}
+
+message GetSuggestionsRequest {
+  optional MemberId agent_id = 1;
+  optional uint64 club_id = 2;
+  optional uint64 continuation = 3;
+}
+
+message GetSuggestionsResponse {
+  repeated ClubSuggestion suggestion = 1;
+  optional uint64 continuation = 2;
+}
+
+message GetTicketRequest {
+  optional MemberId agent_id = 1;
+  optional string ticket_id = 3;
+}
+
+message GetTicketResponse {
+  optional ClubTicket ticket = 1;
+}
+
+message GetTicketsRequest {
+  optional MemberId agent_id = 1;
+  optional uint64 club_id = 2;
+  optional uint64 continuation = 3;
+}
+
+message GetTicketsResponse {
+  repeated ClubTicket ticket = 1;
+  optional uint64 continuation = 2;
+}
+
+message IgrAddress {
+  optional string client_address = 1;
+  optional uint32 region = 2;
+}
+
+message Invitation {
+  required fixed64 id = 1;
+  required Identity inviter_identity = 2;
+  required Identity invitee_identity = 3;
+  optional string inviter_name = 4;
+  optional string invitee_name = 5;
+  optional string invitation_message = 6;
+  optional uint64 creation_time = 7;
+  optional uint64 expiration_time = 8;
+}
+
+message KafkaHeader {
+  optional fixed32 service_hash = 1;
+  optional uint32 method_id = 2;
+  optional uint32 token = 3;
+  optional uint64 object_id = 4;
+  optional uint32 size = 5;
+  optional uint32 status = 6;
+  optional uint64 timeout = 7;
+  optional ProcessId forward_target = 8;
+  optional string return_topic = 9;
+  optional string client_id = 11;
+}
+
+message KickFromStreamVoiceRequest {
+  optional MemberId agent_id = 1;
+  optional uint64 club_id = 2;
+  optional uint64 stream_id = 3;
+  optional MemberId target_id = 4;
+}
+
+message ListChannelsOptions {
+  optional uint32 start_index = 1;
+  optional uint32 max_results = 2;
+  optional string name = 3;
+  optional fixed32 program = 4;
+  optional fixed32 locale = 5;
+  optional uint32 capacity_full = 6;
+  required AttributeFilter attribute_filter = 7;
+  optional string channel_type = 8;
+}
+
+message LocalizedTag {
+  optional TagIdentifier tag_id = 1;
+  optional string name = 2;
+  optional string description = 3;
+}
+
+message LogonUpdateRequest {
+  required uint32 error_code = 1;
+}
+
+message MemModuleLoadRequest {
+  required ContentHandle handle = 1;
+  required bytes key = 2;
+  required bytes input = 3;
+}
+
+message MemModuleLoadResponse {
+  required bytes data = 1;
+}
+
+message MemberAccountInfo {
+  optional string battle_tag = 3;
+}
+
+message MemberAttributeAssignment {
+  optional MemberId member_id = 1;
+  repeated AttributeV2 attribute = 2;
+}
+
+message MemberRemovedAssignment {
+  optional MemberId id = 1;
+  optional ClubRemovedReason reason = 2;
+}
+
+message MemberResult {
+  optional MemberId member_id = 1;
+  optional uint32 status = 2;
+}
+
+message MemberState {
+  repeated Attribute attribute = 1;
+  repeated uint32 role = 2 [packed = true];
+  optional uint64 privileges = 3;
+  optional MemberAccountInfo info = 4;
+}
+
+message MemberStateAssignment {
+  optional MemberId member_id = 1;
+  repeated AttributeV2 attribute = 2;
+  optional PresenceLevel presence_level = 3;
+  optional bool moderator_mute = 4;
+  optional WhisperLevel whisper_level = 5;
+  optional string note = 6;
+}
+
+message MemberStateChangedNotification {
+  optional MemberId agent_id = 1;
+  optional MemberId subscriber_id = 2;
+  optional uint64 club_id = 3;
+  repeated MemberStateAssignment assignment = 4;
+}
+
+message MemberStateOptions {
+  repeated AttributeV2 attribute = 1;
+  optional PresenceLevel presence_level = 2;
+  optional bool moderator_mute = 3;
+  optional WhisperLevel whisper_level = 4;
+  optional string note = 5;
+}
+
+message MemberVoiceOptions {
+  optional uint64 stream_id = 1;
+  optional bool joined = 2;
+  optional VoiceMicrophoneState microphone = 3;
+  optional bool active = 4;
+}
+
+message MemberVoiceState {
+  optional string id = 1;
+  optional uint64 stream_id = 2;
+  optional bool joined = 3;
+  optional VoiceMicrophoneState microphone = 4;
+  optional bool active = 5;
+}
+
+message Message {
+  repeated Attribute attribute = 1;
+}
+
+message MessageFieldRestriction {
+  optional bool needed = 1;
+}
+
+message ModuleLoadRequest {
+  required ContentHandle module_handle = 1;
+  optional bytes message = 2;
+}
+
+message ModuleMessageRequest {
+  required int32 module_id = 1;
+  optional bytes message = 2;
+}
+
+message ModuleNotification {
+  optional int32 module_id = 2;
+  optional uint32 result = 3;
+}
+
+message NameGenerator {
+  repeated string names = 1;
+  repeated NameGeneratorReplacement replacements = 2;
+  repeated UniqueClubType club_types = 3;
+  repeated string locales = 4;
+}
+
+message NameGeneratorConfig {
+  repeated NameGenerator name_generators = 1;
+  optional NameGeneratorScorecard club_type_scorecard = 2;
+  optional NameGeneratorScorecard locale_scorecard = 3;
+}
+
+message NameGeneratorReplacement {
+  optional string id = 1;
+  repeated string options = 2;
+}
+
+message NameGeneratorScorecard {
+  optional bool is_required = 1;
+  optional uint32 full_match = 2;
+  optional uint32 partial_match = 3;
+  optional uint32 partial_fallback = 4;
+  optional uint32 full_fallback = 5;
+}
+
+message PlayScheduleRestriction {
+  repeated bool play_schedule = 1;
+  optional string timezone = 2;
+}
+
+message PlayerVariables {
+  required Identity identity = 1;
+  optional double rating = 2;
+  repeated Attribute attribute = 3;
+}
+
+message PresenceChannelCreatedRequest {
+  required EntityId id = 1;
+  optional EntityId game_account_id = 3;
+  optional EntityId account_id = 4;
+  optional ProcessId host = 5;
+}
+
+message ProtocolAlias {
+  required string server_service_name = 1;
+  required string client_service_name = 2;
+}
+
+message RPCMeterConfig {
+  repeated RPCMethodConfig method = 1;
+  optional uint32 income_per_second = 2;
+  optional uint32 initial_balance = 3;
+  optional uint32 cap_balance = 4;
+  optional float startup_period = 5;
+}
+
+message RPCMethodConfig {
+  optional string service_name = 1;
+  optional string method_name = 2;
+  optional uint32 fixed_call_cost = 3;
+  optional uint32 fixed_packet_size = 4;
+  optional float variable_multiplier = 5;
+  optional float multiplier = 6;
+  optional uint32 rate_limit_count = 7;
+  optional uint32 rate_limit_seconds = 8;
+  optional uint32 max_packet_size = 9;
+  optional uint32 max_encoded_size = 10;
+  optional float timeout = 11;
+  optional uint32 cap_balance = 12;
+  optional float income_per_second = 13;
+  optional uint32 service_hash = 14;
+  optional uint32 method_id = 15;
+}
+
+message RedeemTicketRequest {
+  optional MemberId agent_id = 1;
+  optional string ticket_id = 3;
+}
+
+message RemoveBanRequest {
+  optional MemberId agent_id = 1;
+  optional uint64 club_id = 2;
+  optional MemberId target_id = 3;
+}
+
+message RemoveMemberOptions {
+  optional MemberId id = 1;
+  optional ClubRemovedReason reason = 2;
+}
+
+message RepeatedFieldRestriction {
+  optional UnsignedIntRange size = 1;
+  optional bool unique = 2;
+  oneof type {
+    SignedFieldRestriction signed = 3;
+    UnsignedFieldRestriction unsigned = 4;
+    FloatFieldRestriction float = 5;
+    StringFieldRestriction string = 6;
+    EntityIdRestriction entity_id = 7;
+    StringFieldRestriction bytes = 8;
+  }
+}
+
+message ResolveAccountRequest {
+  optional AccountReference ref = 1;
+  optional bool fetch_id = 12;
+}
+
+message RoleOptions {
+  optional MemberId member_id = 1;
+  repeated uint32 role = 2 [packed = true];
+}
+
+message SDKFieldOptions {
+  optional bool deprecated_32_bit = 4;
+}
+
+message SDKFileOptions {
+  optional bool excluded_from_sdk = 1;
+  optional bool deprecated_32_bit = 2;
+}
+
+message SDKServiceOptions {
+  optional bool inbound = 1;
+  optional bool outbound = 2;
+  optional bool use_client_id = 3;
+  optional bool deprecated_32_bit = 4;
+  optional bool obsolete = 5;
+}
+
+message SemanticVersion {
+  optional uint32 major_version = 1;
+  optional uint32 minor_version = 2;
+  optional uint32 patch_version = 3;
+  optional string version_string = 4;
+}
+
+message ServerRequest {
+  repeated Attribute attribute = 1;
+  required fixed32 program = 2;
+  optional ProcessId host = 3;
+}
+
+message ServerResponse {
+  repeated Attribute attribute = 1;
+}
+
+message ServerStateChangeRequest {
+  required uint32 state = 1;
+  required uint64 event_time = 2;
+}
+
+message ServiceAliases {
+  repeated ProtocolAlias protocol_alias = 1;
+}
+
+message SetBroadcastOptions {
+  optional string content = 1;
+}
+
+message SetMessagePinnedRequest {
+  optional MemberId agent_id = 1;
+  optional uint64 club_id = 2;
+  optional uint64 stream_id = 3;
+}
+
+message SetStreamFocusRequest {
+  optional MemberId agent_id = 1;
+  optional uint64 club_id = 2;
+  optional uint64 stream_id = 3;
+  optional bool focus = 4;
+}
+
+message SettingsChangedNotification {
+  optional MemberId agent_id = 1;
+  optional MemberId subscriber_id = 2;
+  optional uint64 club_id = 3;
+  optional ClubSettingsAssignment assignment = 4;
+}
+
+message SignedFieldRestriction {
+  optional SignedIntRange limits = 1;
+  repeated sint64 exclude = 2;
+}
+
+message SignedIntRange {
+  optional int64 min = 1;
+  optional int64 max = 2;
+}
+
+message Span {
+  optional string trace_id = 1;
+}
+
+message Stream {
+  optional uint64 club_id = 1;
+  optional uint64 id = 2;
+  repeated AttributeV2 attribute = 3;
+  optional string name = 4;
+  optional string subject = 5;
+  optional StreamAccess access = 6;
+  optional StreamVoiceLevel voice_level = 7;
+  optional uint64 creation_time = 8;
+}
+
+message StreamAccess {
+  repeated uint32 role = 1 [packed = true];
+}
+
+message StreamAddedNotification {
+  optional MemberId agent_id = 1;
+  optional MemberId subscriber_id = 2;
+  optional uint64 club_id = 3;
+  optional Stream stream = 4;
+}
+
+message StreamAdvanceViewTime {
+  optional uint64 stream_id = 1;
+  optional uint64 view_time = 2;
+}
+
+message StreamAdvanceViewTimeNotification {
+  optional MemberId agent_id = 1;
+  optional MemberId subscriber_id = 2;
+  optional uint64 club_id = 3;
+  repeated StreamAdvanceViewTime view = 4;
+}
+
+message StreamDescription {
+  optional uint64 id = 2;
+  optional string name = 4;
+}
+
+message StreamEventTime {
+  optional uint64 stream_id = 1;
+  optional uint64 event_time = 2;
+}
+
+message StreamMentionView {
+  optional uint64 club_id = 1;
+  optional uint64 stream_id = 2;
+  optional ViewMarker marker = 3;
+}
+
+message StreamMessageAddedNotification {
+  optional MemberId agent_id = 1;
+  optional uint64 club_id = 3;
+  optional uint64 stream_id = 4;
+  optional StreamMessage message = 5;
+  optional uint32 message_origin = 6;
+}
+
+message StreamMessageUpdatedNotification {
+  optional MemberId agent_id = 1;
+  optional MemberId subscriber_id = 2;
+  optional uint64 club_id = 3;
+  optional uint64 stream_id = 4;
+  optional StreamMessage message = 5;
+}
+
+message StreamPosition {
+  repeated uint64 stream_id = 1 [packed = true];
+}
+
+message StreamRemovedNotification {
+  optional MemberId agent_id = 1;
+  optional MemberId subscriber_id = 2;
+  optional uint64 club_id = 3;
+  optional uint64 stream_id = 4;
+}
+
+message StreamSettings {
+  optional uint64 stream_id = 1;
+  optional StreamNotificationFilter filter = 2;
+}
+
+message StreamStateAssignment {
+  optional uint64 stream_id = 1;
+  repeated AttributeV2 attribute = 2;
+  optional string name = 3;
+  optional string subject = 4;
+  optional StreamAccess access = 5;
+  optional bool stream_subscription_removed = 6;
+  optional StreamVoiceLevel voice_level = 7;
+}
+
+message StreamStateChangedNotification {
+  optional MemberId agent_id = 1;
+  optional MemberId subscriber_id = 2;
+  optional uint64 club_id = 3;
+  optional uint64 stream_id = 4;
+  optional StreamStateAssignment assignment = 5;
+}
+
+message StreamStateOptions {
+  repeated AttributeV2 attribute = 1;
+  optional string name = 2;
+  optional string subject = 3;
+  optional StreamAccess access = 4;
+  optional StreamVoiceLevel voice_level = 5;
+}
+
+message StreamTypingIndicator {
+  optional MemberId author_id = 1;
+  optional TypingIndicator indicator = 2;
+  optional uint64 epoch = 3;
+}
+
+message StreamTypingIndicatorNotification {
+  optional MemberId agent_id = 1;
+  optional MemberId subscriber_id = 2;
+  optional uint64 club_id = 3;
+  optional uint64 stream_id = 4;
+  repeated StreamTypingIndicator indicator = 5;
+}
+
+message StreamUnreadIndicatorNotification {
+  optional MemberId agent_id = 1;
+  optional uint64 club_id = 3;
+  optional StreamEventTime event = 4;
+  optional StreamMessage message = 5;
+}
+
+message StreamView {
+  optional uint64 club_id = 1;
+  optional uint64 stream_id = 2;
+  optional ViewMarker marker = 3;
+}
+
+message StringFieldRestriction {
+  optional UnsignedIntRange size = 1;
+  repeated string exclude = 2;
+}
+
+message SubscribeStreamRequest {
+  optional MemberId agent_id = 1;
+  optional uint64 club_id = 2;
+  repeated uint64 stream_id = 3;
+}
+
+message SubscriberId {
+  optional AccountId account = 1;
+  optional GameAccountHandle game_account = 2;
+  optional ProcessId process = 3;
+}
+
+message SubscriberReference {
+  optional uint64 object_id = 1;
+  optional EntityId entity_id = 2;
+  optional AccountFieldOptions account_options = 3;
+  optional AccountFieldTags account_tags = 4;
+  optional GameAccountFieldOptions game_account_options = 5;
+  optional GameAccountFieldTags game_account_tags = 6;
+  optional uint64 subscriber_id = 7;
+}
+
+message SubscriberStateAssignment {
+  optional MemberId member_id = 1;
+  optional bool active = 2;
+  optional MemberVoiceState voice = 3;
+}
+
+message SubscriberStateChangedNotification {
+  optional MemberId agent_id = 1;
+  optional MemberId subscriber_id = 2;
+  optional uint64 club_id = 3;
+  repeated SubscriberStateAssignment assignment = 4;
+}
+
+message SubscriberStateOptions {
+  optional MemberVoiceOptions voice = 1;
+}
+
+message Subscription {
+  repeated Target target = 1;
+  optional Identity subscriber = 2;
+  optional bool delivery_required = 3;
+}
+
+message SubscriptionUpdateRequest {
+  repeated SubscriberReference ref = 2;
+}
+
+message SubscriptionUpdateResponse {
+  repeated SubscriberReference ref = 1;
+}
+
+message SuggestionRemovedNotification {
+  optional MemberId agent_id = 1;
+  optional MemberId subscriber_id = 2;
+  optional uint64 club_id = 3;
+  optional fixed64 suggestion_id = 4;
+  optional SuggestionRemovedReason reason = 5;
+}
+
+message TagOptions {
+  optional uint32 action = 1;
+  repeated TagIdentifier tag = 2;
+}
+
+message TargetIdentity {
+  optional AccountId account = 1;
+  optional GameAccountHandle game_account = 2;
+}
+
+message UnsignedFieldRestriction {
+  optional UnsignedIntRange limits = 1;
+  repeated uint64 exclude = 2;
+}
+
+message UnsignedIntRange {
+  optional uint64 min = 1;
+  optional uint64 max = 2;
+}
+
+message UnsubscribeNotification {
+  optional MemberId agent_id = 1;
+  optional MemberId subscriber_id = 2;
+  optional uint64 club_id = 3;
+}
+
+message UnsubscribeStreamRequest {
+  optional MemberId agent_id = 1;
+  optional uint64 club_id = 2;
+  repeated uint64 stream_id = 3;
+}
+
+message UpdateClubSettingsRequest {
+  optional MemberId agent_id = 1;
+  optional uint64 club_id = 2;
+  optional ClubSettingsOptions options = 3;
+}
+
+message UpdateClubStateRequest {
+  optional MemberId agent_id = 1;
+  optional uint64 club_id = 2;
+  optional ClubStateOptions options = 3;
+}
+
+message UpdateMemberStateRequest {
+  optional MemberId agent_id = 1;
+  optional uint64 club_id = 2;
+  optional MemberId member_id = 3;
+  optional MemberStateOptions options = 5;
+}
+
+message UpdateParentalControlsAndCAISRequest {
+  optional AccountId account = 1;
+  optional ParentalControlInfo parental_control_info = 2;
+  optional string cais_id = 3;
+  optional uint64 session_start_time = 4;
+  optional uint64 start_time = 5;
+  optional uint64 end_time = 6;
+}
+
+message UpdateStreamStateRequest {
+  optional MemberId agent_id = 1;
+  optional uint64 club_id = 2;
+  optional uint64 stream_id = 3;
+  optional StreamStateOptions options = 5;
+}
+
+message UpdateSubscriberStateRequest {
+  optional MemberId agent_id = 1;
+  optional uint64 club_id = 2;
+  optional SubscriberStateOptions options = 3;
+}
+
+message VersionInfo {
+  optional uint32 number = 1;
+  optional string patch = 2;
+  optional bool is_optional = 3;
+  optional uint64 kick_time = 4;
+}
+
+message VersionInfoNotification {
+  optional VersionInfo version_info = 1;
+}
+
+message WordFilter {
+  required string type = 1;
+  required string regex = 2;
+}
+
+message WordFilters {
+  repeated WordFilter filters = 1;
+}

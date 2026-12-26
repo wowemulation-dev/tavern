@@ -215,7 +215,10 @@ class Build:
                 })
 
     def _add_msg(self, pkg, m):
-        self.messages.setdefault(m.name, []).append(m)
+        # Only BGS wire messages; imported google.protobuf descriptor and
+        # option files are not part of the BGS protocol surface.
+        if pkg.startswith("bgs.protocol"):
+            self.messages.setdefault(m.name, []).append(m)
         for nested in m.nested_type:
             self._add_msg(pkg, nested)
 
@@ -490,6 +493,70 @@ def print_service_map(builds):
         print(f"| `{short}` | `{fnv1a_32(dn):08X}` | " + " | ".join(cells) + " |")
 
 
+def check_message_coverage(builds, tm):
+    """Every client BGS message name must have a tavern counterpart."""
+    print("== message coverage ==")
+    tnames = set(tm)
+    client_names = set()
+    missing = {}
+    for bn, b in builds.items():
+        for name in b.messages:
+            client_names.add(name)
+            if not (name_candidates(name) & tnames):
+                missing.setdefault(name, set()).add(bn)
+    for name in sorted(missing):
+        print(f"FAIL missing tavern message: {name} ({len(missing[name])} builds)")
+    covered = len(client_names) - len(missing)
+    print(f"client BGS message names: {len(client_names)}; covered: {covered}; "
+          f"missing: {len(missing)}")
+    return len(missing)
+
+
+def check_service_dispatch(builds):
+    """Every client BGS service hash must have a dispatch reference."""
+    print("== service dispatch ==")
+    sh_src = open(os.path.join(TAVERN, "crates/tavern-bgs/src/service_hash.rs")).read()
+    consts = {}
+    for m in re.finditer(r"pub const (\w+): u32 = 0x([0-9A-Fa-f]+);", sh_src):
+        consts.setdefault(int(m.group(2), 16), []).append(m.group(1))
+    main_src = open(os.path.join(TAVERN, "bin/bgs-server/src/main.rs")).read()
+    client_hashes = {}
+    for bn, b in builds.items():
+        for s in b.services:
+            if s["hash"]:
+                client_hashes.setdefault(s["hash"], set()).add(bn)
+    implemented = known = 0
+    failures = 0
+    for h in sorted(client_hashes):
+        names = consts.get(h, [])
+        if not names:
+            print(f"FAIL no service_hash constant for 0x{h:08X}")
+            failures += 1
+            continue
+        hits = []
+        for name in names:
+            token = "service_hash::" + name
+            start = 0
+            while True:
+                i = main_src.find(token, start)
+                if i < 0:
+                    break
+                hits.append(i)
+                start = i + len(token)
+        if not hits:
+            print(f"FAIL no dispatch reference for 0x{h:08X} ({names[0]})")
+            failures += 1
+            continue
+        is_known = all("not implemented" in main_src[max(0, i - 500):i + 500] for i in hits)
+        if is_known:
+            known += 1
+        else:
+            implemented += 1
+    print(f"services: {len(client_hashes)}; implemented: {implemented}; "
+          f"known-not-implemented: {known}; dispatch failures: {failures}")
+    return failures
+
+
 def main():
     tmp = tempfile.mkdtemp(prefix="tavern-proto-verify-")
     builds = load_builds(tmp)
@@ -502,6 +569,8 @@ def main():
     failures += check_service_hashes(builds)
     failures += check_method_ids(builds)
     failures += check_messages(builds, tm)
+    failures += check_message_coverage(builds, tm)
+    failures += check_service_dispatch(builds)
     failures += check_realm_tuples(builds)
     failures += check_dialects(builds)
     missing = check_coverage(builds)

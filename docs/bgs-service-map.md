@@ -198,3 +198,7 @@ table (only code references to `.proto` names).
   `report.v2.ReportService` `0x3A4218FB` and the 12 desktop-only ones were
   added in PLAN §E1). Gap detail in
   [branch-verification.md](branch-verification.md) §6.
+- **Message coverage:** all 650 distinct client BGS message simple names
+  are covered by `crates/tavern-bgs/proto/bgs.proto` (740 messages
+  including collision aliases); `dev/verify_bgs_protos.py` reports
+  650/650 covered, 0 missing, 46/46 services dispatched.
