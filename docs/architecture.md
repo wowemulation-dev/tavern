@@ -457,7 +457,7 @@ management. The full API-group inventory, with the scope decision for each:
 | Profile / settings | `profile.settings:read/write`, `ProfileService` | post-MVP |
 | Data-sharing consent | GDPR consent flow | post-MVP |
 | Agent HTTP API | localhost install/update/launch RPC (`/game`, `/install`, …) | post-MVP (bypassed when launching the client directly) |
-| Social | friends, presence, chat, clubs | post-MVP |
+| Social | friends, presence, chat, clubs | Implemented at descriptor level in PLAN §E3 (in-memory state; see `docs/bgs-service-map.md`); capture verification pending |
 
 The entitlement check is the only commerce surface that gates play, and only
 when a client launches through the desktop app. A retired WoW Classic build

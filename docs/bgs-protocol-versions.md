@@ -4,11 +4,12 @@
 > against a live 1.13.2 client. 1.14.x through 1.15.8 and 5.5.3 speak the same
 > dialect but are untested end to end. Known v1 method drift is listed under
 > [v1 method deltas](#v1-method-deltas). The v2 **game client** dialect
-> (1.15.9, 1.60.1, 5.5.4) has a descriptor-based implementation landed
-> (commits `b64011f`, `53b38ef`, `01d6af9`, `e2379bb`) but is not live-verified
-> and still has protocol gaps listed in [`PLAN.md`](../PLAN.md) §A. The v2
-> **desktop app** dialect is partially implemented and has its own session
-> service, tracked in `PLAN.md` §B.
+> (1.15.9, 1.60.1, 5.5.4) and the v2 **desktop app** dialect have
+> descriptor-based implementations (all 46 BGS services covered, 650/650
+> BGS messages modeled, `dev/verify_bgs_protos.py` 0 failures) but remain
+> capture-unverified; remaining capture-dependent items are in
+> [`PLAN.md`](../PLAN.md) §A/D2. Per-generation service/message coverage is
+> in [`bgs-service-map.md`](bgs-service-map.md).
 >
 > Protocol facts and proof: `management/src/reverse-engineering/
 > wow-classic/bgs-dialects.md`, `v2-capture-run.md`, and the canonical

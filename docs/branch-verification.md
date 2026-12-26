@@ -160,26 +160,32 @@ All four live branches expose the same 18 services (1.15.9.71313,
 adds AccountService 99, FriendsService labels +4, FriendsListener +3). All
 18 have a constant in `service_hash.rs`.
 
+Status refreshed 2026-12-26 after PLAN §E1-E6: all 46 BGS services have a
+constant and a handler or push sender (E4 behavioral depth continues for
+voice/social network/publication/diag).
+
 | Service (hash) | Methods | Tavern status |
 | --- | --- | --- |
-| ConnectionService `0x65446991` | 7 | handlers for 1,3,5,7; sends 4 (push); no handler for 2 Bind, 6 Encrypt |
+| ConnectionService `0x65446991` | 7 | implemented (Connect, Bind, Echo, KeepAlive, Encrypt, RequestDisconnect; ForceDisconnect push) |
 | AuthenticationService v2 `0xC02F8216` | 3 | implemented (Logon, VerifyAuthToken, GenerateAuthToken) |
 | AuthenticationListener v2 `0x9DA8116B` | 4 | server pushes implemented |
 | GameUtilities v2 `0x5DBB51C2` | 2 | implemented (ProcessTask, GetAllValuesForAttribute) |
 | AccountService v2 `0x22DC2464` | 10/11 | implemented (all in 71313/71321/71317; 99 added in 71619) |
-| Resources `0xECBE75BA` | 2 | GetTitleIcons (2) handled; GetContentHandle (1) unimplemented |
-| ClubMembershipService `0x94B94786` | 7 | known, logged (not implemented) |
-| ClubMembershipListener `0x2B34597B` | 8 | known, logged (not implemented) |
-| FriendsService v2 `0x5869BE8C` | 14 (18) | known, logged (not implemented) |
-| FriendsListener v2 `0xDBC01A89` | 7 (10) | known, logged (not implemented) |
-| PresenceService v2 `0x138D200C` | 4 | known, logged (not implemented) |
-| PresenceListener v2 `0xF4729709` | 2 | known, logged (not implemented) |
-| WhisperService v2 `0xFEE1AA14` | 7 | known, logged (not implemented) |
-| WhisperListener v2 `0x62615E21` | 6 | known, logged (not implemented) |
-| NotificationService v2 `0xF8E1EB98` | 1 | known, logged (not implemented) |
-| BlockListService `0x8E8F5FB0` | 7 | known, logged (not implemented) |
-| BlockListListener `0xB5DD8A75` | 2 | known, logged (not implemented) |
-| ReportService v3 `0xC341E463` | 1 | known, logged (not implemented) |
+| Resources `0xECBE75BA` | 2 | implemented (GetTitleIcons empty list; GetContentHandle empty handle) |
+| ClubMembershipService `0x94B94786` | 7 | implemented (in-memory membership state/settings/mentions) |
+| ClubMembershipListener `0x2B34597B` | 8 | implemented (push sender; inbound ignored) |
+| FriendsService v2 `0x5869BE8C` | 14 (18) | implemented (in-memory; invitation/friend/label methods) |
+| FriendsListener v2 `0xDBC01A89` | 7 (10) | implemented (push sender) |
+| PresenceService v2 `0x138D200C` | 4 | implemented (in-memory fields + subscriptions) |
+| PresenceListener v2 `0xF4729709` | 2 | implemented (push sender) |
+| WhisperService v2 `0xFEE1AA14` | 7 | implemented (in-memory history + view markers) |
+| WhisperListener v2 `0x62615E21` | 6 | implemented (push sender) |
+| NotificationService v2 `0xF8E1EB98` | 1 | implemented (SendNotification -> target listener) |
+| BlockListService `0x8E8F5FB0` | 7 | implemented (in-memory persistent + session blocks) |
+| BlockListListener `0xB5DD8A75` | 2 | implemented (push sender) |
+| ReportService v3 `0xC341E463` | 1 | implemented (decode/log/NoData) |
+| ReportService v1/v2-legacy, UserManager, Presence v1 | 2/1/7-8 | implemented in PLAN §E3 |
+| Desktop-only (`channel v2` x4, `sns` x2, `voice`, `recent_players` x2, `diag`, `publication`, `notification_listener`) | 23/11/3/4/4/1/2/5/2/3/1/1 | implemented (channel/club in-memory; others empty-state/acknowledgements) |
 
 Gaps found by the coverage check:
 
@@ -204,8 +210,8 @@ extension protos).
 - **No missing service constant in the four live branches.**
 - **v1 game builds**: `bnet.protocol.report.v2.ReportService` `0x3A4218FB`
   (1 method, SubmitReport) exists in all 22 v1 builds. **Fixed in PLAN §E1**:
-  constant `REPORT_SERVICE_V2_LEGACY` added and routed to the known-v1 arm
-  (still not implemented, logged instead of "unknown service").
+  constant `REPORT_SERVICE_V2_LEGACY` added and routed to the known-v1 arm;
+  implemented in PLAN §E3 (decode/log/NoData).
 - **Desktop bna 2.50.6**: 12 desktop-only services had no Tavern constant —
   `bnet.protocol.channel.v2.ChannelService` `0x798D39D1` (23 methods),
   `ChannelListener` `0x1AE52686` (11), `channel.v2.membership.
@@ -216,16 +222,15 @@ extension protos).
   (5), `RecentPlayersListener` `0xC20832AF` (2), `diag.DiagService`
   `0xB96F5297` (3), `publication.v2.PublicationListener` `0x9E8758D9` (1),
   `notification.v2.NotificationListener` `0x2362BECD` (1). **Fixed in PLAN
-  §E1**: all 12 constants and the known-desktop arm were added (still not
-  implemented).
-- Method-level gaps inside implemented services: ConnectionService Bind (2)
-  and Encrypt (6); Resources GetContentHandle (1); v1 AccountService
-  Subscribe (25)/Unsubscribe (26) are stubs (wire-identical to NoData);
-  everything else in the shipped handlers is covered.
+  §E1**: all 12 constants and the known-desktop arm were added; all are
+  implemented in PLAN §E3/E4.
+- Method-level gaps inside implemented services are closed in PLAN §E3
+  item 5 (ConnectionService Bind/Encrypt, Resources GetContentHandle, v1
+  AccountService Subscribe/Unsubscribe explicit NoData arms).
 
-None of the unhandled services is required for login, realm list, or realm
-join; they are the social/chat/club/desktop features tracked as
-"not implemented".
+All 46 BGS services now have a handler or push sender; remaining E4 work is
+behavioral depth for services with no backend/provider, plus the postponed
+capture-dependent items in PLAN §A/D2.
 
 ## 7. Findings ledger
 
