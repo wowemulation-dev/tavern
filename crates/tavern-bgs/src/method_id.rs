@@ -223,6 +223,63 @@ pub mod user_manager_notify {
     pub const ON_RECENT_PLAYERS_REMOVED: u32 = 12;
 }
 
+/// ChannelService v2 (0x798D39D1) — desktop app (G6).
+pub mod channel {
+    pub const CREATE_CHANNEL: u32 = 2;
+    pub const DISSOLVE_CHANNEL: u32 = 3;
+    pub const GET_CHANNEL: u32 = 4;
+    pub const GET_PUBLIC_CHANNEL_TYPES: u32 = 5;
+    pub const FIND_CHANNEL: u32 = 6;
+    pub const SUBSCRIBE: u32 = 10;
+    pub const UNSUBSCRIBE: u32 = 11;
+    pub const SET_ATTRIBUTE: u32 = 21;
+    pub const SET_PRIVACY_LEVEL: u32 = 22;
+    pub const SEND_MESSAGE: u32 = 23;
+    pub const SET_TYPING_INDICATOR: u32 = 24;
+    pub const JOIN: u32 = 30;
+    pub const LEAVE: u32 = 31;
+    pub const KICK: u32 = 32;
+    pub const SET_MEMBER_ATTRIBUTE: u32 = 40;
+    pub const ASSIGN_ROLE: u32 = 41;
+    pub const UNASSIGN_ROLE: u32 = 42;
+    pub const SEND_INVITATION: u32 = 50;
+    pub const ACCEPT_INVITATION: u32 = 51;
+    pub const DECLINE_INVITATION: u32 = 52;
+    pub const REVOKE_INVITATION: u32 = 53;
+    pub const SEND_SUGGESTION: u32 = 60;
+    pub const GET_JOIN_VOICE_TOKEN: u32 = 70;
+}
+
+/// ChannelListener v2 (0x1AE52686) — desktop pushes (S→C), G6.
+pub mod channel_listener {
+    pub const ON_MEMBER_ADDED: u32 = 3;
+    pub const ON_MEMBER_REMOVED: u32 = 4;
+    pub const ON_MEMBER_ATTRIBUTE_CHANGED: u32 = 5;
+    pub const ON_MEMBER_ROLE_CHANGED: u32 = 6;
+    pub const ON_SEND_MESSAGE: u32 = 10;
+    pub const ON_TYPING_INDICATOR: u32 = 11;
+    pub const ON_ATTRIBUTE_CHANGED: u32 = 16;
+    pub const ON_PRIVACY_LEVEL_CHANGED: u32 = 17;
+    pub const ON_INVITATION_ADDED: u32 = 18;
+    pub const ON_INVITATION_REMOVED: u32 = 19;
+    pub const ON_SUGGESTION_ADDED: u32 = 20;
+}
+
+/// ChannelMembershipService v2 (0x7E525E99) — desktop app (G6).
+pub mod channel_membership {
+    pub const SUBSCRIBE: u32 = 1;
+    pub const UNSUBSCRIBE: u32 = 2;
+    pub const GET_STATE: u32 = 3;
+}
+
+/// ChannelMembershipListener v2 (0x018007BE) — desktop pushes (S→C), G6.
+pub mod channel_membership_listener {
+    pub const ON_CHANNEL_ADDED: u32 = 1;
+    pub const ON_CHANNEL_REMOVED: u32 = 2;
+    pub const ON_RECEIVED_INVITATION_ADDED: u32 = 3;
+    pub const ON_RECEIVED_INVITATION_REMOVED: u32 = 4;
+}
+
 /// ClubMembershipService (0x94B94786) — all client generations (G0-G6).
 pub mod club_membership {
     pub const SUBSCRIBE: u32 = 1;

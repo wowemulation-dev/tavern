@@ -656,12 +656,12 @@ the capture checklist live in `docs/client-testing.md` §9.
 
 ## E. Full service coverage (all clients and desktop tools)
 
-**Status (2026-12-26): E1 landed; E3 items 1-3, presence v1, diag,
-publication, voice, social_network, recent_players and club_membership
-landed.** E2, E4-E6 open; channel v2 remains in E3 item 4. Source of truth:
+**Status (2026-12-26): E1 landed; E3 all 46 BGS services landed (channel
+v2 closed the last group).** E2, E4-E6 open (E3 item 5 method-level gaps
+remain). Source of truth:
 [`docs/bgs-service-map.md`](../docs/bgs-service-map.md) — 7 generations
 (35 descriptor trees), 46 BGS services, 992 distinct BGS messages in the
-union (Tavern's `bgs.proto` has 440; 315 client simple names still
+union (Tavern's `bgs.proto` has 513; 260 client simple names still
 unmatched).
 
 **Scope (2026-12-26):** only network services on Battle.net / Blizzard
@@ -685,8 +685,8 @@ to:
 - agent (2.42.2.9922) — no BGS services; its remaining remote services are
   Nydus/telemetry (TACT/CDN is out of scope, cascette-rs).
 
-Coverage today: 42 BGS services implemented, 4 known-not-implemented (since
-E1), 0 missing constants; remote endpoints E5 not yet implemented except the
+Coverage today: 46 BGS services implemented, 0 known-not-implemented, 0
+missing constants; remote endpoints E5 not yet implemented except the
 BGS/OAuth/account logins.
 
 ### E1. Service registry — all 46 BGS service hashes — landed 2026-12-26
@@ -713,12 +713,13 @@ BGS/OAuth/account logins.
 
 - Import the missing message definitions per service and generation from the
   client descriptors (desktop 610 messages; G5 505; G0 435; union 992
-  package-qualified / 685 distinct simple names; 315 simple names absent
+  package-qualified / 685 distinct simple names; 260 simple names absent
   from Tavern — presence v2's 20 messages, friends v2's 51, friends v1's
   30, whisper v2's 25 (plus shared message/event/embed types),
   notification v2's 5, block_list v1's 13, report's 20, user_manager v1's
   13, presence v1's 19, diag/publication/voice's 17, sns/recent_players'
-  23 and club_membership closure's 40 added in the E3 slices). Keep the
+  23, club_membership closure's 40 and channel v2 closure's 73 added in
+  the E3 slices). Keep the
   v1/v2 naming convention (`V2`/`V3` suffix for successive simple-name
   collisions; the verifier strips any trailing V-number suffix)
   and per-build validation via `dev/verify_bgs_protos.py`.
@@ -727,8 +728,9 @@ BGS/OAuth/account logins.
 
 ### E3. Game-client service implementations
 
-Implement the 4 known-not-implemented BGS services across their generations
-(method tables in `docs/bgs-service-map.md`). Suggested order:
+All 46 BGS services now have a handler or push sender. Remaining E3 work
+is item 5 (method-level gaps in implemented services); method tables are
+in `docs/bgs-service-map.md`. Suggested order:
 
 1. ~~Presence v2 (`PresenceService`/`PresenceListener`, G4-G6) — required by
    the desktop/bna login state machine
@@ -834,8 +836,20 @@ Implement the 4 known-not-implemented BGS services across their generations
    (`0x94B94786`) handlers 1-7 return empty ClubMembershipState / no
    stream mentions / NoData; `ClubMembershipListener` (`0x2B34597B`)
    messages are defined and inbound frames are ignored (no club backend or
-   outgoing pushes). Open: channel v2 (4 desktop services); full club
-   message coverage beyond the membership closure remains part of E2.
+   outgoing pushes).
+   **Channel v2 landed 2026-12-26**: 73 new messages + RoleState +
+   ChannelRemovedReason/PrivacyLevelV2 enums (82-message closure of the
+   four services, reusing 9 existing shared messages); colliding names use
+   next free V-number suffixes (including V6/V7/V8 for subscribe requests and
+   responses across channel and channel_membership packages);
+   `ChannelService` (`0x798D39D1`) handlers 2-70 return empty GetChannel/
+   GetPublicChannelTypes/Subscribe/GetJoinVoiceToken responses and NoData
+   for mutations, `ChannelListener` (`0x1AE52686`) inbound ignored;
+   `ChannelMembershipService` (`0x7E525E99`) 1-3 return empty
+   ChannelMembershipState/NoData, `ChannelMembershipListener` (`0x018007BE`)
+   inbound ignored (no channel backend or outgoing pushes). Open: E3 item 5
+   method-level gaps; full club/channel message coverage beyond the
+   service closures remains part of E2.
 5. Close method-level gaps in implemented services: ConnectionService Bind
    (2) / Encrypt (6), Resources GetContentHandle (1), AccountService
    Subscribe (25) / Unsubscribe (26) stubs.
@@ -846,12 +860,12 @@ and storage per service before implementing.
 
 ### E4. Desktop app (bna) service parity
 
-- All 32 G6 BGS services: currently 8 implemented, 12 known, 12
-  desktop-only (registered in E1). Implement the desktop-only services
-  (channel v2 x4, sns x2, voice, recent players x2, diag, publication,
-  notification listener) plus the shared v2 social set already listed in
-  E3. Session game-time/queue listener pushes (methods 4/5/6) are already
-  defined.
+- All 32 G6 BGS services: every service now has a Tavern handler or
+  push sender (E1-E3); the desktop-only services return empty/default
+  state where no desktop backend exists (channel v2 x4, club membership,
+  voice, social network, recent players, diag, publication). Session
+  game-time/queue listener pushes (methods 4/5/6) are already defined.
+  Remaining desktop work is behavioral depth, not service coverage.
 - `bna.rpc` internal services (18 services, integer service ids /
   `RpcMessage` envelope; management `bna-rpc-internal-services.md`) are
   local UI/core IPC — **out of scope** per the scope rule above.

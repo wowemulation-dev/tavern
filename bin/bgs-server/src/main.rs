@@ -31,24 +31,25 @@ use tavern_bgs::{
     BatchUnsubscribeRequest, BatchUnsubscribeRequestV2, BlockListState, BlockPlayerRequest,
     BlockPlayerRequestV2, BlockedPlayer, BlockedPlayerAddedNotification,
     BlockedPlayerAddedNotificationV2, BlockedPlayerRemovedNotification,
-    BlockedPlayerRemovedNotificationV2, BlockedPlayerV2, ClearRecentPlayersRequest,
-    ClearRecentPlayersRequestV2, ClubMembershipState, ConnectRequest, ConnectResponse,
-    CreateChannelSttTokenRequest, CreateChannelSttTokenResponse, CreateFriendshipRequest,
-    CreateLabelRequest, CreateLabelResponse, CreateLoginCredentialsRequest,
-    CreateLoginCredentialsResponse, CreateSessionRequest, CreateSessionResponse,
-    DeclineInvitationRequest, DestroySessionRequest, DisconnectNotification, EntityId, EventOrder,
-    ExternalChallengeNotification, Field, FieldKey, FieldOperation, Friend,
+    BlockedPlayerRemovedNotificationV2, BlockedPlayerV2, ChannelMembershipState,
+    ClearRecentPlayersRequest, ClearRecentPlayersRequestV2, ClubMembershipState, ConnectRequest,
+    ConnectResponse, CreateChannelSttTokenRequest, CreateChannelSttTokenResponse,
+    CreateFriendshipRequest, CreateLabelRequest, CreateLabelResponse,
+    CreateLoginCredentialsRequest, CreateLoginCredentialsResponse, CreateSessionRequest,
+    CreateSessionResponse, DeclineInvitationRequest, DestroySessionRequest, DisconnectNotification,
+    EntityId, EventOrder, ExternalChallengeNotification, Field, FieldKey, FieldOperation, Friend,
     FriendAddedNotification, FriendNotification, FriendOfFriend, FriendOfFriendV2,
     FriendRemovedNotification, FriendStateAssignment, FriendV2, GameAccountHandle,
     GameAccountHandleV2, GameAccountList, GameAccountState, GameLevelInfo, GameSessionInfo,
     GameStatus, GameTimeInfo, GenerateAuthTokenResponse, GetAccountStateResponse,
-    GetFacebookAccountLinkStatusRequest, GetFacebookAccountLinkStatusResponse,
+    GetChannelResponse, GetFacebookAccountLinkStatusRequest, GetFacebookAccountLinkStatusResponse,
     GetFacebookAuthCodeRequest, GetFacebookAuthCodeResponse, GetFacebookBnetFriendsRequest,
     GetFacebookSettingsRequest, GetFacebookSettingsResponse, GetFriendListRequest,
     GetFriendListResponse, GetFriendsResponse, GetGameAccountStateResponse,
-    GetGameSessionInfoResponse, GetGameTimeRemainingInfoResponse, GetLabelsResponse,
-    GetLicensesResponse, GetReceivedInvitationsResponse, GetSentInvitationsResponse,
-    GetStateRequest, GetStateRequestV2, GetStateResponse, GetStateResponseV2, GetStateResponseV3,
+    GetGameSessionInfoResponse, GetGameTimeRemainingInfoResponse, GetJoinVoiceTokenResponse,
+    GetLabelsResponse, GetLicensesResponse, GetPublicChannelTypesResponse,
+    GetReceivedInvitationsResponse, GetSentInvitationsResponse, GetStateRequest, GetStateRequestV2,
+    GetStateResponse, GetStateResponseV2, GetStateResponseV3, GetStateResponseV4,
     GetStreamMentionsResponse, GetVarRequest, GetVarResponse, GetWhisperHistoryRequest,
     GetWhisperHistoryResponse, Header, Identity, IgnoreInvitationRequest,
     IgnoreInvitationRequestV2, InvitationNotification, IsFriendRequest, IsFriendResponse, Label,
@@ -74,13 +75,14 @@ use tavern_bgs::{
     SessionVariables, SetTypingIndicatorRequest, SetVarRequest, StateChangedNotification,
     SubmitReportRequest, SubmitReportRequestV2, SubmitReportRequestV3, SubscribeNotification,
     SubscribeNotificationRequest, SubscribeRequestV4, SubscribeResponse, SubscribeResponseV2,
-    SubscribeResponseV3, SubscribeResponseV4, SubscribeResponseV5, SubscribeResponseV6, TitleTag,
-    TypingIndicatorNotification, UnblockPlayerAssignment, UnblockPlayerRequest,
-    UnblockPlayerRequestV2, UnsubscribeRequestV4, UpdateFriendStateNotification,
-    UpdateFriendStateNotificationV2, UpdateFriendStateRequest, UpdateFriendStateRequestV2,
-    UpdateRequest, UpdateRequestV2, UserDescriptionV2, VerifyAuthTokenRequest,
-    VerifyWebCredentialsRequest, ViewFriendsRequest, ViewFriendsRequestV2, ViewFriendsResponse,
-    ViewFriendsResponseV2, ViewMarker, Whisper, WhisperNotification, WhisperView,
+    SubscribeResponseV3, SubscribeResponseV4, SubscribeResponseV5, SubscribeResponseV6,
+    SubscribeResponseV7, SubscribeResponseV8, TitleTag, TypingIndicatorNotification,
+    UnblockPlayerAssignment, UnblockPlayerRequest, UnblockPlayerRequestV2, UnsubscribeRequestV4,
+    UpdateFriendStateNotification, UpdateFriendStateNotificationV2, UpdateFriendStateRequest,
+    UpdateFriendStateRequestV2, UpdateRequest, UpdateRequestV2, UserDescriptionV2,
+    VerifyAuthTokenRequest, VerifyWebCredentialsRequest, ViewFriendsRequest, ViewFriendsRequestV2,
+    ViewFriendsResponse, ViewFriendsResponseV2, ViewMarker, Whisper, WhisperNotification,
+    WhisperView,
 };
 use tokio::net::TcpListener;
 use tracing::{info, warn};
@@ -612,6 +614,30 @@ pub async fn dispatch_frame(
         service_hash::REPORT_SERVICE_V2 => {
             handle_report_v3_service(state, session, header, method_id, body).await
         }
+        // Channel — desktop app (G6).
+        service_hash::CHANNEL_SERVICE_V2 => {
+            handle_channel_service(state, session, header, method_id, body).await
+        }
+        // ChannelListener — desktop push service (S→C only).
+        service_hash::CHANNEL_LISTENER_V2 => {
+            info!(
+                session_id = %session.id,
+                method_id, "ChannelListener (S→C, ignoring)"
+            );
+            Ok(Vec::new())
+        }
+        // ChannelMembership — desktop app (G6).
+        service_hash::CHANNEL_MEMBERSHIP_SERVICE_V2 => {
+            handle_channel_membership_service(state, session, header, method_id, body).await
+        }
+        // ChannelMembershipListener — desktop push service (S→C only).
+        service_hash::CHANNEL_MEMBERSHIP_LISTENER_V2 => {
+            info!(
+                session_id = %session.id,
+                method_id, "ChannelMembershipListener (S→C, ignoring)"
+            );
+            Ok(Vec::new())
+        }
         // SocialNetwork — desktop app (G6).
         service_hash::SOCIAL_NETWORK_SERVICE_V2 => {
             handle_social_network_service(state, session, header, method_id, body).await
@@ -722,19 +748,6 @@ pub async fn dispatch_frame(
             info!(
                 session_id = %session.id,
                 method_id, service_hash, "known v2 service (not implemented)"
-            );
-            Ok(Vec::new())
-        }
-        // Known v2 desktop-only services — present only in the bna desktop
-        // app (channel, sns, voice, recent players, diag, publication,
-        // notification listener). Log instead of "unknown service".
-        service_hash::CHANNEL_SERVICE_V2
-        | service_hash::CHANNEL_LISTENER_V2
-        | service_hash::CHANNEL_MEMBERSHIP_SERVICE_V2
-        | service_hash::CHANNEL_MEMBERSHIP_LISTENER_V2 => {
-            info!(
-                session_id = %session.id,
-                method_id, service_hash, "known v2 desktop service (not implemented)"
             );
             Ok(Vec::new())
         }
@@ -4858,6 +4871,147 @@ async fn handle_friends_v1_service(
         }
         _ => {
             info!(session_id = %session.id, method_id, "unknown friends v1 method");
+            Ok(Vec::new())
+        }
+    }
+}
+
+// --- Channel v2 and ChannelMembership v2 (desktop app) ---
+
+/// ChannelService v2 dispatch (`0x798D39D1`, G6).
+///
+/// No channel backend is configured: GetChannel, GetPublicChannelTypes,
+/// Subscribe, and GetJoinVoiceToken return empty responses; all mutation
+/// methods acknowledge with NoData.
+async fn handle_channel_service(
+    _state: &Arc<BgsState>,
+    session: &mut BgsSession,
+    header: &Header,
+    method_id: u32,
+    body: Option<&[u8]>,
+) -> anyhow::Result<Vec<Bytes>> {
+    if header.is_response.unwrap_or(false) {
+        return Ok(Vec::new());
+    }
+    let resp_header = Header {
+        service_id: header.service_id,
+        method_id: header.method_id,
+        token: header.token,
+        service_hash: header.service_hash,
+        is_response: Some(true),
+        status: Some(0),
+        ..Default::default()
+    };
+    let _ = body;
+    match method_id {
+        method_id::channel::GET_CHANNEL => {
+            let resp = GetChannelResponse::default();
+            Ok(vec![serialize_frame(
+                &resp_header,
+                Some(&resp.encode_to_vec()),
+            )?])
+        }
+        method_id::channel::GET_PUBLIC_CHANNEL_TYPES => {
+            let resp = GetPublicChannelTypesResponse::default();
+            Ok(vec![serialize_frame(
+                &resp_header,
+                Some(&resp.encode_to_vec()),
+            )?])
+        }
+        method_id::channel::SUBSCRIBE => {
+            let resp = SubscribeResponseV7::default();
+            Ok(vec![serialize_frame(
+                &resp_header,
+                Some(&resp.encode_to_vec()),
+            )?])
+        }
+        method_id::channel::GET_JOIN_VOICE_TOKEN => {
+            let resp = GetJoinVoiceTokenResponse::default();
+            Ok(vec![serialize_frame(
+                &resp_header,
+                Some(&resp.encode_to_vec()),
+            )?])
+        }
+        method_id::channel::CREATE_CHANNEL
+        | method_id::channel::DISSOLVE_CHANNEL
+        | method_id::channel::FIND_CHANNEL
+        | method_id::channel::UNSUBSCRIBE
+        | method_id::channel::SET_ATTRIBUTE
+        | method_id::channel::SET_PRIVACY_LEVEL
+        | method_id::channel::SEND_MESSAGE
+        | method_id::channel::SET_TYPING_INDICATOR
+        | method_id::channel::JOIN
+        | method_id::channel::LEAVE
+        | method_id::channel::KICK
+        | method_id::channel::SET_MEMBER_ATTRIBUTE
+        | method_id::channel::ASSIGN_ROLE
+        | method_id::channel::UNASSIGN_ROLE
+        | method_id::channel::SEND_INVITATION
+        | method_id::channel::ACCEPT_INVITATION
+        | method_id::channel::DECLINE_INVITATION
+        | method_id::channel::REVOKE_INVITATION
+        | method_id::channel::SEND_SUGGESTION => Ok(vec![serialize_frame(&resp_header, None)?]),
+        _ => {
+            info!(
+                session_id = %session.id,
+                method_id, "unknown channel method"
+            );
+            Ok(Vec::new())
+        }
+    }
+}
+
+/// ChannelMembershipService v2 dispatch (`0x7E525E99`, G6).
+///
+/// No channel backend: Subscribe and GetState return an empty
+/// ChannelMembershipState; Unsubscribe acknowledges with NoData.
+async fn handle_channel_membership_service(
+    _state: &Arc<BgsState>,
+    session: &mut BgsSession,
+    header: &Header,
+    method_id: u32,
+    body: Option<&[u8]>,
+) -> anyhow::Result<Vec<Bytes>> {
+    if header.is_response.unwrap_or(false) {
+        return Ok(Vec::new());
+    }
+    let resp_header = Header {
+        service_id: header.service_id,
+        method_id: header.method_id,
+        token: header.token,
+        service_hash: header.service_hash,
+        is_response: Some(true),
+        status: Some(0),
+        ..Default::default()
+    };
+    let _ = body;
+    match method_id {
+        method_id::channel_membership::SUBSCRIBE => {
+            let resp = SubscribeResponseV8 {
+                state: Some(ChannelMembershipState::default()),
+            };
+            Ok(vec![serialize_frame(
+                &resp_header,
+                Some(&resp.encode_to_vec()),
+            )?])
+        }
+        method_id::channel_membership::GET_STATE => {
+            let resp = GetStateResponseV4 {
+                state: Some(ChannelMembershipState::default()),
+            };
+            Ok(vec![serialize_frame(
+                &resp_header,
+                Some(&resp.encode_to_vec()),
+            )?])
+        }
+        method_id::channel_membership::UNSUBSCRIBE => {
+            Ok(vec![serialize_frame(&resp_header, None)?])
+        }
+        _ => {
+            info!(
+                session_id = %session.id,
+                method_id, "unknown channel_membership method"
+            );
             Ok(Vec::new())
         }
     }
@@ -9287,5 +9441,183 @@ mod tests {
             .await
             .unwrap();
         assert!(frames.is_empty());
+    }
+    /// Channel v2 and ChannelMembership v2 acknowledgements plus listener
+    /// hashes ignored on inbound frames.
+    #[tokio::test]
+    async fn channel_and_channel_membership_flow() {
+        let state = session_test_state();
+        let mut session = BgsSession::new("sess-chan".to_string(), Transport::WebSocket);
+        session._account_id = Some(42);
+        let chan_header = |method: u32| Header {
+            service_id: 1,
+            method_id: Some(method),
+            token: 0,
+            service_hash: Some(service_hash::CHANNEL_SERVICE_V2),
+            is_response: Some(false),
+            ..Default::default()
+        };
+
+        let frames = handle_channel_service(
+            &state,
+            &mut session,
+            &chan_header(method_id::channel::GET_CHANNEL),
+            method_id::channel::GET_CHANNEL,
+            None,
+        )
+        .await
+        .unwrap();
+        let mut buf = BytesMut::from(frames[0].as_ref());
+        let parsed = parse_frame(&mut buf).unwrap().unwrap();
+        let resp = GetChannelResponse::decode(parsed.body.unwrap_or_default()).unwrap_or_default();
+        assert!(resp.channel.is_none());
+
+        let frames = handle_channel_service(
+            &state,
+            &mut session,
+            &chan_header(method_id::channel::GET_PUBLIC_CHANNEL_TYPES),
+            method_id::channel::GET_PUBLIC_CHANNEL_TYPES,
+            None,
+        )
+        .await
+        .unwrap();
+        let mut buf = BytesMut::from(frames[0].as_ref());
+        let parsed = parse_frame(&mut buf).unwrap().unwrap();
+        let resp = GetPublicChannelTypesResponse::decode(parsed.body.unwrap_or_default())
+            .unwrap_or_default();
+        assert!(resp.channel.is_empty());
+
+        let frames = handle_channel_service(
+            &state,
+            &mut session,
+            &chan_header(method_id::channel::SUBSCRIBE),
+            method_id::channel::SUBSCRIBE,
+            None,
+        )
+        .await
+        .unwrap();
+        let mut buf = BytesMut::from(frames[0].as_ref());
+        let parsed = parse_frame(&mut buf).unwrap().unwrap();
+        let resp = SubscribeResponseV7::decode(parsed.body.unwrap_or_default()).unwrap_or_default();
+        assert!(resp.channel.is_none());
+
+        let frames = handle_channel_service(
+            &state,
+            &mut session,
+            &chan_header(method_id::channel::GET_JOIN_VOICE_TOKEN),
+            method_id::channel::GET_JOIN_VOICE_TOKEN,
+            None,
+        )
+        .await
+        .unwrap();
+        let mut buf = BytesMut::from(frames[0].as_ref());
+        let parsed = parse_frame(&mut buf).unwrap().unwrap();
+        let resp =
+            GetJoinVoiceTokenResponse::decode(parsed.body.unwrap_or_default()).unwrap_or_default();
+        assert!(resp.credentials.is_none());
+
+        for method in [
+            method_id::channel::CREATE_CHANNEL,
+            method_id::channel::DISSOLVE_CHANNEL,
+            method_id::channel::FIND_CHANNEL,
+            method_id::channel::UNSUBSCRIBE,
+            method_id::channel::SET_ATTRIBUTE,
+            method_id::channel::SET_PRIVACY_LEVEL,
+            method_id::channel::SEND_MESSAGE,
+            method_id::channel::SET_TYPING_INDICATOR,
+            method_id::channel::JOIN,
+            method_id::channel::LEAVE,
+            method_id::channel::KICK,
+            method_id::channel::SET_MEMBER_ATTRIBUTE,
+            method_id::channel::ASSIGN_ROLE,
+            method_id::channel::UNASSIGN_ROLE,
+            method_id::channel::SEND_INVITATION,
+            method_id::channel::ACCEPT_INVITATION,
+            method_id::channel::DECLINE_INVITATION,
+            method_id::channel::REVOKE_INVITATION,
+            method_id::channel::SEND_SUGGESTION,
+        ] {
+            let frames =
+                handle_channel_service(&state, &mut session, &chan_header(method), method, None)
+                    .await
+                    .unwrap();
+            assert_eq!(frames.len(), 1);
+            let mut buf = BytesMut::from(frames[0].as_ref());
+            let parsed = parse_frame(&mut buf).unwrap().unwrap();
+            assert!(parsed.body.is_none());
+        }
+
+        let membership_header = |method: u32| Header {
+            service_id: 1,
+            method_id: Some(method),
+            token: 0,
+            service_hash: Some(service_hash::CHANNEL_MEMBERSHIP_SERVICE_V2),
+            is_response: Some(false),
+            ..Default::default()
+        };
+        let frames = handle_channel_membership_service(
+            &state,
+            &mut session,
+            &membership_header(method_id::channel_membership::SUBSCRIBE),
+            method_id::channel_membership::SUBSCRIBE,
+            None,
+        )
+        .await
+        .unwrap();
+        let mut buf = BytesMut::from(frames[0].as_ref());
+        let parsed = parse_frame(&mut buf).unwrap().unwrap();
+        let resp = SubscribeResponseV8::decode(parsed.body.unwrap_or_default()).unwrap_or_default();
+        assert!(resp.state.unwrap().description.is_empty());
+
+        let frames = handle_channel_membership_service(
+            &state,
+            &mut session,
+            &membership_header(method_id::channel_membership::GET_STATE),
+            method_id::channel_membership::GET_STATE,
+            None,
+        )
+        .await
+        .unwrap();
+        let mut buf = BytesMut::from(frames[0].as_ref());
+        let parsed = parse_frame(&mut buf).unwrap().unwrap();
+        let resp = GetStateResponseV4::decode(parsed.body.unwrap_or_default()).unwrap_or_default();
+        assert!(resp.state.unwrap().invitation.is_empty());
+
+        let frames = handle_channel_membership_service(
+            &state,
+            &mut session,
+            &membership_header(method_id::channel_membership::UNSUBSCRIBE),
+            method_id::channel_membership::UNSUBSCRIBE,
+            None,
+        )
+        .await
+        .unwrap();
+        let mut buf = BytesMut::from(frames[0].as_ref());
+        let parsed = parse_frame(&mut buf).unwrap().unwrap();
+        assert!(parsed.body.is_none());
+
+        for (hash, method) in [
+            (
+                service_hash::CHANNEL_LISTENER_V2,
+                method_id::channel_listener::ON_MEMBER_ADDED,
+            ),
+            (
+                service_hash::CHANNEL_MEMBERSHIP_LISTENER_V2,
+                method_id::channel_membership_listener::ON_CHANNEL_ADDED,
+            ),
+        ] {
+            let header = Header {
+                service_id: 1,
+                method_id: Some(method),
+                token: 0,
+                service_hash: Some(hash),
+                is_response: Some(false),
+                ..Default::default()
+            };
+            let frames = dispatch_frame(&state, &mut session, &header, None)
+                .await
+                .unwrap();
+            assert!(frames.is_empty());
+        }
     }
 }

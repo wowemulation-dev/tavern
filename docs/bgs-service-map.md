@@ -35,10 +35,10 @@ constant (falls to the "unknown service" warn).
 
 | Service | Hash | G0 | G1 | G2 | G3 | G4 | G5 | G6 | Tavern |
 | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | --- |
-| `channel.v2.membership.ChannelMembershipListener` | `018007BE` | – | – | – | – | – | – | 4 | known |
+| `channel.v2.membership.ChannelMembershipListener` | `018007BE` | – | – | – | – | – | – | 4 | impl |
 | `authentication.AuthenticationServer` | `0DECFC01` | 8 | 8 | 3 | 3 | – | – | – | impl |
 | `presence.v2.client.PresenceService` | `138D200C` | – | – | – | – | 4 | 4 | 4 | impl |
-| `channel.v2.ChannelListener` | `1AE52686` | – | – | – | – | – | – | 11 | known |
+| `channel.v2.ChannelListener` | `1AE52686` | – | – | – | – | – | – | 11 | impl |
 | `account.v2.client.AccountService` | `22DC2464` | – | – | – | – | 10 | 11 | – | impl |
 | `notification.v2.client.NotificationListener` | `2362BECD` | – | – | – | – | – | – | 1 | impl |
 | `club.v1.ClubMembershipListener` | `2B34597B` | 8 | 8 | 8 | 8 | 8 | 8 | 8 | impl |
@@ -56,10 +56,10 @@ constant (falls to the "unknown service" warn).
 | `connection.ConnectionService` | `65446991` | 7 | 7 | 7 | 7 | 7 | 7 | 7 | impl |
 | `friends.FriendsNotify` | `6F259A13` | 7 | 7 | 7 | 7 | – | – | – | impl |
 | `authentication.AuthenticationClient` | `71240E35` | 10 | 10 | 6 | 6 | – | – | – | impl |
-| `channel.v2.ChannelService` | `798D39D1` | – | – | – | – | – | – | 23 | known |
+| `channel.v2.ChannelService` | `798D39D1` | – | – | – | – | – | – | 23 | impl |
 | `session.v2.client.SessionService` | `7B37D770` | – | – | – | – | – | – | 6 | impl |
 | `report.ReportService` | `7CAF61C9` | 2 | 2 | 2 | – | – | – | – | impl |
-| `channel.v2.membership.ChannelMembershipService` | `7E525E99` | – | – | – | – | – | – | 3 | known |
+| `channel.v2.membership.ChannelMembershipService` | `7E525E99` | – | – | – | – | – | – | 3 | impl |
 | `presence.v1.PresenceListener` | `890AB85F` | 2 | 2 | 2 | 2 | – | – | – | impl |
 | `block_list.v1.client.BlockListService` | `8E8F5FB0` | – | – | – | 6 | 7 | 7 | 6 | impl |
 | `club.v1.ClubMembershipService` | `94B94786` | 7 | 7 | 7 | 7 | 7 | 7 | 7 | impl |
@@ -173,7 +173,7 @@ table (only code references to `.proto` names).
 
 ## Tavern coverage summary
 
-- **Implemented:** 42 services — ConnectionService, v1 AuthenticationServer +
+- **Implemented:** 46 services — ConnectionService, v1 AuthenticationServer +
   AuthenticationClient (push), v2 AuthenticationService + AuthenticationListener
   (push), v1/v2 GameUtilities, v1/v2 AccountService, SessionService +
   SessionListener (desktop), PresenceService v2 + PresenceListener v2 (push),
@@ -187,11 +187,12 @@ table (only code references to `.proto` names).
   (no voice provider configured), SocialNetworkService + SocialNetworkListener
   (no Facebook integration), RecentPlayersService + RecentPlayersListener,
   ClubMembershipService + ClubMembershipListener (empty state, no club
-  backend),
+  backend), ChannelService/ChannelListener + ChannelMembershipService/
+  ChannelMembershipListener (empty responses, no channel backend),
   Resources (`GetTitleIcons` only; `GetContentHandle` unimplemented),
   ChallengeNotify/AccountNotify (logged/ignored).
-- **Known, not implemented:** 4 services — channel v2 x4 (ChannelService,
-  ChannelListener, ChannelMembershipService, ChannelMembershipListener).
+- **Known, not implemented:** none — all 46 BGS services have a handler or
+  push sender (empty-state/no-backend services noted above).
 - **No constant:** none since E1 (all 46 BGS service hashes have constants;
   `report.v2.ReportService` `0x3A4218FB` and the 12 desktop-only ones were
   added in PLAN §E1). Gap detail in

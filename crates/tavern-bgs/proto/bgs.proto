@@ -2948,3 +2948,570 @@ message StreamMentionAdvanceViewTimeNotification {
   optional uint64 view_time = 3;
   optional uint64 agent_id = 4;
 }
+
+// --- Channel v2 (desktop app, G6) ---
+//
+// ChannelService (0x798D39D1), ChannelListener (0x1AE52686),
+// ChannelMembershipService (0x7E525E99), ChannelMembershipListener
+// (0x018007BE). Transitive message closure of the four services plus
+// RoleState and ChannelRemovedReason/PrivacyLevelV2 enums. Colliding
+// message names carry the next free V<n> suffix; PrivacyLevelV2 carries
+// the channel enum values because the club PrivacyLevel enum owns the
+// bare name and value identifiers (numeric wire values preserved).
+enum ChannelRemovedReason {
+  CHANNEL_REMOVED_REASON_MEMBER_LEFT = 0;
+  CHANNEL_REMOVED_REASON_MEMBER_KICKED = 1;
+  CHANNEL_REMOVED_REASON_DISSOLVED_BY_MEMBER = 2;
+  CHANNEL_REMOVED_REASON_MEMBER_DISCONNECTED = 3;
+  CHANNEL_REMOVED_REASON_MEMBER_REMOVED_BY_SERVICE = 4;
+  CHANNEL_REMOVED_REASON_DISSOLVED_BY_SERVICE = 5;
+  CHANNEL_REMOVED_REASON_DISCONNECTED = 6;
+  CHANNEL_REMOVED_REASON_FOUNDER_LEFT = 14;
+}
+
+enum PrivacyLevelV2 {
+  CHANNEL_PRIVACY_LEVEL_OPEN = 1;
+  CHANNEL_PRIVACY_LEVEL_OPEN_INVITATION = 3;
+  CHANNEL_PRIVACY_LEVEL_CLOSED = 4;
+}
+
+message RoleState {
+  optional string name = 2;
+  repeated uint32 assignable_role = 4 [packed = true];
+  optional bool required = 5;
+  optional bool unique = 6;
+  optional uint32 relegation_role = 7;
+  repeated uint32 kickable_role = 9 [packed = true];
+  repeated uint32 removable_role = 10 [packed = true];
+  repeated uint32 mentionable_role = 11 [packed = true];
+}
+
+message ChannelPrivilegeSet {
+  optional bool can_invite = 1;
+  optional bool can_invite_with_reservation = 2;
+  optional bool can_revoke_other_invitation = 3;
+  optional bool can_revoke_own_invitation = 4;
+  optional bool can_kick = 5;
+  optional bool can_dissolve = 6;
+  optional bool can_set_privacy = 7;
+  optional bool can_send_message = 8;
+  optional bool can_receive_message = 9;
+  optional bool can_set_attribute = 10;
+  optional bool can_set_other_member_attribute = 11;
+  optional bool can_set_own_member_attribute = 12;
+  optional bool can_enter_game = 13;
+  optional bool can_suggest = 14;
+  optional bool can_approve = 15;
+}
+
+message ChannelRole {
+  optional uint32 id = 1;
+  optional RoleState state = 2;
+  optional ChannelPrivilegeSet privilege = 3;
+}
+
+message ChannelRoleSet {
+  repeated ChannelRole role = 1;
+  repeated uint32 default_role = 2 [packed = true];
+  optional string name = 3;
+}
+
+message ChannelId {
+  optional ProcessId host = 2;
+  optional fixed32 id = 3;
+  optional uint32 region = 4;
+}
+
+message AcceptInvitationRequestV3 {
+  optional GameAccountHandle agent_id_deprecated = 1 [deprecated = true];
+  optional ChannelId channel_id = 2;
+  optional fixed64 invitation_id = 3;
+  optional GameAccountHandleV2 agent_game_account = 4;
+}
+
+message AssignRoleRequest {
+  optional GameAccountHandle agent_id_deprecated = 1 [deprecated = true];
+  optional ChannelId channel_id = 2;
+  optional RoleAssignment assignment = 3;
+  optional GameAccountHandleV2 agent_game_account = 4;
+}
+
+message AttributeAssignment {
+  optional GameAccountHandle member_id_deprecated = 1 [deprecated = true];
+  repeated AttributeV2 attribute = 2;
+  optional GameAccountHandleV2 member_game_account = 3;
+}
+
+message AttributeChangedNotification {
+  optional GameAccountHandle agent_id_deprecated = 1 [deprecated = true];
+  optional GameAccountHandle subscriber_id_deprecated = 2 [deprecated = true];
+  optional ChannelId channel_id = 3;
+  repeated AttributeV2 attribute = 4;
+  optional GameAccountHandleV2 agent_game_account = 5;
+  optional GameAccountHandleV2 subscriber_game_account = 6;
+}
+
+message Channel {
+  optional ChannelId id = 1;
+  optional UniqueChannelType type = 2;
+  optional string name = 3;
+  optional PrivacyLevelV2 privacy_level = 4;
+  repeated AttributeV2 attribute = 5;
+  repeated Member member = 6;
+  repeated ChannelInvitation invitation = 7;
+  optional ChannelRoleSet role_set = 8;
+  oneof state_type {
+    PublicChannelState public_channel_state = 110;
+  }
+}
+
+message ChannelDescription {
+  optional ChannelId id = 1;
+  optional UniqueChannelType type = 2;
+  optional string name = 3;
+  optional PrivacyLevelV2 privacy_level = 4;
+  repeated AttributeV2 attribute = 5;
+  optional uint32 member_count = 6;
+  oneof state_type {
+    PublicChannelState public_channel_state = 110;
+  }
+}
+
+message ChannelInvitation {
+  optional fixed64 id = 1;
+  optional MemberDescriptionV2 inviter = 2;
+  optional MemberDescriptionV2 invitee = 3;
+  optional ChannelDescription channel = 4;
+  optional ChannelSlot slot = 5;
+  optional uint64 creation_time = 7;
+  optional uint64 expiration_time = 8;
+}
+
+message ChannelMembershipState {
+  repeated ChannelDescription description = 1;
+  repeated ChannelInvitation invitation = 2;
+}
+
+message ChannelMessage {
+  optional GameAccountHandle author_id_deprecated = 1 [deprecated = true];
+  optional string content = 3;
+  repeated AttributeV2 attribute = 4;
+  optional uint64 creation_time = 5;
+  optional GameAccountHandleV2 author_game_account = 6;
+}
+
+message ChannelSlot {
+  optional bool reserved = 1;
+  optional bool rejoin = 2;
+}
+
+message CreateChannelOptions {
+  optional UniqueChannelType type = 1;
+  optional string name = 2;
+  optional PrivacyLevelV2 privacy_level = 3;
+  repeated AttributeV2 attribute = 4;
+  optional CreateMemberOptions member = 5;
+}
+
+message CreateChannelRequest {
+  optional GameAccountHandle agent_id_deprecated = 1 [deprecated = true];
+  optional CreateChannelOptions options = 2;
+  optional GameAccountHandleV2 agent_game_account = 3;
+}
+
+message CreateMemberOptions {
+  optional GameAccountHandle member_id_deprecated = 1 [deprecated = true];
+  repeated AttributeV2 attribute = 3;
+  optional GameAccountHandleV2 member_game_account = 4;
+}
+
+message DeclineInvitationRequestV2 {
+  optional GameAccountHandle agent_id_deprecated = 1 [deprecated = true];
+  optional ChannelId channel_id = 2;
+  optional fixed64 invitation_id = 3;
+  optional GameAccountHandleV2 agent_game_account = 4;
+}
+
+message DissolveChannelRequest {
+  optional GameAccountHandle agent_id_deprecated = 1 [deprecated = true];
+  optional ChannelId channel_id = 2;
+  optional GameAccountHandleV2 agent_game_account = 3;
+}
+
+message FindChannelOptions {
+  optional UniqueChannelType type = 1;
+  optional string identity = 2;
+  optional fixed32 locale = 3;
+  repeated AttributeV2 search_attribute = 4;
+  repeated AccountId reservation_deprecated = 6 [deprecated = true];
+  repeated uint64 reservation_account_id = 7;
+}
+
+message FindChannelRequest {
+  optional GameAccountHandle agent_id_deprecated = 1 [deprecated = true];
+  optional FindChannelOptions options = 2;
+  optional GameAccountHandleV2 agent_game_account = 3;
+}
+
+message GetChannelRequest {
+  optional GameAccountHandle agent_id_deprecated = 1 [deprecated = true];
+  optional ChannelId channel_id = 2;
+  optional bool fetch_attributes = 5;
+  optional bool fetch_members = 6;
+  optional bool fetch_invitations = 7;
+  optional bool fetch_roles = 8;
+  optional GameAccountHandleV2 agent_game_account = 9;
+}
+
+message GetChannelResponse {
+  optional Channel channel = 1;
+}
+
+message GetJoinVoiceTokenRequest {
+  optional GameAccountHandle agent_id_deprecated = 1 [deprecated = true];
+  optional ChannelId channel_id = 2;
+  optional uint32 version = 3 [deprecated = true];
+  optional GameAccountHandleV2 agent_game_account = 4;
+}
+
+message GetJoinVoiceTokenResponse {
+  optional string channel_uri = 1;
+  optional VoiceCredentials credentials = 2;
+}
+
+message GetPublicChannelTypesOptions {
+  optional UniqueChannelType type = 1;
+}
+
+message GetPublicChannelTypesRequest {
+  optional GameAccountHandle agent_id_deprecated = 1 [deprecated = true];
+  optional GetPublicChannelTypesOptions options = 2;
+  optional uint64 continuation = 3;
+  optional GameAccountHandleV2 agent_game_account = 4;
+}
+
+message GetPublicChannelTypesResponse {
+  repeated PublicChannelType channel = 1;
+  optional uint64 continuation = 2;
+}
+
+message InvitationAddedNotification {
+  optional GameAccountHandle agent_id_deprecated = 1 [deprecated = true];
+  optional GameAccountHandle subscriber_id_deprecated = 2 [deprecated = true];
+  optional ChannelId channel_id = 3;
+  optional ChannelInvitation invitation = 4;
+  optional GameAccountHandleV2 agent_game_account = 5;
+  optional GameAccountHandleV2 subscriber_game_account = 6;
+}
+
+message InvitationRemovedNotification {
+  optional GameAccountHandle agent_id_deprecated = 1 [deprecated = true];
+  optional GameAccountHandle subscriber_id_deprecated = 2 [deprecated = true];
+  optional ChannelId channel_id = 3;
+  optional fixed64 invitation_id = 4;
+  optional InvitationRemovedReason reason = 5;
+  optional GameAccountHandleV2 agent_game_account = 6;
+  optional GameAccountHandleV2 subscriber_game_account = 7;
+}
+
+message JoinRequest {
+  optional GameAccountHandle agent_id_deprecated = 1 [deprecated = true];
+  optional ChannelId channel_id = 2;
+  optional CreateMemberOptions member = 3;
+  optional GameAccountHandleV2 agent_game_account = 4;
+}
+
+message KickRequest {
+  optional GameAccountHandle agent_id_deprecated = 1 [deprecated = true];
+  optional ChannelId channel_id = 2;
+  optional GameAccountHandle target_id_deprecated = 3 [deprecated = true];
+  optional GameAccountHandleV2 agent_game_account = 4;
+  optional GameAccountHandleV2 target_game_account = 5;
+}
+
+message LeaveRequest {
+  optional GameAccountHandle agent_id_deprecated = 1 [deprecated = true];
+  optional ChannelId channel_id = 2;
+  optional GameAccountHandleV2 agent_game_account = 3;
+}
+
+message Member {
+  optional GameAccountHandle id_deprecated = 1 [deprecated = true];
+  optional string battle_tag = 2;
+  optional string voice_id = 3;
+  repeated uint32 role = 4 [packed = true];
+  repeated AttributeV2 attribute = 5;
+  optional uint64 account_id = 6;
+  optional GameAccountHandleV2 game_account = 7;
+}
+
+message MemberAddedNotification {
+  optional GameAccountHandle agent_id_deprecated = 1 [deprecated = true];
+  optional GameAccountHandle subscriber_id_deprecated = 2 [deprecated = true];
+  optional ChannelId channel_id = 3;
+  optional Member member = 4;
+  optional GameAccountHandleV2 agent_game_account = 5;
+  optional GameAccountHandleV2 subscriber_game_account = 6;
+}
+
+message MemberAttributeChangedNotification {
+  optional GameAccountHandle agent_id_deprecated = 1 [deprecated = true];
+  optional GameAccountHandle subscriber_id_deprecated = 2 [deprecated = true];
+  optional ChannelId channel_id = 3;
+  optional AttributeAssignment assignment = 4;
+  optional GameAccountHandleV2 agent_game_account = 7;
+  optional GameAccountHandleV2 subscriber_game_account = 8;
+}
+
+message MemberDescriptionV2 {
+  optional GameAccountHandle id_deprecated = 1 [deprecated = true];
+  optional string battle_tag = 2;
+  optional uint64 account_id = 3;
+  optional GameAccountHandleV2 member_game_account = 4;
+}
+
+message MemberRemovedNotification {
+  optional GameAccountHandle agent_id_deprecated = 1 [deprecated = true];
+  optional GameAccountHandle subscriber_id_deprecated = 2 [deprecated = true];
+  optional ChannelId channel_id = 3;
+  optional GameAccountHandle member_id_deprecated = 4 [deprecated = true];
+  optional uint32 reason = 5;
+  optional uint64 member_account_id = 6;
+  optional GameAccountHandleV2 agent_game_account = 7;
+  optional GameAccountHandleV2 subscriber_game_account = 8;
+  optional GameAccountHandleV2 member_game_account = 9;
+}
+
+message MemberRoleChangedNotification {
+  optional GameAccountHandle agent_id_deprecated = 1 [deprecated = true];
+  optional GameAccountHandle subscriber_id_deprecated = 2 [deprecated = true];
+  optional ChannelId channel_id = 3;
+  repeated RoleAssignment assignment = 4;
+  optional GameAccountHandleV2 agent_game_account = 5;
+  optional GameAccountHandleV2 subscriber_game_account = 6;
+}
+
+message PrivacyLevelChangedNotification {
+  optional GameAccountHandle agent_id_deprecated = 1 [deprecated = true];
+  optional GameAccountHandle subscriber_id_deprecated = 2 [deprecated = true];
+  optional ChannelId channel_id = 3;
+  optional PrivacyLevelV2 privacy_level = 4;
+  optional GameAccountHandleV2 agent_game_account = 5;
+  optional GameAccountHandleV2 subscriber_game_account = 6;
+}
+
+message PublicChannelState {
+  optional string identity = 1;
+  optional fixed32 locale = 2;
+  repeated AttributeV2 search_attribute = 3;
+  repeated AccountId reservation_deprecated = 6 [deprecated = true];
+  repeated uint64 reservation_account_id = 7;
+}
+
+message PublicChannelType {
+  optional UniqueChannelType type = 1;
+  optional string name = 2;
+  optional string identity = 3;
+}
+
+message RevokeInvitationRequestV3 {
+  optional GameAccountHandle agent_id_deprecated = 1 [deprecated = true];
+  optional ChannelId channel_id = 2;
+  optional fixed64 invitation_id = 3;
+  optional GameAccountHandleV2 agent_game_account = 4;
+}
+
+message RoleAssignment {
+  optional GameAccountHandle member_id_deprecated = 1 [deprecated = true];
+  repeated uint32 role = 2 [packed = true];
+  optional GameAccountHandleV2 member_game_account = 3;
+}
+
+message SendInvitationOptions {
+  optional ChannelId channel_id = 1;
+  optional GameAccountHandle target_id_deprecated = 2 [deprecated = true];
+  optional ChannelSlot slot = 3;
+  optional GameAccountHandleV2 target_game_account = 5;
+}
+
+message SendInvitationRequestV3 {
+  optional GameAccountHandle agent_id_deprecated = 1 [deprecated = true];
+  optional SendInvitationOptions options = 2;
+  optional GameAccountHandleV2 agent_game_account = 3;
+}
+
+message SendMessageNotification {
+  optional GameAccountHandle agent_id_deprecated = 1 [deprecated = true];
+  optional GameAccountHandle subscriber_id_deprecated = 2 [deprecated = true];
+  optional ChannelId channel_id = 3;
+  optional ChannelMessage message = 4;
+  optional GameAccountHandleV2 agent_game_account = 5;
+  optional GameAccountHandleV2 subscriber_game_account = 6;
+  optional uint32 message_origin = 7;
+}
+
+message SendMessageOptions {
+  optional string content = 4;
+  repeated AttributeV2 attribute = 5;
+}
+
+message SendMessageRequest {
+  optional GameAccountHandle agent_id_deprecated = 1 [deprecated = true];
+  optional ChannelId channel_id = 2;
+  optional SendMessageOptions options = 3;
+  optional GameAccountHandleV2 agent_game_account = 4;
+}
+
+message SendSuggestionOptions {
+  optional ChannelId channel_id = 1;
+  optional GameAccountHandle target_id_deprecated = 2 [deprecated = true];
+  optional GameAccountHandle approval_id_deprecated = 3 [deprecated = true];
+  optional GameAccountHandleV2 target_game_account = 6;
+  optional GameAccountHandleV2 approval_game_account = 7;
+}
+
+message SendSuggestionRequest {
+  optional GameAccountHandle agent_id_deprecated = 1 [deprecated = true];
+  optional SendSuggestionOptions options = 2;
+  optional GameAccountHandleV2 agent_game_account = 3;
+}
+
+message SetAttributeRequest {
+  optional GameAccountHandle agent_id_deprecated = 1 [deprecated = true];
+  optional ChannelId channel_id = 2;
+  repeated AttributeV2 attribute = 3;
+  optional GameAccountHandleV2 agent_game_account = 4;
+}
+
+message SetMemberAttributeRequest {
+  optional GameAccountHandle agent_id_deprecated = 1 [deprecated = true];
+  optional ChannelId channel_id = 2;
+  optional AttributeAssignment assignment = 3;
+  optional GameAccountHandleV2 agent_game_account = 4;
+}
+
+message SetPrivacyLevelRequest {
+  optional GameAccountHandle agent_id_deprecated = 1 [deprecated = true];
+  optional ChannelId channel_id = 2;
+  optional PrivacyLevelV2 privacy_level = 3;
+  optional GameAccountHandleV2 agent_game_account = 4;
+}
+
+message SetTypingIndicatorRequestV2 {
+  optional GameAccountHandle agent_id_deprecated = 1 [deprecated = true];
+  optional ChannelId channel_id = 2;
+  optional TypingIndicator action = 3;
+  optional GameAccountHandleV2 agent_game_account = 4;
+}
+
+message SubscribeRequestV6 {
+  optional GameAccountHandle agent_id_deprecated = 1 [deprecated = true];
+  optional ChannelId channel_id = 2;
+  optional GameAccountHandleV2 agent_game_account = 3;
+}
+
+message SubscribeResponseV7 {
+  optional Channel channel = 1;
+}
+
+message Suggestion {
+  optional ChannelId channel_id = 2;
+  optional MemberDescriptionV2 suggester = 3;
+  optional MemberDescriptionV2 suggestee = 4;
+  optional uint64 creation_time = 7;
+}
+
+message SuggestionAddedNotification {
+  optional GameAccountHandle agent_id_deprecated = 1 [deprecated = true];
+  optional GameAccountHandle subscriber_id_deprecated = 2 [deprecated = true];
+  optional Suggestion suggestion = 3;
+  optional GameAccountHandleV2 agent_game_account = 5;
+  optional GameAccountHandleV2 subscriber_game_account = 6;
+}
+
+message TypingIndicatorNotificationV2 {
+  optional GameAccountHandle agent_id_deprecated = 1 [deprecated = true];
+  optional GameAccountHandle subscriber_id_deprecated = 2 [deprecated = true];
+  optional ChannelId channel_id = 3;
+  optional GameAccountHandle author_id_deprecated = 4 [deprecated = true];
+  optional uint64 epoch = 5;
+  optional TypingIndicator action = 6;
+  optional GameAccountHandleV2 agent_game_account = 7;
+  optional GameAccountHandleV2 subscriber_game_account = 8;
+  optional GameAccountHandleV2 author_game_account = 9;
+}
+
+message UnassignRoleRequest {
+  optional GameAccountHandle agent_id_deprecated = 1 [deprecated = true];
+  optional ChannelId channel_id = 2;
+  optional RoleAssignment assignment = 3;
+  optional GameAccountHandleV2 agent_game_account = 4;
+}
+
+message UniqueChannelType {
+  optional fixed32 program = 2;
+  optional string channel_type = 3;
+}
+
+message UnsubscribeRequestV6 {
+  optional GameAccountHandle agent_id_deprecated = 1 [deprecated = true];
+  optional ChannelId channel_id = 2;
+  optional GameAccountHandleV2 agent_game_account = 3;
+}
+
+message ChannelAddedNotification {
+  optional GameAccountHandle agent_id_deprecated = 1 [deprecated = true];
+  optional GameAccountHandle subscriber_id_deprecated = 2 [deprecated = true];
+  optional ChannelDescription membership = 3;
+  optional GameAccountHandleV2 agent_game_account = 4;
+  optional GameAccountHandleV2 subscriber_game_account = 5;
+}
+
+message ChannelRemovedNotification {
+  optional GameAccountHandle agent_id_deprecated = 1 [deprecated = true];
+  optional GameAccountHandle subscriber_id_deprecated = 2 [deprecated = true];
+  optional ChannelId channel_id = 4;
+  optional ChannelRemovedReason reason = 5;
+  optional GameAccountHandleV2 agent_game_account = 6;
+  optional GameAccountHandleV2 subscriber_game_account = 7;
+}
+
+message GetStateRequestV4 {
+  optional GameAccountHandle agent_id_deprecated = 1 [deprecated = true];
+  optional GameAccountHandleV2 agent_game_account = 2;
+}
+
+message GetStateResponseV4 {
+  optional ChannelMembershipState state = 1;
+}
+
+message ReceivedInvitationAddedNotificationV3 {
+  optional GameAccountHandle agent_id_deprecated = 1 [deprecated = true];
+  optional GameAccountHandle subscriber_id_deprecated = 2 [deprecated = true];
+  optional ChannelInvitation invitation = 3;
+  optional GameAccountHandleV2 agent_game_account = 4;
+  optional GameAccountHandleV2 subscriber_game_account = 5;
+}
+
+message ReceivedInvitationRemovedNotificationV3 {
+  optional GameAccountHandle agent_id_deprecated = 1 [deprecated = true];
+  optional GameAccountHandle subscriber_id_deprecated = 2 [deprecated = true];
+  optional fixed64 invitation_id = 3;
+  optional InvitationRemovedReason reason = 4;
+  optional GameAccountHandleV2 agent_game_account = 5;
+  optional GameAccountHandleV2 subscriber_game_account = 6;
+}
+
+message SubscribeRequestV7 {
+  optional GameAccountHandle agent_id_deprecated = 1 [deprecated = true];
+  optional GameAccountHandleV2 agent_game_account = 2;
+}
+
+message SubscribeResponseV8 {
+  optional ChannelMembershipState state = 1;
+}
+
+message UnsubscribeRequestV7 {
+  optional GameAccountHandle agent_id_deprecated = 1 [deprecated = true];
+  optional GameAccountHandleV2 agent_game_account = 2;
+}
