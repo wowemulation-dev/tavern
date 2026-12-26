@@ -75,6 +75,7 @@ rest of §C4 landed 2026-12-26 — WPP decoder `97d4288bc`, doc split
 | `eba0cc1` | E3.2 (v2 half): Friends v2 — 51 friends.v2 messages + FriendLevel enum; FriendsService handlers 1-18 (invitations, friends, state, labels) with in-memory per-account state; FriendsListener pushes 1-10 on `0xDBC01A89`; tests; 118 tests; 234 tavern messages (450 names remaining) |
 | `23015d8` | E3.2 (v1 half): Friends v1 — 30 friends.v1 messages incl. InvitationParams/Role; entity `Identity` restored (desktop account.v2 identity now `IdentityV2`); FriendsService handlers 1-14 + FriendsNotify pushes 1-7 on `0x6F259A13` with in-memory v1 state; tests; 120 tests; 265 tavern messages (451 client simple names remaining) |
 | `52f6a7f` | E3 item 3 (whisper half): Whisper v2 — 25 messages incl. shared MessageId/ExternalMessageId/Event/Embed types and 6 enums; WhisperService handlers 1-7 + WhisperListener pushes 1-6 on `0x62615E21` with in-memory history and view markers; tests; 121 tests; 290 tavern messages (427 client simple names remaining) |
+| `725b97e` | E3 item 3 (notification half): Notification v2 — 5 messages; NotificationService SendNotification builds the Notification from session identity and pushes to the target session on `0x2362BECD` (no subscribe RPC on the listener); bna 2.50.6 deprecated Filter.deprecated_handle omitted; tests; 122 tests; 295 tavern messages (422 client simple names remaining) |
 
 The December fixes are descriptor-verified and unit-tested, not
 capture-verified; the v2 paths remain unverified against a real client.
