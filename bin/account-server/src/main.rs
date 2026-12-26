@@ -90,17 +90,35 @@ fn load_server_config(
         .collect::<Result<Vec<_>, _>>()?;
     let key = rustls_pemfile::private_key(&mut BufReader::new(std::fs::File::open(key_path)?))?
         .ok_or_else(|| anyhow::anyhow!("no private key found in {}", key_path.display()))?;
-    Ok(rustls::ServerConfig::builder()
+    // Explicit provider: `ServerConfig::builder()` is deprecated in rustls
+    // 0.23.49. The ring provider's own deprecation (no post-quantum key
+    // agreement) is accepted — see `install_crypto_provider()`.
+    #[allow(deprecated)]
+    let provider = std::sync::Arc::new(rustls::crypto::ring::default_provider());
+    Ok(rustls::ServerConfig::builder_with_provider(provider)
+        .with_safe_default_protocol_versions()?
         .with_no_client_auth()
         .with_single_cert(certs, key)?)
+}
+
+/// Install the ring crypto provider as the process default.
+///
+/// ring is a dependency-policy requirement (AGENTS.md: no `-sys` crates,
+/// no aws-lc). `default_provider()` is deprecated in rustls 0.23.48+
+/// because ring lacks post-quantum key agreement; that is an accepted
+/// limitation — the WoW Classic clients do not negotiate PQ suites — and
+/// aws-lc-rs is not an option under the dependency policy.
+#[allow(deprecated)]
+fn install_crypto_provider() {
+    rustls::crypto::ring::default_provider()
+        .install_default()
+        .expect("install rustls CryptoProvider");
 }
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     // The whole dependency tree pins rustls to the ring provider (see the
     // workspace Cargo.toml); install it before any TLS use.
-    rustls::crypto::ring::default_provider()
-        .install_default()
-        .expect("install rustls CryptoProvider");
+    install_crypto_provider();
     let workers = std::env::var("TOKIO_WORKER_THREADS")
         .ok()
         .and_then(|v| v.parse::<usize>().ok())

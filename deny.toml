@@ -1,0 +1,110 @@
+# cargo-deny configuration
+# https://embarkstudios.github.io/cargo-deny/
+
+[graph]
+# Check against these targets
+targets = [
+    "x86_64-unknown-linux-gnu",
+    "x86_64-apple-darwin",
+    "aarch64-apple-darwin",
+    "x86_64-pc-windows-msvc",
+]
+all-features = true
+
+[output]
+feature-depth = 1
+
+# Security advisories from RustSec
+# https://embarkstudios.github.io/cargo-deny/checks/advisories/cfg.html
+[advisories]
+ignore = [
+    # RUSTSEC-2026-0543: chrono unmaintained. Transitive via sqlx.
+    # No safe upgrade; used for DB timestamps only.
+    "RUSTSEC-2026-0543",
+    # RUSTSEC-2025-0134: rustls-pemfile deprecated in favor of rustls-pki-types.
+    # No safe upgrade; not a security issue.
+    "RUSTSEC-2025-0134",
+    # RUSTSEC-2023-0071: rsa Marvin attack. Safe upgrade to >=0.10.0 available;
+    # pending follow-up dependency update.
+    "RUSTSEC-2023-0071",
+    # lettre 0.11.x advisories; fixes land only in 0.12, which tavern-account
+    # (^0.11) cannot take without an API migration. None apply to Tavern's
+    # usage: account-server sends server-generated mail (registration/welcome)
+    # over the SMTP transport only.
+    # RUSTSEC-2026-0665: FileTransport::read path traversal — file transport
+    # unused.
+    "RUSTSEC-2026-0665",
+    # RUSTSEC-2026-0666: quadratic LF->CRLF conversion — message bodies are
+    # server-generated, not attacker-chosen text.
+    "RUSTSEC-2026-0666",
+    # RUSTSEC-2026-0667: predictable MIME boundaries on wasm32 — Tavern does
+    # not target wasm32.
+    "RUSTSEC-2026-0667",
+    # RUSTSEC-2026-0668: CR/LF in custom header names — header names are
+    # server-controlled constants.
+    "RUSTSEC-2026-0668",
+    # RUSTSEC-2026-0669: SMTP command injection via untrusted text — Tavern
+    # passes no untrusted text to VRFY/EXPN/HELP, hello_name, or MAIL FROM /
+    # RCPT TO keywords.
+    "RUSTSEC-2026-0669",
+]
+
+# License compliance
+# https://embarkstudios.github.io/cargo-deny/checks/licenses/cfg.html
+[licenses]
+# Allowed licenses for dependencies
+allow = [
+    "MIT",
+    "Apache-2.0",
+    "BSD-3-Clause",
+    "Zlib",
+    "0BSD",
+    "Unicode-3.0",
+    "Unlicense",
+    "ISC",
+    "CC0-1.0",
+    "CDLA-Permissive-2.0",
+    "MPL-2.0",
+    "AGPL-3.0-only",
+]
+confidence-threshold = 0.8
+
+# Exceptions for specific crates with non-standard licenses
+exceptions = []
+
+[licenses.private]
+ignore = true
+
+# Crate bans and duplicate detection
+# https://embarkstudios.github.io/cargo-deny/checks/bans/cfg.html
+[bans]
+multiple-versions = "warn"
+# bin/* crates are versioned (public), so allow-wildcard-paths
+# does not cover their workspace path deps; downgrade to warn
+wildcards = "warn"
+highlight = "all"
+workspace-default-features = "allow"
+external-default-features = "allow"
+allow-wildcard-paths = true  # Allow workspace path dependencies without version constraints
+
+# Banned crates
+deny = [
+    # Use rustls instead of native-tls/openssl for better security
+    { crate = "openssl", reason = "Use rustls for TLS" },
+    { crate = "openssl-sys", reason = "Use rustls for TLS" },
+]
+
+skip = []
+skip-tree = []
+
+# Source restrictions
+# https://embarkstudios.github.io/cargo-deny/checks/sources/cfg.html
+[sources]
+unknown-registry = "deny"
+unknown-git = "deny"
+allow-registry = ["https://github.com/rust-lang/crates.io-index"]
+allow-git = []
+
+# [sources.allow-org]
+# Allow git sources from our organization if needed
+# github = ["wowemulation-dev"]
