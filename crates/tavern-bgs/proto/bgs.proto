@@ -3515,3 +3515,21 @@ message UnsubscribeRequestV7 {
   optional GameAccountHandle agent_id_deprecated = 1 [deprecated = true];
   optional GameAccountHandleV2 agent_game_account = 2;
 }
+
+// --- ConnectionService obsolete requests (all generations) ---
+//
+// Bind (2) and Encrypt (6) are deprecated; BindRequest/BindResponse live
+// with the other ConnectionService messages and EncryptRequest is empty.
+message EncryptRequest {
+}
+
+// --- Resources v1 request (all generations) ---
+//
+// GetContentHandle (1) takes ContentHandleRequest and returns
+// bgs.protocol.ContentHandle. version defaults to 1701729619 ("enus") in
+// the client descriptor.
+message ContentHandleRequest {
+  required fixed32 program = 1;
+  required fixed32 stream = 2;
+  optional fixed32 version = 3;
+}

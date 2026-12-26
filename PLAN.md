@@ -509,8 +509,8 @@ left the "known v1 service" arm; `GetTitleIcons` (2, 1.14.4+ — verified
 absent from 1.13.2/1.14.3) returns an empty title-icon list
 (`GetTitleIconsResponse { repeated title_icon_content_handles = 1 }`,
 `TitleIconContentHandle`/`ContentHandle` modeled from
-content_handle_types.proto). `GetContentHandle` (1) keeps the
-not-implemented behavior.
+content_handle_types.proto). `GetContentHandle` (1) landed with E3 item 5
+(decodes `ContentHandleRequest`, returns an empty `ContentHandle`).
 
 ### C3. Auth method removals are benign (document only)
 
@@ -657,13 +657,12 @@ the capture checklist live in `docs/client-testing.md` §9.
 
 ## E. Full service coverage (all clients and desktop tools)
 
-**Status (2026-12-26): E1 landed; E3 all 46 BGS services landed (channel
-v2 closed the last group).** E2, E4-E6 open (E3 item 5 method-level gaps
-remain). Source of truth:
-[`docs/bgs-service-map.md`](../docs/bgs-service-map.md) — 7 generations
-(35 descriptor trees), 46 BGS services, 992 distinct BGS messages in the
-union (Tavern's `bgs.proto` has 513; 260 client simple names still
-unmatched).
+**Status (2026-12-26): E1 landed; E3 all 46 BGS services and item 5
+method-level gaps landed.** E2, E5, E6 open (E4 behavioral depth remains).
+Source of truth: [`docs/bgs-service-map.md`](../docs/bgs-service-map.md) —
+7 generations (35 descriptor trees), 46 BGS services, 992 distinct BGS
+messages in the union (Tavern's `bgs.proto` has 515; 258 client simple
+names still unmatched).
 
 **Scope (2026-12-26):** only network services on Battle.net / Blizzard
 domains — `battle.net`, `blizzard.com`, and their Chinese domain variants
@@ -714,13 +713,13 @@ BGS/OAuth/account logins.
 
 - Import the missing message definitions per service and generation from the
   client descriptors (desktop 610 messages; G5 505; G0 435; union 992
-  package-qualified / 685 distinct simple names; 260 simple names absent
+  package-qualified / 685 distinct simple names; 258 simple names absent
   from Tavern — presence v2's 20 messages, friends v2's 51, friends v1's
   30, whisper v2's 25 (plus shared message/event/embed types),
   notification v2's 5, block_list v1's 13, report's 20, user_manager v1's
   13, presence v1's 19, diag/publication/voice's 17, sns/recent_players'
-  23, club_membership closure's 40 and channel v2 closure's 73 added in
-  the E3 slices). Keep the
+  23, club_membership closure's 40, channel v2 closure's 73 and
+  EncryptRequest/ContentHandleRequest added in the E3 slices). Keep the
   v1/v2 naming convention (`V2`/`V3` suffix for successive simple-name
   collisions; the verifier strips any trailing V-number suffix)
   and per-build validation via `dev/verify_bgs_protos.py`.
@@ -848,12 +847,16 @@ in `docs/bgs-service-map.md`. Suggested order:
    for mutations, `ChannelListener` (`0x1AE52686`) inbound ignored;
    `ChannelMembershipService` (`0x7E525E99`) 1-3 return empty
    ChannelMembershipState/NoData, `ChannelMembershipListener` (`0x018007BE`)
-   inbound ignored (no channel backend or outgoing pushes). Open: E3 item 5
-   method-level gaps; full club/channel message coverage beyond the
-   service closures remains part of E2.
-5. Close method-level gaps in implemented services: ConnectionService Bind
-   (2) / Encrypt (6), Resources GetContentHandle (1), AccountService
-   Subscribe (25) / Unsubscribe (26) stubs.
+   inbound ignored (no channel backend or outgoing pushes). Full
+   club/channel message coverage beyond the service closures remains part
+   of E2.
+5. ~~Close method-level gaps in implemented services~~ **landed
+   2026-12-26**: ConnectionService Bind (2) returns an empty BindResponse
+   and Encrypt (6) returns NoData (`EncryptRequest` added); Resources
+   GetContentHandle (1) decodes `ContentHandleRequest` and returns an empty
+   `ContentHandle` (no content-handle source); v1 AccountService
+   Subscribe (25) / Unsubscribe (26) have explicit NoData arms (empty
+   SubscriptionUpdateResponse is wire-identical to NoData).
 
 Stateful backends are needed for friends, presence, whispers, notifications,
 block lists, clubs/channels, reports, and recent players — decide data model

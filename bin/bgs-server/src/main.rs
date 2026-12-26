@@ -28,20 +28,20 @@ use tavern_bgs::{
     AddRecentPlayersRequest, AddRecentPlayersRequestV2, AdvanceClearTimeNotification,
     AdvanceClearTimeRequest, AdvanceViewTimeNotification, AdvanceViewTimeRequest, AttributeV2,
     BatchSubscribeRequest, BatchSubscribeRequestV2, BatchSubscribeResponse,
-    BatchUnsubscribeRequest, BatchUnsubscribeRequestV2, BlockListState, BlockPlayerRequest,
-    BlockPlayerRequestV2, BlockedPlayer, BlockedPlayerAddedNotification,
+    BatchUnsubscribeRequest, BatchUnsubscribeRequestV2, BindResponse, BlockListState,
+    BlockPlayerRequest, BlockPlayerRequestV2, BlockedPlayer, BlockedPlayerAddedNotification,
     BlockedPlayerAddedNotificationV2, BlockedPlayerRemovedNotification,
     BlockedPlayerRemovedNotificationV2, BlockedPlayerV2, ChannelMembershipState,
     ClearRecentPlayersRequest, ClearRecentPlayersRequestV2, ClubMembershipState, ConnectRequest,
-    ConnectResponse, CreateChannelSttTokenRequest, CreateChannelSttTokenResponse,
-    CreateFriendshipRequest, CreateLabelRequest, CreateLabelResponse,
-    CreateLoginCredentialsRequest, CreateLoginCredentialsResponse, CreateSessionRequest,
-    CreateSessionResponse, DeclineInvitationRequest, DestroySessionRequest, DisconnectNotification,
-    EntityId, EventOrder, ExternalChallengeNotification, Field, FieldKey, FieldOperation, Friend,
-    FriendAddedNotification, FriendNotification, FriendOfFriend, FriendOfFriendV2,
-    FriendRemovedNotification, FriendStateAssignment, FriendV2, GameAccountHandle,
-    GameAccountHandleV2, GameAccountList, GameAccountState, GameLevelInfo, GameSessionInfo,
-    GameStatus, GameTimeInfo, GenerateAuthTokenResponse, GetAccountStateResponse,
+    ConnectResponse, ContentHandle, ContentHandleRequest, CreateChannelSttTokenRequest,
+    CreateChannelSttTokenResponse, CreateFriendshipRequest, CreateLabelRequest,
+    CreateLabelResponse, CreateLoginCredentialsRequest, CreateLoginCredentialsResponse,
+    CreateSessionRequest, CreateSessionResponse, DeclineInvitationRequest, DestroySessionRequest,
+    DisconnectNotification, EncryptRequest, EntityId, EventOrder, ExternalChallengeNotification,
+    Field, FieldKey, FieldOperation, Friend, FriendAddedNotification, FriendNotification,
+    FriendOfFriend, FriendOfFriendV2, FriendRemovedNotification, FriendStateAssignment, FriendV2,
+    GameAccountHandle, GameAccountHandleV2, GameAccountList, GameAccountState, GameLevelInfo,
+    GameSessionInfo, GameStatus, GameTimeInfo, GenerateAuthTokenResponse, GetAccountStateResponse,
     GetChannelResponse, GetFacebookAccountLinkStatusRequest, GetFacebookAccountLinkStatusResponse,
     GetFacebookAuthCodeRequest, GetFacebookAuthCodeResponse, GetFacebookBnetFriendsRequest,
     GetFacebookSettingsRequest, GetFacebookSettingsResponse, GetFriendListRequest,
@@ -562,7 +562,9 @@ pub async fn dispatch_frame(
         // Resources — v1 title icons (1.14.4+). GetTitleIcons (2) gets
         // a valid empty response; other methods keep the not-implemented
         // behavior.
-        service_hash::RESOURCES_V1 => handle_resources_service(session, header, method_id).await,
+        service_hash::RESOURCES_V1 => {
+            handle_resources_service(session, header, method_id, body).await
+        }
         // ClubMembership — all client generations (G0-G6).
         service_hash::CLUB_MEMBERSHIP_SERVICE_V1 => {
             handle_club_membership_service(state, session, header, method_id, body).await
@@ -823,14 +825,65 @@ async fn handle_connection_service(
 
     match method_id {
         method_id::connection::CONNECT => handle_connect(session, header, body).await,
+        method_id::connection::BIND => handle_connection_bind(header, body),
         method_id::connection::ECHO => handle_echo(header, body),
         method_id::connection::KEEP_ALIVE => handle_keep_alive(header),
+        method_id::connection::ENCRYPT => handle_connection_encrypt(header, body),
         method_id::connection::REQUEST_DISCONNECT => handle_keep_alive(header),
         _ => Ok(Vec::new()),
     }
 }
 
 // --- ConnectionService handlers ---
+
+/// ConnectionService Bind (2) — deprecated in bindless RPC mode. The
+/// response is an empty BindResponse.
+fn handle_connection_bind(header: &Header, body: Option<&[u8]>) -> anyhow::Result<Vec<Bytes>> {
+    let req = if let Some(b) = body {
+        tavern_bgs::BindRequest::decode(b)?
+    } else {
+        tavern_bgs::BindRequest::default()
+    };
+    info!(
+        service_id = header.service_id,
+        exported = req.exported_service.len(),
+        imported = req.imported_service.len(),
+        "ConnectionService Bind (obsolete)"
+    );
+    let resp_header = Header {
+        service_id: header.service_id,
+        method_id: header.method_id,
+        token: header.token,
+        service_hash: header.service_hash,
+        is_response: Some(true),
+        status: Some(0),
+        ..Default::default()
+    };
+    let resp = BindResponse::default();
+    Ok(vec![serialize_frame(
+        &resp_header,
+        Some(&resp.encode_to_vec()),
+    )?])
+}
+
+/// ConnectionService Encrypt (6) — deprecated; returns NoData.
+fn handle_connection_encrypt(header: &Header, body: Option<&[u8]>) -> anyhow::Result<Vec<Bytes>> {
+    let _req = if let Some(b) = body {
+        EncryptRequest::decode(b)?
+    } else {
+        EncryptRequest::default()
+    };
+    let resp_header = Header {
+        service_id: header.service_id,
+        method_id: header.method_id,
+        token: header.token,
+        service_hash: header.service_hash,
+        is_response: Some(true),
+        status: Some(0),
+        ..Default::default()
+    };
+    Ok(vec![serialize_frame(&resp_header, None)?])
+}
 
 async fn handle_connect(
     session: &mut BgsSession,
@@ -2711,6 +2764,7 @@ async fn build_account_response(
         // Subscribe(25) and Unsubscribe(26) stay NoData: Unsubscribe
         // returns NoData per the descriptor, and Subscribe's empty
         // SubscriptionUpdateResponse is wire-identical to NoData.
+        method_id::account::SUBSCRIBE | method_id::account::UNSUBSCRIBE => None,
         _ => None,
     })
 }
@@ -2724,29 +2778,48 @@ async fn handle_resources_service(
     session: &BgsSession,
     header: &Header,
     method_id: u32,
+    body: Option<&[u8]>,
 ) -> anyhow::Result<Vec<Bytes>> {
     if header.is_response.unwrap_or(false) {
         return Ok(Vec::new());
     }
+    let resp_header = Header {
+        service_id: header.service_id,
+        method_id: header.method_id,
+        token: header.token,
+        service_hash: header.service_hash,
+        is_response: Some(true),
+        status: Some(0),
+        ..Default::default()
+    };
     match method_id {
         method_id::resources::GET_TITLE_ICONS => {
             let resp = tavern_bgs::GetTitleIconsResponse::default();
-            let resp_header = Header {
-                service_id: header.service_id,
-                method_id: header.method_id,
-                token: header.token,
-                service_hash: header.service_hash,
-                is_response: Some(true),
-                status: Some(0),
-                ..Default::default()
+            let frame = serialize_frame(&resp_header, Some(&resp.encode_to_vec()))?;
+            Ok(vec![frame])
+        }
+        method_id::resources::GET_CONTENT_HANDLE => {
+            let req = if let Some(b) = body {
+                ContentHandleRequest::decode(b)?
+            } else {
+                ContentHandleRequest::default()
             };
+            info!(
+                session_id = %session.id,
+                program = req.program,
+                stream = req.stream,
+                version = ?req.version,
+                "Resources GetContentHandle (no content handle source)"
+            );
+            // ContentHandle has required fields; send an empty handle.
+            let resp = ContentHandle::default();
             let frame = serialize_frame(&resp_header, Some(&resp.encode_to_vec()))?;
             Ok(vec![frame])
         }
         _ => {
             info!(
                 session_id = %session.id,
-                method_id, "Resources method not implemented"
+                method_id, "unknown Resources method"
             );
             Ok(Vec::new())
         }
@@ -7275,10 +7348,14 @@ mod tests {
             is_response: Some(false),
             ..Default::default()
         };
-        let frames =
-            handle_resources_service(&session, &header, method_id::resources::GET_TITLE_ICONS)
-                .await
-                .unwrap();
+        let frames = handle_resources_service(
+            &session,
+            &header,
+            method_id::resources::GET_TITLE_ICONS,
+            None,
+        )
+        .await
+        .unwrap();
         assert_eq!(frames.len(), 1);
         let mut buf = BytesMut::from(frames[0].as_ref());
         let parsed = parse_frame(&mut buf).unwrap().unwrap();
@@ -7289,11 +7366,26 @@ mod tests {
             "empty title-icon list encodes to no body bytes"
         );
 
-        let frames =
-            handle_resources_service(&session, &header, method_id::resources::GET_CONTENT_HANDLE)
-                .await
-                .unwrap();
-        assert!(frames.is_empty());
+        let req = ContentHandleRequest {
+            program: 0x576f57,
+            stream: 1,
+            version: None,
+        };
+        let frames = handle_resources_service(
+            &session,
+            &header,
+            method_id::resources::GET_CONTENT_HANDLE,
+            Some(&req.encode_to_vec()),
+        )
+        .await
+        .unwrap();
+        assert_eq!(frames.len(), 1);
+        let mut buf = BytesMut::from(frames[0].as_ref());
+        let parsed = parse_frame(&mut buf).unwrap().unwrap();
+        let handle = ContentHandle::decode(parsed.body.unwrap()).unwrap();
+        assert_eq!(handle.region, 0);
+        assert_eq!(handle.usage, 0);
+        assert!(handle.hash.is_empty());
     }
 
     fn presence_header(method: u32) -> Header {
@@ -9619,5 +9711,53 @@ mod tests {
                 .unwrap();
             assert!(frames.is_empty());
         }
+    }
+    /// Connection Bind (2) returns an empty BindResponse; Encrypt (6)
+    /// returns NoData.
+    #[tokio::test]
+    async fn connection_bind_and_encrypt_acknowledge() {
+        let state = session_test_state();
+        let mut session = BgsSession::new("sess-bind".to_string(), Transport::Tcp);
+        let header = |method: u32| Header {
+            service_id: 1,
+            method_id: Some(method),
+            token: 0,
+            service_hash: Some(service_hash::CONNECTION_SERVICE),
+            is_response: Some(false),
+            ..Default::default()
+        };
+        let frames = handle_connection_service(
+            &state,
+            &mut session,
+            &header(method_id::connection::BIND),
+            method_id::connection::BIND,
+            Some(&tavern_bgs::BindRequest::default().encode_to_vec()),
+        )
+        .await
+        .unwrap();
+        assert_eq!(frames.len(), 1);
+        let mut buf = BytesMut::from(frames[0].as_ref());
+        let parsed = parse_frame(&mut buf).unwrap().unwrap();
+        assert_eq!(parsed.header.is_response, Some(true));
+        assert_eq!(parsed.header.status, Some(0));
+        assert!(
+            parsed.body.is_none(),
+            "empty BindResponse encodes to no body"
+        );
+
+        let frames = handle_connection_service(
+            &state,
+            &mut session,
+            &header(method_id::connection::ENCRYPT),
+            method_id::connection::ENCRYPT,
+            Some(&EncryptRequest::default().encode_to_vec()),
+        )
+        .await
+        .unwrap();
+        assert_eq!(frames.len(), 1);
+        let mut buf = BytesMut::from(frames[0].as_ref());
+        let parsed = parse_frame(&mut buf).unwrap().unwrap();
+        assert_eq!(parsed.header.is_response, Some(true));
+        assert!(parsed.body.is_none());
     }
 }

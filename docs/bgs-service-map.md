@@ -189,7 +189,8 @@ table (only code references to `.proto` names).
   ClubMembershipService + ClubMembershipListener (empty state, no club
   backend), ChannelService/ChannelListener + ChannelMembershipService/
   ChannelMembershipListener (empty responses, no channel backend),
-  Resources (`GetTitleIcons` only; `GetContentHandle` unimplemented),
+  Resources (`GetTitleIcons` empty list and `GetContentHandle` empty
+  `ContentHandle`),
   ChallengeNotify/AccountNotify (logged/ignored).
 - **Known, not implemented:** none — all 46 BGS services have a handler or
   push sender (empty-state/no-backend services noted above).
