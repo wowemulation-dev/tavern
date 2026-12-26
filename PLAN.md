@@ -41,9 +41,12 @@ GetAuthorizedData` (99) and friends labels compared with 1.15.9; build
 | `e2379bb` | v2 auth token read from `authToken` query param and bound at web login (direct `/client/login/external` path only) |
 
 The v2 implementation is **not live-verified** against a real client, and
-no Rust or load-test regression covers the v2 paths yet. Several v2 message
-shapes and dispatch arms are still wrong; the sections below record the
-gaps found in the 2026-12-26 review.
+no load-test client covers the v2 paths yet (Rust unit tests do — 108
+tests including frame shapes, realm tuples, token wire encodings, and the
+desktop session flows). The structural gaps found in the 2026-12-26 review
+(§A-§B) have landed; what remains is capture-dependent detail (§A1 token
+format, §A2 challenge URL, §A3 queue admission, §D live captures) and the
+v1-line work in §C.
 
 ## Landed (December 2026, second pass)
 
@@ -55,6 +58,7 @@ gaps found in the 2026-12-26 review.
 | `a75e6d1` | Realm tuples for the three remaining live installs (1.15.9.71313, 2.5.6.71321, 5.5.4.71317 — version strings read 2026-12-26); all four wine-prefix installs hit exact tuples (32 builds). `wow-patcher` refreshed in its own repo (`24d3039`) |
 | `66d8fdc` | A1 structural + A2 authenticator carry: migration 0027 splits `v2_auth_tokens` into challenge (session-bound, single-use, 5-min) and cached (30-day, revocable, multi-use) kinds; `handle_logon` reads `logon_options.auth_token` and completes logon from a valid cached token; `GenerateAuthToken` persists a 32-byte cached token for authenticated accounts only; `VerifyAuthToken` consumes with a session check; `pending_authenticators` carries and binds the token at DONE. Capture-dependent details (token format, binding strictness, revoke triggers) remain open |
 | `31209f3` | A4 complete: v2 AccountService handlers 99/103-108 (descriptor-verified shapes against 1.15.9.69722 and 1.60.1.70245; `GetAuthorizedData` is 1.60.1.70245+ only), `AccountInfo` populated from the account row, `GetSignedAccountStateResponse.token` left unset (no proven signed-state source), `VariantV2` converted to a real `oneof` with a wire test pinning field numbers 1-6, `SecurityStatusV2` named to avoid the v1 collision |
+| `26d80a5` | B1/B2: desktop SessionService rebuilt on the bna 2.50.6 schemas (tavern-invented messages deleted), restore by session key (new `bgs_sessions::find_valid_by_session_key` + `.sqlx` cache), `OnSessionCreated`/`OnSessionDestroyed` pushes on `0xBCA72135`, `DestroySession` returns NoData, methods 4/5/6 added, listener hash out of the "v1 not implemented" arm. Migration 0027 verified against a live Postgres 16; 108 tests |
 
 The December fixes are descriptor-verified and unit-tested, not
 capture-verified; the v2 paths remain unverified against a real client.
@@ -348,31 +352,53 @@ descriptor extraction** (see Landed table).
 ## B. v2 desktop app (P1)
 
 The desktop app shares the v2 auth path (A1-A3) and uses the v1 account hash
-`0x62DA0891`. Its `SessionService` implementation is incomplete and the
-current proto does not match the bna 2.50.6 schemas
+`0x62DA0891`. Its `SessionService` implementation was incomplete and the
+proto did not match the bna 2.50.6 schemas
 (`bgs/low/pb/client/api/client/v2/session_service.proto`,
 `session_types.proto`, `session_listener.proto`).
+
+**Status (2026-12-26): B1 and B2 landed** (`26d80a5`). The acceptance run
+(bna 2.50.6 live client) remains — it is D2 step 5 and needs the capture
+rig. Open capture questions: the meaning of `SessionCreatedNotification.
+status` and `SessionDestroyedNotification.status_details` (left unset —
+no proven values), whether `SessionKey.expiration_s` must be populated,
+and whether `MarkSessionAlive` should extend server-side expiry (not
+implemented).
 
 ### B1. SessionService proto and handlers
 
 Replace the tavern-invented session messages with the bna 2.50.6 definitions:
 
-- `CreateSessionRequest` field 1 is `account.v2.GameAccountHandle` (varint
+- ~~`CreateSessionRequest` field 1 is `account.v2.GameAccountHandle` (varint
   `id`/`title_id`), not the v1 fixed32 `GameAccountHandle`; field 2 is
-  `CreateOptions { string mac_address = 1; }`, not `SessionOptions`.
-- `CreateSessionResponse` uses `SessionId` with field 2 as
+  `CreateOptions { string mac_address = 1; }`, not `SessionOptions`.~~
+  **Landed 2026-12-26**.
+- ~~`CreateSessionResponse` uses `SessionId` with field 2 as
   `GameAccountHandleV2`, and `SessionVariables` with
   `creation_timeout_s = 1`, `recommended_mark_alive_interval_s = 2`,
-  `max_mark_alive_interval_s = 3` (not `keep_alive_interval`/`idle_timeout`).
-- `RestoreSessionRequest` is `{1 identity: account.v2.Identity,
+  `max_mark_alive_interval_s = 3` (not `keep_alive_interval`/`idle_timeout`).~~
+  **Landed 2026-12-26**. The timing variables are Tavern policy values
+  (30/60/120 s) — the descriptor carries no defaults.
+- ~~`RestoreSessionRequest` is `{1 identity: account.v2.Identity,
   2 session_key: bytes, 3 options: RestoreOptions, 4 state_options:
   StateOptions}`. The current handler decodes the body as `SessionId`, which
-  is wrong. `RestoreSessionResponse` is `{1 session_id, 2 variables}`.
-- `DestroySession` must return a `NoData` response frame; it currently
-  returns an empty frame list.
-- Add `GetSignedSessionState` (4), `GetSessionState` (5), and
-  `MarkSessionAlive` (6) with their request/response messages.
-- Delete `UpdateSessionRequest`; it is not in the v2 descriptor.
+  is wrong. `RestoreSessionResponse` is `{1 session_id, 2 variables}`.~~
+  **Landed 2026-12-26**: the handler decodes the real request and looks the
+  session up by the presented session key
+  (`bgs_sessions::find_valid_by_session_key`). The desktop request carries
+  no SSO id, so the key issued in `OnSessionCreated` is the restore
+  credential — Tavern policy, not a proven client behavior. Missing or
+  invalid keys get a status-1 response (previously: silence).
+- ~~`DestroySession` must return a `NoData` response frame; it currently
+  returns an empty frame list.~~ **Landed 2026-12-26**.
+- ~~Add `GetSignedSessionState` (4), `GetSessionState` (5), and
+  `MarkSessionAlive` (6) with their request/response messages.~~
+  **Landed 2026-12-26**: `signed_token` left unset (same REA principle as
+  the account-side signed state); `GetSessionState` populates `session_id`
+  and leaves billing/constraint unset (no Tavern source);
+  `MarkSessionAlive` returns NoData without extending expiry.
+- ~~Delete `UpdateSessionRequest`; it is not in the v2 descriptor.~~
+  **Landed 2026-12-26** (with `SessionOptions`).
 
 ### B2. SessionListener pushes
 
@@ -386,14 +412,18 @@ Register method IDs and notification messages from `session_listener.proto`:
 | 5 | `OnSessionQueueUpdated` (`SessionQueueUpdatedNotification`) |
 | 6 | `OnSessionQueueEnd` (`SessionQueueEndNotification`) |
 
-Push `OnSessionCreated` after `CreateSession`/`RestoreSession` and
+~~Push `OnSessionCreated` after `CreateSession`/`RestoreSession` and
 `OnSessionDestroyed` after `DestroySession` on hash `0xBCA72135`.
 `SESSION_LISTENER_V2` is currently grouped with "known v1 service (not
-implemented)" and returns empty.
+implemented)" and returns empty.~~ **Landed 2026-12-26**: the pushes ride
+the response path (response frame + listener frame, same pattern as
+`OnLogonComplete`), and `SESSION_LISTENER_V2` has its own dispatch arm
+(mislabeled as a v1 service before). Methods 4-6 are registered but no
+server logic emits game-time warnings or session queues yet.
 
 Acceptance: bna 2.50.6 logs in, receives `LogonCompleteNotification`, creates
 or restores a session with the v2 shapes, receives `OnSessionCreated`, and
-cleanly destroys it.
+cleanly destroys it. **Pending** — D2 step 5 (live capture rig).
 
 ## C. v1 and 1.14.x line (P1)
 

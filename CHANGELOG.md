@@ -5,6 +5,53 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2026-12-26] — Desktop SessionService v2 (PLAN §B1/§B2)
+
+### Added
+
+- bna 2.50.6 session schemas in `bgs.proto`: `Identity`, `CreateOptions`,
+  `RestoreOptions`, `StateOptions`, `SessionKey`, `SessionState` with
+  `BillingState`/`BenefactorState`/`BenefactorId`/`SessionConstraint`,
+  and the five `SessionListener` notifications. Method ids 4
+  (`GetSignedSessionState`), 5 (`GetSessionState`), and 6
+  (`MarkSessionAlive`) plus the `session_listener` module (1, 2, 4, 5,
+  6 — there is no method 3).
+- `OnSessionCreated` push after `CreateSession`/`RestoreSession` and
+  `OnSessionDestroyed` after `DestroySession` on hash `0xBCA72135`; the
+  pushes ride the response path like `OnLogonComplete`.
+- `bgs_sessions::find_valid_by_session_key` (+ regenerated `.sqlx`
+  offline cache): the desktop `RestoreSessionRequest` carries no SSO id,
+  so the session key issued in `OnSessionCreated` is the restore
+  credential (Tavern policy — the descriptor proves the shape, not the
+  client behavior).
+- Four unit tests: listener frame target, restore-request shape, destroy
+  NoData + push, create issue + push (108 total).
+
+### Changed
+
+- Session proto replaced, not patched: the tavern-invented
+  `SessionOptions`/`UpdateSessionRequest` and the
+  `keep_alive_interval`/`idle_timeout` variables matched no descriptor
+  and are deleted. `SessionId.game_account` is now the v2 varint
+  `GameAccountHandleV2`; `SessionVariables` uses the descriptor's
+  `creation_timeout_s`/`recommended_mark_alive_interval_s`/
+  `max_mark_alive_interval_s` (Tavern policy values 30/60/120 s).
+- `DestroySession` returns a `NoData` response frame (previously an
+  empty frame list — the client would hang waiting for a reply).
+- `RestoreSession` decodes the real request; missing or invalid session
+  keys get a status-1 response instead of silence.
+- `GetSignedSessionStateResponse.signed_token` left unset — same REA
+  principle as the account-side signed state.
+- `SESSION_LISTENER_V2` moved out of the "known v1 service (not
+  implemented)" dispatch arm; it is a v2 hash.
+
+### Verified
+
+- Migration 0027 (v2 token kinds) applied against a live Postgres 16
+  (podman): `kind` CHECK constraint and nullable `account_id`/
+  `session_id` present; seed accounts load. First live validation of
+  the migration.
+
 ## [2026-12-26] — v2 AccountService Completion (PLAN §A4)
 
 ### Added
