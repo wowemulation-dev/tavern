@@ -735,6 +735,8 @@ mod tests {
             presence_v1_fields: dashmap::DashMap::new(),
             presence_v1_subscriptions: dashmap::DashMap::new(),
             diag_vars: dashmap::DashMap::new(),
+            recent_players: dashmap::DashMap::new(),
+            recent_players_subscriptions: dashmap::DashMap::new(),
             realm_ip: "127.0.0.1".to_string(),
             realm_port: 8085,
             web_login_base_url: "http://127.0.0.1:8080".to_string(),

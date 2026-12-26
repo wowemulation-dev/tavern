@@ -158,6 +158,34 @@ pub mod whisper_listener {
     pub const ON_TYPING_INDICATOR: u32 = 6;
 }
 
+/// SocialNetworkService v2 (0x4D9BC79B) — desktop app (G6).
+pub mod social_network {
+    pub const GET_FACEBOOK_AUTH_CODE: u32 = 1;
+    pub const GET_FACEBOOK_BNET_FRIENDS: u32 = 2;
+    pub const GET_FACEBOOK_SETTINGS: u32 = 3;
+    pub const GET_FACEBOOK_ACCOUNT_LINK_STATUS: u32 = 4;
+}
+
+/// SocialNetworkListener v2 (0x4E04F430) — desktop push (S→C), G6.
+pub mod social_network_listener {
+    pub const ON_FACEBOOK_BNET_FRIEND_LIST_RECEIVED: u32 = 1;
+}
+
+/// RecentPlayersService v1 (0xDD1CE7C2) — desktop app (G6).
+pub mod recent_players {
+    pub const SUBSCRIBE: u32 = 1;
+    pub const UNSUBSCRIBE: u32 = 2;
+    pub const GET_STATE: u32 = 3;
+    pub const ADD_RECENT_PLAYERS: u32 = 4;
+    pub const CLEAR_RECENT_PLAYERS: u32 = 5;
+}
+
+/// RecentPlayersListener v1 (0xC20832AF) — desktop pushes (S→C), G6.
+pub mod recent_players_listener {
+    pub const ON_RECENT_PLAYERS_ADDED: u32 = 1;
+    pub const ON_RECENT_PLAYERS_REMOVED: u32 = 2;
+}
+
 /// DiagService (0xB96F5297) — desktop app (G6).
 pub mod diag {
     pub const GET_VAR: u32 = 1;

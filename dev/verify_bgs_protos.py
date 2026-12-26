@@ -326,6 +326,10 @@ def check_method_ids(builds):
         "diag": [0xB96F5297],
         "publication_listener": [0x9E8758D9],
         "voice": [0x4FBC6B97],
+        "social_network": [0x4D9BC79B],
+        "social_network_listener": [0x4E04F430],
+        "recent_players": [0xDD1CE7C2],
+        "recent_players_listener": [0xC20832AF],
     }
     failures = 0
     for mod, consts in mods.items():

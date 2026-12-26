@@ -655,12 +655,12 @@ the capture checklist live in `docs/client-testing.md` §9.
 ## E. Full service coverage (all clients and desktop tools)
 
 **Status (2026-12-26): E1 landed; E3 items 1-3, presence v1, diag,
-publication and voice landed.** E2, E4-E6 open; the rest of E3 item 4
-remains. Source of truth:
-[`docs/bgs-service-map.md`](../docs/bgs-service-map.md) — 7 generations
-(35 descriptor trees), 46 BGS services, 992 distinct BGS messages in the
-union (Tavern's `bgs.proto` has 377; 365 client simple names still
-unmatched).
+publication, voice, social_network and recent_players landed.** E2, E4-E6
+open; club membership v1 and channel v2 remain in E3 item 4. Source of
+truth: [`docs/bgs-service-map.md`](../docs/bgs-service-map.md) — 7
+generations (35 descriptor trees), 46 BGS services, 992 distinct BGS
+messages in the union (Tavern's `bgs.proto` has 400; 350 client simple names
+still unmatched).
 
 **Scope (2026-12-26):** only network services on Battle.net / Blizzard
 domains — `battle.net`, `blizzard.com`, and their Chinese domain variants
@@ -683,7 +683,7 @@ to:
 - agent (2.42.2.9922) — no BGS services; its remaining remote services are
   Nydus/telemetry (TACT/CDN is out of scope, cascette-rs).
 
-Coverage today: 36 BGS services implemented, 10 known-not-implemented (since
+Coverage today: 40 BGS services implemented, 6 known-not-implemented (since
 E1), 0 missing constants; remote endpoints E5 not yet implemented except the
 BGS/OAuth/account logins.
 
@@ -711,12 +711,12 @@ BGS/OAuth/account logins.
 
 - Import the missing message definitions per service and generation from the
   client descriptors (desktop 610 messages; G5 505; G0 435; union 992
-  package-qualified / 685 distinct simple names; 365 simple names absent
+  package-qualified / 685 distinct simple names; 350 simple names absent
   from Tavern — presence v2's 20 messages, friends v2's 51, friends v1's
   30, whisper v2's 25 (plus shared message/event/embed types),
   notification v2's 5, block_list v1's 13, report's 20, user_manager v1's
-  13, presence v1's 19 and diag/publication/voice's 17 added in the E3
-  slices). Keep the
+  13, presence v1's 19, diag/publication/voice's 17 and sns/recent_players'
+  23 added in the E3 slices). Keep the
   v1/v2 naming convention (`V2`/`V3` suffix for successive simple-name
   collisions; the verifier strips any trailing V-number suffix)
   and per-build validation via `dev/verify_bgs_protos.py`.
@@ -725,7 +725,7 @@ BGS/OAuth/account logins.
 
 ### E3. Game-client service implementations
 
-Implement the 10 known-not-implemented BGS services across their generations
+Implement the 6 known-not-implemented BGS services across their generations
 (method tables in `docs/bgs-service-map.md`). Suggested order:
 
 1. ~~Presence v2 (`PresenceService`/`PresenceListener`, G4-G6) — required by
@@ -814,8 +814,16 @@ Implement the 10 known-not-implemented BGS services across their generations
    (`0x4FBC6B97`) CreateLoginCredentials 1 / CreateChannelSttToken 2
    acknowledge with empty responses (no voice/STT provider configured);
    PublicationListener (`0x9E8758D9`) messages defined and inbound frames
-   ignored (no publication source). Open: club membership v1 (G0-G6),
-   channel v2, sns v2, recent_players v1.
+   ignored (no publication source).
+   **SocialNetwork v2 and RecentPlayers v1 landed 2026-12-26**: 23
+   messages + FacebookProfilePictureType enum (V2/V5 suffixes for
+   RecentPlayers collisions); SocialNetworkService (`0x4D9BC79B`) 1-4
+   acknowledge without a Facebook integration (AuthCode/Settings empty,
+   BnetFriends NoData, AccountLinkStatus `account_linked = false`),
+   SocialNetworkListener (`0x4E04F430`) inbound ignored; RecentPlayersService
+   (`0xDD1CE7C2`) 1-5 with in-memory per-account lists and program-filtered
+   clear, RecentPlayersListener pushes 1-2 on `0xC20832AF`, disconnect
+   cleanup extended. Open: club membership v1 (G0-G6), channel v2.
 5. Close method-level gaps in implemented services: ConnectionService Bind
    (2) / Encrypt (6), Resources GetContentHandle (1), AccountService
    Subscribe (25) / Unsubscribe (26) stubs.

@@ -25,13 +25,14 @@ use tavern_bgs::method_id;
 use tavern_bgs::service_hash;
 use tavern_bgs::{
     AcceptInvitationRequest, AcceptInvitationRequestV2, AccountId, AccountLevelInfo, AccountState,
-    AddRecentPlayersRequest, AdvanceClearTimeNotification, AdvanceClearTimeRequest,
-    AdvanceViewTimeNotification, AdvanceViewTimeRequest, AttributeV2, BatchSubscribeRequest,
-    BatchSubscribeRequestV2, BatchSubscribeResponse, BatchUnsubscribeRequest,
-    BatchUnsubscribeRequestV2, BlockListState, BlockPlayerRequest, BlockPlayerRequestV2,
-    BlockedPlayer, BlockedPlayerAddedNotification, BlockedPlayerAddedNotificationV2,
-    BlockedPlayerRemovedNotification, BlockedPlayerRemovedNotificationV2, BlockedPlayerV2,
-    ClearRecentPlayersRequest, ConnectRequest, ConnectResponse, CreateChannelSttTokenRequest,
+    AddRecentPlayersRequest, AddRecentPlayersRequestV2, AdvanceClearTimeNotification,
+    AdvanceClearTimeRequest, AdvanceViewTimeNotification, AdvanceViewTimeRequest, AttributeV2,
+    BatchSubscribeRequest, BatchSubscribeRequestV2, BatchSubscribeResponse,
+    BatchUnsubscribeRequest, BatchUnsubscribeRequestV2, BlockListState, BlockPlayerRequest,
+    BlockPlayerRequestV2, BlockedPlayer, BlockedPlayerAddedNotification,
+    BlockedPlayerAddedNotificationV2, BlockedPlayerRemovedNotification,
+    BlockedPlayerRemovedNotificationV2, BlockedPlayerV2, ClearRecentPlayersRequest,
+    ClearRecentPlayersRequestV2, ConnectRequest, ConnectResponse, CreateChannelSttTokenRequest,
     CreateChannelSttTokenResponse, CreateFriendshipRequest, CreateLabelRequest,
     CreateLabelResponse, CreateLoginCredentialsRequest, CreateLoginCredentialsResponse,
     CreateSessionRequest, CreateSessionResponse, DeclineInvitationRequest, DestroySessionRequest,
@@ -40,22 +41,27 @@ use tavern_bgs::{
     FriendOfFriendV2, FriendRemovedNotification, FriendStateAssignment, FriendV2,
     GameAccountHandle, GameAccountHandleV2, GameAccountList, GameAccountState, GameLevelInfo,
     GameSessionInfo, GameStatus, GameTimeInfo, GenerateAuthTokenResponse, GetAccountStateResponse,
-    GetFriendListRequest, GetFriendListResponse, GetFriendsResponse, GetGameAccountStateResponse,
+    GetFacebookAccountLinkStatusRequest, GetFacebookAccountLinkStatusResponse,
+    GetFacebookAuthCodeRequest, GetFacebookAuthCodeResponse, GetFacebookBnetFriendsRequest,
+    GetFacebookSettingsRequest, GetFacebookSettingsResponse, GetFriendListRequest,
+    GetFriendListResponse, GetFriendsResponse, GetGameAccountStateResponse,
     GetGameSessionInfoResponse, GetGameTimeRemainingInfoResponse, GetLabelsResponse,
     GetLicensesResponse, GetReceivedInvitationsResponse, GetSentInvitationsResponse,
-    GetStateRequest, GetStateResponse, GetVarRequest, GetVarResponse, GetWhisperHistoryRequest,
-    GetWhisperHistoryResponse, Header, Identity, IgnoreInvitationRequest,
-    IgnoreInvitationRequestV2, InvitationNotification, IsFriendRequest, IsFriendResponse, Label,
-    LabelAssignment, LabelCreatedNotification, LabelRemovedNotification, LabelUpdatedNotification,
-    LogonCompleteNotification, LogonQueueUpdateRequest, LogonRecord, LogonRequest, LogonRequestV2,
-    LogonResult, MessageId, MessageOrigin, Notification, NotificationReceivedNotification,
-    OperationType, OwnershipRequest, PassExternalBlockListRequest, PresenceField, PresenceFieldKey,
-    PresenceFieldState, PresenceState, PresenceStateUpdatedNotification, ProcessId, QueryRequest,
-    QueryRequestV2, QueryRequestV3, QueryResponse, QueryResponseV2, QueryResponseV3,
-    ReceivedInvitation, ReceivedInvitationAddedNotificationV2,
-    ReceivedInvitationRemovedNotificationV2, ReceivedInvitationV2, RecentPlayer,
-    RecentPlayersAddedNotification, RecentPlayersRemovedNotification, RemoveFriendRequest,
-    RemoveFriendRequestV2, RemoveLabelRequest, RemovedFriendAssignment,
+    GetStateRequest, GetStateRequestV2, GetStateResponse, GetStateResponseV2, GetVarRequest,
+    GetVarResponse, GetWhisperHistoryRequest, GetWhisperHistoryResponse, Header, Identity,
+    IgnoreInvitationRequest, IgnoreInvitationRequestV2, InvitationNotification, IsFriendRequest,
+    IsFriendResponse, Label, LabelAssignment, LabelCreatedNotification, LabelRemovedNotification,
+    LabelUpdatedNotification, LogonCompleteNotification, LogonQueueUpdateRequest, LogonRecord,
+    LogonRequest, LogonRequestV2, LogonResult, MessageId, MessageOrigin, Notification,
+    NotificationReceivedNotification, OperationType, OwnershipRequest,
+    PassExternalBlockListRequest, PresenceField, PresenceFieldKey, PresenceFieldState,
+    PresenceState, PresenceStateUpdatedNotification, ProcessId, QueryRequest, QueryRequestV2,
+    QueryRequestV3, QueryResponse, QueryResponseV2, QueryResponseV3, ReceivedInvitation,
+    ReceivedInvitationAddedNotificationV2, ReceivedInvitationRemovedNotificationV2,
+    ReceivedInvitationV2, RecentPlayer, RecentPlayerRemovedAssignment, RecentPlayerV2,
+    RecentPlayersAddedNotification, RecentPlayersAddedNotificationV2,
+    RecentPlayersRemovedNotification, RecentPlayersRemovedNotificationV2, RecentPlayersState,
+    RemoveFriendRequest, RemoveFriendRequestV2, RemoveLabelRequest, RemovedFriendAssignment,
     RemovedInvitationAssignment, RenameLabelRequest, ResolveAccountResponse, RestoreSessionRequest,
     RestoreSessionResponse, RevokeInvitationRequest, RevokeInvitationRequestV2,
     SendInvitationRequest, SendInvitationRequestV2, SendInvitationTarget, SendNotificationRequest,
@@ -66,13 +72,13 @@ use tavern_bgs::{
     SessionVariables, SetTypingIndicatorRequest, SetVarRequest, StateChangedNotification,
     SubmitReportRequest, SubmitReportRequestV2, SubmitReportRequestV3, SubscribeNotification,
     SubscribeNotificationRequest, SubscribeRequestV4, SubscribeResponse, SubscribeResponseV2,
-    SubscribeResponseV3, SubscribeResponseV4, TitleTag, TypingIndicatorNotification,
-    UnblockPlayerAssignment, UnblockPlayerRequest, UnblockPlayerRequestV2, UnsubscribeRequestV4,
-    UpdateFriendStateNotification, UpdateFriendStateNotificationV2, UpdateFriendStateRequest,
-    UpdateFriendStateRequestV2, UpdateRequest, UpdateRequestV2, UserDescriptionV2,
-    VerifyAuthTokenRequest, VerifyWebCredentialsRequest, ViewFriendsRequest, ViewFriendsRequestV2,
-    ViewFriendsResponse, ViewFriendsResponseV2, ViewMarker, Whisper, WhisperNotification,
-    WhisperView,
+    SubscribeResponseV3, SubscribeResponseV4, SubscribeResponseV5, TitleTag,
+    TypingIndicatorNotification, UnblockPlayerAssignment, UnblockPlayerRequest,
+    UnblockPlayerRequestV2, UnsubscribeRequestV4, UpdateFriendStateNotification,
+    UpdateFriendStateNotificationV2, UpdateFriendStateRequest, UpdateFriendStateRequestV2,
+    UpdateRequest, UpdateRequestV2, UserDescriptionV2, VerifyAuthTokenRequest,
+    VerifyWebCredentialsRequest, ViewFriendsRequest, ViewFriendsRequestV2, ViewFriendsResponse,
+    ViewFriendsResponseV2, ViewMarker, Whisper, WhisperNotification, WhisperView,
 };
 use tokio::net::TcpListener;
 use tracing::{info, warn};
@@ -314,6 +320,10 @@ pub struct BgsState {
     pub presence_v1_subscriptions: dashmap::DashMap<String, (u64, Vec<u64>)>,
     /// DiagService variables: name → value.
     pub diag_vars: dashmap::DashMap<String, String>,
+    /// RecentPlayers v1: account id → player account id → RecentPlayerV2.
+    pub recent_players: dashmap::DashMap<u64, dashmap::DashMap<u64, RecentPlayerV2>>,
+    /// Sessions subscribed to RecentPlayersListener notifications.
+    pub recent_players_subscriptions: dashmap::DashMap<String, ()>,
     /// World-server address handed to clients via `Param_ServerAddresses`
     /// in the `Command_RealmJoinRequest_v1` response (env `REALM_ADDRESS`,
     /// `REALM_PORT`). The realm server itself is an external integration;
@@ -460,6 +470,7 @@ async fn handle_connection(ws: WebSocket, state: Arc<BgsState>) {
     state.user_manager_subscriptions.remove(&session_id);
     state.user_manager_session_blocked.remove(&session_id);
     state.presence_v1_subscriptions.remove(&session_id);
+    state.recent_players_subscriptions.remove(&session_id);
     // Remove from active_accounts if this was the active session for an account.
     if let Some(aid) = session._account_id {
         state
@@ -602,6 +613,30 @@ pub async fn dispatch_frame(
         service_hash::REPORT_SERVICE_V2 => {
             handle_report_v3_service(state, session, header, method_id, body).await
         }
+        // SocialNetwork — desktop app (G6).
+        service_hash::SOCIAL_NETWORK_SERVICE_V2 => {
+            handle_social_network_service(state, session, header, method_id, body).await
+        }
+        // SocialNetworkListener — desktop push service (S→C only).
+        service_hash::SOCIAL_NETWORK_LISTENER_V2 => {
+            info!(
+                session_id = %session.id,
+                method_id, "SocialNetworkListener (S→C, ignoring)"
+            );
+            Ok(Vec::new())
+        }
+        // RecentPlayers — desktop app (G6).
+        service_hash::RECENT_PLAYERS_SERVICE_V2 => {
+            handle_recent_players_service(state, session, header, method_id, body).await
+        }
+        // RecentPlayersListener — desktop push service (S→C only).
+        service_hash::RECENT_PLAYERS_LISTENER_V2 => {
+            info!(
+                session_id = %session.id,
+                method_id, "RecentPlayersListener (S→C, ignoring)"
+            );
+            Ok(Vec::new())
+        }
         // Diag — desktop app (G6).
         service_hash::DIAG_SERVICE_V2 => {
             handle_diag_service(state, session, header, method_id, body).await
@@ -697,11 +732,7 @@ pub async fn dispatch_frame(
         service_hash::CHANNEL_SERVICE_V2
         | service_hash::CHANNEL_LISTENER_V2
         | service_hash::CHANNEL_MEMBERSHIP_SERVICE_V2
-        | service_hash::CHANNEL_MEMBERSHIP_LISTENER_V2
-        | service_hash::SOCIAL_NETWORK_SERVICE_V2
-        | service_hash::SOCIAL_NETWORK_LISTENER_V2
-        | service_hash::RECENT_PLAYERS_SERVICE_V2
-        | service_hash::RECENT_PLAYERS_LISTENER_V2 => {
+        | service_hash::CHANNEL_MEMBERSHIP_LISTENER_V2 => {
             info!(
                 session_id = %session.id,
                 method_id, service_hash, "known v2 desktop service (not implemented)"
@@ -3082,6 +3113,8 @@ fn main() -> anyhow::Result<()> {
                 presence_v1_fields: dashmap::DashMap::new(),
                 presence_v1_subscriptions: dashmap::DashMap::new(),
                 diag_vars: dashmap::DashMap::new(),
+                recent_players: dashmap::DashMap::new(),
+                recent_players_subscriptions: dashmap::DashMap::new(),
                 realm_ip: std::env::var("REALM_ADDRESS")
                     .unwrap_or_else(|_| "127.0.0.1".to_string()),
                 realm_port: std::env::var("REALM_PORT")
@@ -4831,6 +4864,304 @@ async fn handle_friends_v1_service(
     }
 }
 
+// --- SocialNetwork v2 (desktop app) ---
+
+/// SocialNetworkService v2 dispatch (`0x4D9BC79B`, G6).
+///
+/// No Facebook integration is configured: GetFacebookAuthCode and
+/// GetFacebookSettings return empty responses, GetFacebookBnetFriends
+/// returns NoData, and GetFacebookAccountLinkStatus reports unlinked.
+async fn handle_social_network_service(
+    _state: &Arc<BgsState>,
+    session: &mut BgsSession,
+    header: &Header,
+    method_id: u32,
+    body: Option<&[u8]>,
+) -> anyhow::Result<Vec<Bytes>> {
+    if header.is_response.unwrap_or(false) {
+        return Ok(Vec::new());
+    }
+    let resp_header = Header {
+        service_id: header.service_id,
+        method_id: header.method_id,
+        token: header.token,
+        service_hash: header.service_hash,
+        is_response: Some(true),
+        status: Some(0),
+        ..Default::default()
+    };
+    match method_id {
+        method_id::social_network::GET_FACEBOOK_AUTH_CODE => {
+            let _req = if let Some(b) = body {
+                GetFacebookAuthCodeRequest::decode(b)?
+            } else {
+                GetFacebookAuthCodeRequest::default()
+            };
+            let resp = GetFacebookAuthCodeResponse::default();
+            Ok(vec![serialize_frame(
+                &resp_header,
+                Some(&resp.encode_to_vec()),
+            )?])
+        }
+        method_id::social_network::GET_FACEBOOK_BNET_FRIENDS => {
+            let _req = if let Some(b) = body {
+                GetFacebookBnetFriendsRequest::decode(b)?
+            } else {
+                GetFacebookBnetFriendsRequest::default()
+            };
+            info!(
+                session_id = %session.id,
+                "SocialNetwork GetFacebookBnetFriends (no Facebook integration)"
+            );
+            Ok(vec![serialize_frame(&resp_header, None)?])
+        }
+        method_id::social_network::GET_FACEBOOK_SETTINGS => {
+            let _req = if let Some(b) = body {
+                GetFacebookSettingsRequest::decode(b)?
+            } else {
+                GetFacebookSettingsRequest::default()
+            };
+            let resp = GetFacebookSettingsResponse::default();
+            Ok(vec![serialize_frame(
+                &resp_header,
+                Some(&resp.encode_to_vec()),
+            )?])
+        }
+        method_id::social_network::GET_FACEBOOK_ACCOUNT_LINK_STATUS => {
+            let _req = if let Some(b) = body {
+                GetFacebookAccountLinkStatusRequest::decode(b)?
+            } else {
+                GetFacebookAccountLinkStatusRequest::default()
+            };
+            let resp = GetFacebookAccountLinkStatusResponse {
+                account_linked: Some(false),
+                ..Default::default()
+            };
+            Ok(vec![serialize_frame(
+                &resp_header,
+                Some(&resp.encode_to_vec()),
+            )?])
+        }
+        _ => {
+            info!(
+                session_id = %session.id,
+                method_id, "unknown social_network method"
+            );
+            Ok(Vec::new())
+        }
+    }
+}
+
+// --- RecentPlayers v1 (desktop app) ---
+
+/// RecentPlayersListener push frame (`0xC20832AF`, S→C).
+fn recent_players_listener_frame(method: u32, body: &impl prost::Message) -> anyhow::Result<Bytes> {
+    let hdr = Header {
+        service_id: 1,
+        method_id: Some(method),
+        token: 0,
+        service_hash: Some(service_hash::RECENT_PLAYERS_LISTENER_V2),
+        is_response: Some(false),
+        ..Default::default()
+    };
+    serialize_frame(&hdr, Some(&body.encode_to_vec())).map_err(Into::into)
+}
+
+/// Deliver a RecentPlayersListener notification to `target_account`'s
+/// active session when it subscribed (Subscribe, method 1).
+fn recent_players_notify(
+    state: &BgsState,
+    caller_session_id: &str,
+    target_account: u64,
+    method: u32,
+    body: &impl prost::Message,
+) -> anyhow::Result<Vec<Bytes>> {
+    let mut frames = Vec::new();
+    let Some(session_id) = state
+        .active_accounts
+        .get(&target_account)
+        .map(|r| r.value().clone())
+    else {
+        return Ok(frames);
+    };
+    if !state
+        .recent_players_subscriptions
+        .contains_key(session_id.as_str())
+    {
+        return Ok(frames);
+    }
+    let frame = recent_players_listener_frame(method, body)?;
+    if session_id == caller_session_id {
+        frames.push(frame);
+    } else if let Some(tx) = state.push_channels.get(session_id.as_str()) {
+        let _ = tx.send(frame);
+    }
+    Ok(frames)
+}
+
+fn recent_players_list(state: &BgsState, account_id: u64) -> Vec<RecentPlayerV2> {
+    let mut players: Vec<RecentPlayerV2> = state
+        .recent_players
+        .get(&account_id)
+        .map(|m| m.iter().map(|r| r.value().clone()).collect())
+        .unwrap_or_default();
+    players.sort_by_key(|p| p.id);
+    players
+}
+
+/// RecentPlayersService v1 dispatch (`0xDD1CE7C2`, G6).
+///
+/// In-memory per-account recent player lists keyed by account id; listener
+/// pushes go to subscribed sessions of the acting account.
+async fn handle_recent_players_service(
+    state: &Arc<BgsState>,
+    session: &mut BgsSession,
+    header: &Header,
+    method_id: u32,
+    body: Option<&[u8]>,
+) -> anyhow::Result<Vec<Bytes>> {
+    if header.is_response.unwrap_or(false) {
+        return Ok(Vec::new());
+    }
+    let resp_header = Header {
+        service_id: header.service_id,
+        method_id: header.method_id,
+        token: header.token,
+        service_hash: header.service_hash,
+        is_response: Some(true),
+        status: Some(0),
+        ..Default::default()
+    };
+    let Some(account_id) = session._account_id else {
+        warn!(session_id = %session.id, "RecentPlayers request before authentication");
+        return Ok(Vec::new());
+    };
+    match method_id {
+        method_id::recent_players::SUBSCRIBE => {
+            state
+                .recent_players_subscriptions
+                .insert(session.id.clone(), ());
+            let resp = SubscribeResponseV5 {
+                state: Some(RecentPlayersState {
+                    player: recent_players_list(state, account_id),
+                }),
+            };
+            Ok(vec![serialize_frame(
+                &resp_header,
+                Some(&resp.encode_to_vec()),
+            )?])
+        }
+        method_id::recent_players::UNSUBSCRIBE => {
+            state.recent_players_subscriptions.remove(&session.id);
+            Ok(vec![serialize_frame(&resp_header, None)?])
+        }
+        method_id::recent_players::GET_STATE => {
+            let _req = if let Some(b) = body {
+                GetStateRequestV2::decode(b)?
+            } else {
+                GetStateRequestV2::default()
+            };
+            let resp = GetStateResponseV2 {
+                state: Some(RecentPlayersState {
+                    player: recent_players_list(state, account_id),
+                }),
+            };
+            Ok(vec![serialize_frame(
+                &resp_header,
+                Some(&resp.encode_to_vec()),
+            )?])
+        }
+        method_id::recent_players::ADD_RECENT_PLAYERS => {
+            let req = if let Some(b) = body {
+                AddRecentPlayersRequestV2::decode(b)?
+            } else {
+                AddRecentPlayersRequestV2::default()
+            };
+            let opts = req.options.unwrap_or_default();
+            let program = opts.program;
+            let mut added = Vec::new();
+            let map = state.recent_players.entry(account_id).or_default();
+            for opt in opts.recent_player {
+                let Some(player_id) = opt.account_id else {
+                    continue;
+                };
+                if player_id == 0 {
+                    continue;
+                }
+                let now = now_micros();
+                let player = RecentPlayerV2 {
+                    id: Some(player_id),
+                    program,
+                    attribute: opt.attribute,
+                    creation_time_us: Some(now),
+                    modified_time_us: Some(now),
+                    counter: Some(0),
+                };
+                map.insert(player_id, player.clone());
+                added.push(player);
+            }
+            let mut frames = vec![serialize_frame(&resp_header, None)?];
+            if !added.is_empty() {
+                let note = RecentPlayersAddedNotificationV2 {
+                    agent_account_id: Some(account_id),
+                    player: added,
+                };
+                frames.extend(recent_players_notify(
+                    state,
+                    &session.id,
+                    account_id,
+                    method_id::recent_players_listener::ON_RECENT_PLAYERS_ADDED,
+                    &note,
+                )?);
+            }
+            Ok(frames)
+        }
+        method_id::recent_players::CLEAR_RECENT_PLAYERS => {
+            let req = if let Some(b) = body {
+                ClearRecentPlayersRequestV2::decode(b)?
+            } else {
+                ClearRecentPlayersRequestV2::default()
+            };
+            let program = req.options.and_then(|o| o.program);
+            let mut removed = Vec::new();
+            if let Some(m) = state.recent_players.get(&account_id) {
+                let keys: Vec<u64> = m
+                    .iter()
+                    .filter(|e| program.is_none() || e.value().program == program)
+                    .map(|e| *e.key())
+                    .collect();
+                for key in keys {
+                    if let Some((_, player)) = m.remove(&key) {
+                        removed.push(RecentPlayerRemovedAssignment { id: player.id });
+                    }
+                }
+            }
+            let mut frames = vec![serialize_frame(&resp_header, None)?];
+            if !removed.is_empty() {
+                let note = RecentPlayersRemovedNotificationV2 {
+                    agent_account_id: Some(account_id),
+                    player: removed,
+                };
+                frames.extend(recent_players_notify(
+                    state,
+                    &session.id,
+                    account_id,
+                    method_id::recent_players_listener::ON_RECENT_PLAYERS_REMOVED,
+                    &note,
+                )?);
+            }
+            Ok(frames)
+        }
+        _ => {
+            info!(
+                session_id = %session.id,
+                method_id, "unknown recent_players method"
+            );
+            Ok(Vec::new())
+        }
+    }
+}
+
 // --- Diag v1 (desktop app) ---
 
 /// DiagService dispatch (`0xB96F5297`, G6).
@@ -6358,10 +6689,10 @@ mod tests {
     use super::*;
     use prost::bytes::BytesMut;
     use tavern_bgs::{
-        AcceptInvitationOptions, AcceptInvitationOptionsV2, Attribute, BlockPlayerOptions,
-        InvitationParams, PresenceFieldUpdate, Report, SendInvitationOptionsV2,
-        SendNotificationOptions, SendWhisperOptions, SubscribeRequest, UnblockPlayerOptions,
-        Variant, VariantV2, variant_v2,
+        AcceptInvitationOptions, AcceptInvitationOptionsV2, AddRecentPlayersOptions, Attribute,
+        BlockPlayerOptions, ClearRecentPlayersOptions, InvitationParams, PresenceFieldUpdate,
+        RecentPlayerOptions, Report, SendInvitationOptionsV2, SendNotificationOptions,
+        SendWhisperOptions, SubscribeRequest, UnblockPlayerOptions, Variant, VariantV2, variant_v2,
     };
 
     /// v2 queue update: AUTHENTICATION_LISTENER_V2 / method 2, body is
@@ -6480,6 +6811,8 @@ mod tests {
             presence_v1_fields: dashmap::DashMap::new(),
             presence_v1_subscriptions: dashmap::DashMap::new(),
             diag_vars: dashmap::DashMap::new(),
+            recent_players: dashmap::DashMap::new(),
+            recent_players_subscriptions: dashmap::DashMap::new(),
             realm_ip: "127.0.0.1".to_string(),
             realm_port: 8085,
             web_login_base_url: "http://127.0.0.1:8080".to_string(),
@@ -8592,6 +8925,204 @@ mod tests {
             ..Default::default()
         };
         let frames = dispatch_frame(&state, &mut session, &pub_header, None)
+            .await
+            .unwrap();
+        assert!(frames.is_empty());
+    }
+    /// SocialNetwork acknowledgements and RecentPlayers add/get/clear
+    /// flow with listener pushes.
+    #[tokio::test]
+    async fn social_network_and_recent_players_flow() {
+        let (state, mut a, _b, _b_rx) = friends_state_with_sessions();
+
+        let sns_header = |method: u32| Header {
+            service_id: 1,
+            method_id: Some(method),
+            token: 0,
+            service_hash: Some(service_hash::SOCIAL_NETWORK_SERVICE_V2),
+            is_response: Some(false),
+            ..Default::default()
+        };
+        let req = GetFacebookAuthCodeRequest::default();
+        let frames = handle_social_network_service(
+            &state,
+            &mut a,
+            &sns_header(method_id::social_network::GET_FACEBOOK_AUTH_CODE),
+            method_id::social_network::GET_FACEBOOK_AUTH_CODE,
+            Some(&req.encode_to_vec()),
+        )
+        .await
+        .unwrap();
+        assert_eq!(frames.len(), 1);
+
+        let req = GetFacebookAccountLinkStatusRequest::default();
+        let frames = handle_social_network_service(
+            &state,
+            &mut a,
+            &sns_header(method_id::social_network::GET_FACEBOOK_ACCOUNT_LINK_STATUS),
+            method_id::social_network::GET_FACEBOOK_ACCOUNT_LINK_STATUS,
+            Some(&req.encode_to_vec()),
+        )
+        .await
+        .unwrap();
+        let mut buf = BytesMut::from(frames[0].as_ref());
+        let parsed = parse_frame(&mut buf).unwrap().unwrap();
+        let resp = GetFacebookAccountLinkStatusResponse::decode(parsed.body.unwrap_or_default())
+            .unwrap_or_default();
+        assert_eq!(resp.account_linked, Some(false));
+
+        let rp_header = |method: u32| Header {
+            service_id: 1,
+            method_id: Some(method),
+            token: 0,
+            service_hash: Some(service_hash::RECENT_PLAYERS_SERVICE_V2),
+            is_response: Some(false),
+            ..Default::default()
+        };
+        let frames = handle_recent_players_service(
+            &state,
+            &mut a,
+            &rp_header(method_id::recent_players::SUBSCRIBE),
+            method_id::recent_players::SUBSCRIBE,
+            None,
+        )
+        .await
+        .unwrap();
+        assert_eq!(frames.len(), 1);
+
+        let req = AddRecentPlayersRequestV2 {
+            options: Some(AddRecentPlayersOptions {
+                program: Some(0x576f57),
+                recent_player: vec![RecentPlayerOptions {
+                    account_id: Some(7),
+                    attribute: vec![],
+                }],
+            }),
+        };
+        let frames = handle_recent_players_service(
+            &state,
+            &mut a,
+            &rp_header(method_id::recent_players::ADD_RECENT_PLAYERS),
+            method_id::recent_players::ADD_RECENT_PLAYERS,
+            Some(&req.encode_to_vec()),
+        )
+        .await
+        .unwrap();
+        assert_eq!(frames.len(), 2);
+        let mut buf = BytesMut::from(frames[1].as_ref());
+        let parsed = parse_frame(&mut buf).unwrap().unwrap();
+        assert_eq!(
+            parsed.header.service_hash,
+            Some(service_hash::RECENT_PLAYERS_LISTENER_V2)
+        );
+        assert_eq!(
+            parsed.header.method_id,
+            Some(method_id::recent_players_listener::ON_RECENT_PLAYERS_ADDED)
+        );
+        let note = RecentPlayersAddedNotificationV2::decode(parsed.body.unwrap()).unwrap();
+        assert_eq!(note.agent_account_id, Some(42));
+        assert_eq!(note.player.len(), 1);
+        assert_eq!(note.player[0].id, Some(7));
+        assert_eq!(note.player[0].program, Some(0x576f57));
+
+        let frames = handle_recent_players_service(
+            &state,
+            &mut a,
+            &rp_header(method_id::recent_players::GET_STATE),
+            method_id::recent_players::GET_STATE,
+            Some(&GetStateRequestV2::default().encode_to_vec()),
+        )
+        .await
+        .unwrap();
+        let mut buf = BytesMut::from(frames[0].as_ref());
+        let parsed = parse_frame(&mut buf).unwrap().unwrap();
+        let resp = GetStateResponseV2::decode(parsed.body.unwrap()).unwrap();
+        let players = resp.state.unwrap().player;
+        assert_eq!(players.len(), 1);
+        assert_eq!(players[0].id, Some(7));
+
+        // Wrong program clears nothing.
+        let req = ClearRecentPlayersRequestV2 {
+            options: Some(ClearRecentPlayersOptions {
+                program: Some(0x1111),
+            }),
+        };
+        let frames = handle_recent_players_service(
+            &state,
+            &mut a,
+            &rp_header(method_id::recent_players::CLEAR_RECENT_PLAYERS),
+            method_id::recent_players::CLEAR_RECENT_PLAYERS,
+            Some(&req.encode_to_vec()),
+        )
+        .await
+        .unwrap();
+        assert_eq!(frames.len(), 1);
+
+        let req = ClearRecentPlayersRequestV2 {
+            options: Some(ClearRecentPlayersOptions {
+                program: Some(0x576f57),
+            }),
+        };
+        let frames = handle_recent_players_service(
+            &state,
+            &mut a,
+            &rp_header(method_id::recent_players::CLEAR_RECENT_PLAYERS),
+            method_id::recent_players::CLEAR_RECENT_PLAYERS,
+            Some(&req.encode_to_vec()),
+        )
+        .await
+        .unwrap();
+        assert_eq!(frames.len(), 2);
+        let mut buf = BytesMut::from(frames[1].as_ref());
+        let parsed = parse_frame(&mut buf).unwrap().unwrap();
+        assert_eq!(
+            parsed.header.method_id,
+            Some(method_id::recent_players_listener::ON_RECENT_PLAYERS_REMOVED)
+        );
+        let note = RecentPlayersRemovedNotificationV2::decode(parsed.body.unwrap()).unwrap();
+        assert_eq!(note.agent_account_id, Some(42));
+        assert_eq!(note.player[0].id, Some(7));
+        assert!(state.recent_players.get(&42).unwrap().is_empty());
+
+        // Unsubscribe suppresses listener pushes.
+        handle_recent_players_service(
+            &state,
+            &mut a,
+            &rp_header(method_id::recent_players::UNSUBSCRIBE),
+            method_id::recent_players::UNSUBSCRIBE,
+            None,
+        )
+        .await
+        .unwrap();
+        let req = AddRecentPlayersRequestV2 {
+            options: Some(AddRecentPlayersOptions {
+                program: Some(0x576f57),
+                recent_player: vec![RecentPlayerOptions {
+                    account_id: Some(7),
+                    attribute: vec![],
+                }],
+            }),
+        };
+        let frames = handle_recent_players_service(
+            &state,
+            &mut a,
+            &rp_header(method_id::recent_players::ADD_RECENT_PLAYERS),
+            method_id::recent_players::ADD_RECENT_PLAYERS,
+            Some(&req.encode_to_vec()),
+        )
+        .await
+        .unwrap();
+        assert_eq!(frames.len(), 1);
+
+        let inbound = Header {
+            service_id: 1,
+            method_id: Some(method_id::recent_players_listener::ON_RECENT_PLAYERS_ADDED),
+            token: 0,
+            service_hash: Some(service_hash::RECENT_PLAYERS_LISTENER_V2),
+            is_response: Some(false),
+            ..Default::default()
+        };
+        let frames = dispatch_frame(&state, &mut a, &inbound, None)
             .await
             .unwrap();
         assert!(frames.is_empty());

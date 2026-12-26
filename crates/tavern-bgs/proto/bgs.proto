@@ -2553,3 +2553,133 @@ message CreateChannelSttTokenRequest {
 message CreateChannelSttTokenResponse {
   optional string token = 1;
 }
+
+// --- SocialNetwork v2 (desktop app, G6) ---
+//
+// SocialNetworkService (0x4D9BC79B) and SocialNetworkListener
+// (0x4E04F430). Facebook integration is not configured; service methods
+// return empty/false responses.
+enum FacebookProfilePictureType {
+  SMALL = 0;
+  NORMAL = 1;
+  LARGE = 2;
+  SQUARE = 3;
+}
+
+message GetFacebookAuthCodeRequest {
+}
+
+message GetFacebookAuthCodeResponse {
+  optional string fb_code = 1;
+}
+
+message GetFacebookBnetFriendsRequest {
+  optional uint32 profile_picture_type = 1;
+  optional uint32 token = 2;
+}
+
+message GetFacebookSettingsRequest {
+}
+
+message GetFacebookSettingsResponse {
+  optional string app_id = 1;
+  optional string redirect_uri = 2;
+  optional string api_version = 3;
+}
+
+message GetFacebookAccountLinkStatusRequest {
+}
+
+message GetFacebookAccountLinkStatusResponse {
+  optional bool account_linked = 1;
+  optional string fb_id = 2;
+  optional string display_name = 3;
+}
+
+message FacebookBnetFriendListNotification {
+  optional uint32 error_code = 1;
+  repeated FacebookBnetFriend friend_list = 2;
+  optional bool list_end = 3;
+  optional uint32 token = 4;
+  optional string fb_id = 5;
+}
+
+message FacebookBnetFriend {
+  optional uint64 bnet_id = 1;
+  optional string fb_id = 2;
+  optional string last_name = 3;
+  optional string first_name = 4;
+  optional string profile_picture = 5;
+  optional string display_name = 6;
+}
+
+message FacebookBnetFriendListNotificationResponse {
+  optional bool continue = 1;
+}
+
+// --- RecentPlayers v1 (desktop app, G6) ---
+//
+// RecentPlayersService (0xDD1CE7C2) and RecentPlayersListener
+// (0xC20832AF). Colliding names are suffixed V2/V5: SubscribeResponseV5
+// (after friends/whisper/blocklist/user_manager), GetState/Add/Clear
+// and RecentPlayer and the listener notifications carry V2, and the
+// request SubscribeRequest/UnsubscribeRequest reuse the empty V2 types.
+message AddRecentPlayersOptions {
+  repeated RecentPlayerOptions recent_player = 2;
+  optional fixed32 program = 3;
+}
+
+message RecentPlayerOptions {
+  optional uint64 account_id = 1;
+  repeated AttributeV2 attribute = 5;
+}
+
+message ClearRecentPlayersOptions {
+  optional fixed32 program = 1;
+}
+
+message RecentPlayerRemovedAssignment {
+  optional uint64 id = 1;
+}
+
+message RecentPlayerV2 {
+  optional uint64 id = 1;
+  optional fixed32 program = 2;
+  repeated AttributeV2 attribute = 4;
+  optional uint64 creation_time_us = 5;
+  optional uint64 modified_time_us = 6;
+  optional uint64 counter = 7;
+}
+
+message RecentPlayersState {
+  repeated RecentPlayerV2 player = 1;
+}
+
+message SubscribeResponseV5 {
+  optional RecentPlayersState state = 1;
+}
+
+message GetStateRequestV2 {
+}
+
+message GetStateResponseV2 {
+  optional RecentPlayersState state = 1;
+}
+
+message AddRecentPlayersRequestV2 {
+  optional AddRecentPlayersOptions options = 2;
+}
+
+message ClearRecentPlayersRequestV2 {
+  optional ClearRecentPlayersOptions options = 2;
+}
+
+message RecentPlayersAddedNotificationV2 {
+  optional uint64 agent_account_id = 1;
+  repeated RecentPlayerV2 player = 2;
+}
+
+message RecentPlayersRemovedNotificationV2 {
+  optional uint64 agent_account_id = 1;
+  repeated RecentPlayerRemovedAssignment player = 2;
+}
