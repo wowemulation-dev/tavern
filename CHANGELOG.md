@@ -5,6 +5,46 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2026-12-26] — v2 AccountService Completion (PLAN §A4)
+
+### Added
+
+- v2 AccountService handlers for methods 99 (`GetAuthorizedData`,
+  1.60.1.70245+ only), 103 (`GetOptIns`), 104 (`GetRestriction`), 105
+  (`GetSecurityStatus`), 106 (`GetCAIS`), 107 (`GetParentalControl`),
+  and 108 (`GetGameAccountLinks`), with proto messages verified against
+  the per-build descriptors (1.15.9.69722 and 1.60.1.70245) and method
+  ids re-verified against the descriptor service block.
+- `GetAccountInfo` populates `AccountInfo` from the account row: email,
+  country (alpha-3), home/preferred/legal region, legal locale,
+  birthdate, phone, and full name. Fields with no source
+  (`default_currency`, `ratings_board_minimum_age`, `flags`) stay unset;
+  descriptor field 15 (`age_verification`) is not modeled.
+- Wire test pinning the `VariantV2` oneof encoding to the descriptor
+  field numbers (bool = 1, uint = 6, blob = 5).
+
+### Changed
+
+- `VariantV2` is now a real `oneof type` matching the client's
+  `bgs.protocol.v2.Variant`; the generated API can no longer express a
+  multi-field value. The v1 `Variant` stays a flat optional set (its
+  1.13.2 descriptor shape).
+- `GetSignedAccountStateResponse.token` is left unset instead of
+  carrying `battle_tag`. Nothing proves the client validates a signed
+  state token, and bgs-server holds no signing key; the REA/capture
+  question is recorded in PLAN §A4.
+- The v2 security-status message is named `SecurityStatusV2` to avoid
+  colliding with the v1 1.14.0+ `AccountState.security_status` message,
+  which has different field numbers.
+- Responses with no Tavern data source (opt-ins, restrictions, CAIS,
+  parental controls) return valid empty bodies; `GetSecurityStatus`
+  stays unset rather than guessing `false` for a 2FA account.
+
+### Fixed
+
+- Unresolved `TlsStream` intra-doc link in account-server (doc gate is
+  warning-free again).
+
 ## [2026-12-26] — v2 Auth Token Model (PLAN §A1/§A2)
 
 ### Added

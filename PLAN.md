@@ -54,6 +54,7 @@ gaps found in the 2026-12-26 review.
 | `e7dca46` | Forever pin reconciled: live `_forever_` install confirmed as 1.60.1.71619 (Wow.exe version string, 2026-12-23); realm tuple added (29 builds); `wow-patcher`'s 71427 record flagged stale (separate repo) |
 | `a75e6d1` | Realm tuples for the three remaining live installs (1.15.9.71313, 2.5.6.71321, 5.5.4.71317 — version strings read 2026-12-26); all four wine-prefix installs hit exact tuples (32 builds). `wow-patcher` refreshed in its own repo (`24d3039`) |
 | `66d8fdc` | A1 structural + A2 authenticator carry: migration 0027 splits `v2_auth_tokens` into challenge (session-bound, single-use, 5-min) and cached (30-day, revocable, multi-use) kinds; `handle_logon` reads `logon_options.auth_token` and completes logon from a valid cached token; `GenerateAuthToken` persists a 32-byte cached token for authenticated accounts only; `VerifyAuthToken` consumes with a session check; `pending_authenticators` carries and binds the token at DONE. Capture-dependent details (token format, binding strictness, revoke triggers) remain open |
+| `31209f3` | A4 complete: v2 AccountService handlers 99/103-108 (descriptor-verified shapes against 1.15.9.69722 and 1.60.1.70245; `GetAuthorizedData` is 1.60.1.70245+ only), `AccountInfo` populated from the account row, `GetSignedAccountStateResponse.token` left unset (no proven signed-state source), `VariantV2` converted to a real `oneof` with a wire test pinning field numbers 1-6, `SecurityStatusV2` named to avoid the v1 collision |
 
 The December fixes are descriptor-verified and unit-tested, not
 capture-verified; the v2 paths remain unverified against a real client.
@@ -208,6 +209,10 @@ Remaining:
 
 ### A4. AccountService v2
 
+**Status (2026-12-26): complete** except the open REA/capture question
+on `GetSignedAccountStateResponse.token` semantics (field left unset;
+see the last-but-one gap below).
+
 The 1.15.9 descriptor defines these v2 methods:
 
 | ID | Method | Request fields | Response fields |
@@ -231,20 +236,38 @@ Current gaps:
   response arms are keyed on the service hash; unknown v2 methods get
   NoData. (No live collision exists today — v1 ids start at 13, v2 uses
   1/101/201/203 — but the arms were structurally crossable.)
-- Missing constants and handlers for 99 (1.60.1.70245+), 103-108.
+- ~~Missing constants and handlers for 99 (1.60.1.70245+), 103-108.~~
+  **Landed 2026-12-26**: all seven handlers with descriptor-verified
+  message shapes (`GetAuthorizedData` 1.60.1.70245+ only; `OptIns`,
+  `Restriction`, `SecurityStatusV2`, `CAIS`, `ParentalControl`,
+  `GameAccountLinks` in both builds). Tavern has no data source for
+  opt-ins/restrictions/CAIS/parental controls, so those return valid
+  empty responses; `GetSecurityStatus` stays unset rather than guessing
+  `false` for a 2FA account (REA question: does the client act on it
+  during logon?).
 - ~~`GetGameAccountInfoRequest` is not in `bgs.proto`; the handler ignores
   the request body.~~ **Landed 2026-12-26**: the message is in
   `bgs.proto` (`game_account = 1`, `GameAccountHandleV2`) and the handler
   resolves the requested handle, falling back to the first game account
   only when the request carries none or it does not resolve.
-- `GetSignedAccountStateResponse.token` is populated with `battle_tag`,
-  which is not a signed state. Return a real signed token or confirm the
-  client ignores the value; do not leave it as `battle_tag`.
-- Populate `AccountInfo` from the account row where available (country,
-  legal locale, birthdate, flags) instead of hardcoded region values.
-- `VariantV2` in `bgs.proto` should be a `oneof type` like the client's
-  `bgs.protocol.v2.Variant` (wire-compatible for single-field values, but
-  keeps the generated API honest).
+- ~~`GetSignedAccountStateResponse.token` is populated with `battle_tag`,
+  which is not a signed state.~~ **Landed 2026-12-26**: the field is left
+  unset (proto2-legal). A signed token would be speculative machinery —
+  nothing proves the client validates one, and bgs-server holds no signing
+  key. REA/capture question recorded: what does the client do with the
+  token, if anything?
+- ~~Populate `AccountInfo` from the account row where available~~
+  **Landed 2026-12-26**: email, country (alpha-3), region (home/preferred/
+  legal — the row does not distinguish), locale, birthdate, phone, and
+  full name come from the account row; `default_currency`,
+  `ratings_board_minimum_age`, and `flags` have no source and stay unset.
+  Descriptor field 15 (`age_verification`) is not modeled; responses leave
+  it unset.
+- ~~`VariantV2` in `bgs.proto` should be a `oneof type` like the client's
+  `bgs.protocol.v2.Variant`~~ **Landed 2026-12-26**: `oneof type` with the
+  descriptor's field numbers 1-6; wire test
+  (`variant_v2_oneof_keeps_descriptor_field_numbers`) pins the encoding.
+  The v1 `Variant` stays a flat optional set (that is its 1.13.2 shape).
 
 ### A5. GameUtilities dispatch fixes
 
