@@ -747,7 +747,7 @@ services the tools connect to are in scope. Inventory from management
 
 | Surface | International hosts | Chinese variant(s) | Tavern status |
 | --- | --- | --- | --- |
-| In-client login portal | `{region}.actual.battle.net`, `{region}.bgs.battle.net` (`/client/login/external`) | `*.battlenet.com.cn` | account-server `/client/login/external` exists; hostnames client-side |
+| In-client login portal | `{region}.actual.battle.net` (`/client/login/external`); `{region}.bgs.battle.net` is internal/staging only — see note | `*.battlenet.com.cn` | account-server `/client/login/external` exists; hostnames client-side |
 | Account web | `account.battle.net`, `account.blizzard.com` (`/geoip`, `/login/{locale}/`, `/login/sso`) | `www.battlenet.com.cn`, `account.blzstatic.cn` | account-server web login + `/api/location/geoip` exist |
 | OAuth / token exchange | `oauth.battle.net` (`/token` RFC 8693, `/authorize`) | `oauth.battlenet.com.cn` | oauth-server OIDC exists; verify token-exchange + CN issuer |
 | TACT/CDN discovery (Ribbit) | `{region}.patch.battle.net:1119` (`/{product}/versions`, `/{product}/cdns`, `/{product}/bgdl`), `{region}.version.battle.net` (`/v2/products/...`), `tact-metadata.battle.net:80/bnet/metadata` | `cn.version.battlenet.com.cn:1119`, `cn.patch.battlenet.com.cn`, `{region}.version.battlenet.com.cn` | **out of scope** — Ribbit API already in cascette-rs (`cascette-ribbit`) |
@@ -756,6 +756,16 @@ services the tools connect to are in scope. Inventory from management
 | Blizzard API | `us.api.blizzard.com/Client/EntitlementService/v1` | — | **not implemented** |
 | Shop / store | `shop.battle.net`, `{region}.shop.battle.net` | `www.battlenet.com.cn` | not implemented (store pages; optional) |
 | Telemetry | `telemetry-in.battle.net/data`, `rum.battle.net` | `telemetry-in.battlenet.com.cn`, `rum.battlenet.com.cn` | not implemented; lowest priority (clients tolerate failure) |
+
+`.bgs.battle.net` is an internal/staging-only portal (Blizzard employees):
+`os::sockaddr::ResolveBattleNetAddress` (1.13.2.31650 `0x1412fa290`) compares
+the portal name against a 13-entry staging allowlist at `0x141cc3610` (`st1`,
+`st-us`, `st2`, `st-eu`, `st3`, `st-kr`, `st5`, `st-cn`, `wow-dev`, `st21`-
+`st25`); only on a match does the `cmovne` at `0x1412fa68e` pick
+`.bgs.battle.net`, otherwise `.actual.battle.net`. Production region values
+(`us`/`eu`/`kr`/`tw`/`cn`) never match, so production clients always use
+`.actual.battle.net`. The same staging list exists in 1.60.1.71619. Not a
+Tavern target.
 
 Work: implement Nydus endpoints, API gateway entitlement, and CN domain
 variants (same hosts under `.com.cn`); check oauth-server token exchange and
@@ -780,6 +790,8 @@ plan does not duplicate it.
   their Chinese domain variants are in scope (§E).
 - Ribbit API / TACT/CDN content delivery — implemented in cascette-rs
   (`cascette-ribbit` and the NGDP/BLTE/CASC crates).
+- Internal/staging Battle.net portals (`*.bgs.battle.net`, staging names
+  `st*`/`wow-dev`) — Blizzard employee infrastructure, not targeted.
 - The world/game server (tavern stops at the realm-join handoff).
 - Retail 2.4.3/3.3.5a 256-bit realm SRP6.
 - Real per-account authenticator MFA (the current code accepts any non-empty
