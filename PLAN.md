@@ -82,6 +82,7 @@ rest of §C4 landed 2026-12-26 — WPP decoder `97d4288bc`, doc split
 | `c0fa874` | E3 item 4 (presence v1): Presence v1 — 19 messages, OperationType enum; PresenceService handlers 1/2/3/4/5/7/8/9 with in-memory per-entity fields and per-session subscriptions; PresenceListener pushes 1/2 on `0x890AB85F`; disconnect cleanup extended; tests; 126 tests; 360 tavern messages (378 client simple names remaining) |
 | `769d644` | E3 item 4 (desktop half 1): DiagService, PublicationListener, VoiceService — 17 messages + 3 voice enums; diag variables/query, voice empty acknowledgements (no provider), publication inbound ignored; tests; 127 tests; 377 tavern messages (365 client simple names remaining) |
 | `178ed08` | E3 item 4 (desktop half 2): SocialNetwork v2 + RecentPlayers v1 — 23 messages + FacebookProfilePictureType enum; Facebook acknowledgements (no integration), per-account recent players with program-filtered clear and listener pushes 1/2 on `0xC20832AF`; disconnect cleanup extended; tests; 128 tests; 400 tavern messages (350 client simple names remaining) |
+| `43b0d66` | E3 item 4 (club_membership): ClubMembership v1 — 40-message closure + 4 club enums; ClubMembershipService handlers 1-7 with empty state/no club backend; ClubMembershipListener inbound ignored; known-v1 arm removed; tests; 129 tests; 440 tavern messages (315 client simple names remaining) |
 
 The December fixes are descriptor-verified and unit-tested, not
 capture-verified; the v2 paths remain unverified against a real client.
