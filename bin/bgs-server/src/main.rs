@@ -25,10 +25,12 @@ use tavern_bgs::method_id;
 use tavern_bgs::service_hash;
 use tavern_bgs::{
     AcceptInvitationRequest, AcceptInvitationRequestV2, AccountLevelInfo, AccountState,
-    AdvanceClearTimeNotification, AdvanceClearTimeRequest, AdvanceViewTimeNotification,
-    AdvanceViewTimeRequest, AttributeV2, BatchSubscribeRequest, BatchUnsubscribeRequest,
-    BlockListState, BlockPlayerRequest, BlockedPlayer, BlockedPlayerAddedNotification,
-    BlockedPlayerRemovedNotification, ConnectRequest, ConnectResponse, CreateFriendshipRequest,
+    AddRecentPlayersRequest, AdvanceClearTimeNotification, AdvanceClearTimeRequest,
+    AdvanceViewTimeNotification, AdvanceViewTimeRequest, AttributeV2, BatchSubscribeRequest,
+    BatchUnsubscribeRequest, BlockListState, BlockPlayerRequest, BlockPlayerRequestV2,
+    BlockedPlayer, BlockedPlayerAddedNotification, BlockedPlayerAddedNotificationV2,
+    BlockedPlayerRemovedNotification, BlockedPlayerRemovedNotificationV2, BlockedPlayerV2,
+    ClearRecentPlayersRequest, ConnectRequest, ConnectResponse, CreateFriendshipRequest,
     CreateLabelRequest, CreateLabelResponse, CreateSessionRequest, CreateSessionResponse,
     DeclineInvitationRequest, DestroySessionRequest, DisconnectNotification, EntityId, EventOrder,
     ExternalChallengeNotification, Friend, FriendAddedNotification, FriendNotification,
@@ -47,8 +49,9 @@ use tavern_bgs::{
     PresenceField, PresenceFieldKey, PresenceFieldState, PresenceStateUpdatedNotification,
     ProcessId, QueryRequest, QueryResponse, ReceivedInvitation,
     ReceivedInvitationAddedNotificationV2, ReceivedInvitationRemovedNotificationV2,
-    ReceivedInvitationV2, RemoveFriendRequest, RemoveFriendRequestV2, RemoveLabelRequest,
-    RemovedFriendAssignment, RemovedInvitationAssignment, RenameLabelRequest,
+    ReceivedInvitationV2, RecentPlayer, RecentPlayersAddedNotification,
+    RecentPlayersRemovedNotification, RemoveFriendRequest, RemoveFriendRequestV2,
+    RemoveLabelRequest, RemovedFriendAssignment, RemovedInvitationAssignment, RenameLabelRequest,
     ResolveAccountResponse, RestoreSessionRequest, RestoreSessionResponse, RevokeInvitationRequest,
     RevokeInvitationRequestV2, SendInvitationRequest, SendInvitationRequestV2,
     SendInvitationTarget, SendNotificationRequest, SendReportRequest, SendWhisperRequest,
@@ -57,12 +60,13 @@ use tavern_bgs::{
     SentInvitationRemovedNotificationV2, SentInvitationV2, SessionCreatedNotification,
     SessionDestroyedNotification, SessionId, SessionKey, SessionVariables,
     SetTypingIndicatorRequest, SubmitReportRequest, SubmitReportRequestV2, SubmitReportRequestV3,
-    SubscribeResponse, SubscribeResponseV2, SubscribeResponseV3, TitleTag,
+    SubscribeResponse, SubscribeResponseV2, SubscribeResponseV3, SubscribeResponseV4, TitleTag,
     TypingIndicatorNotification, UnblockPlayerAssignment, UnblockPlayerRequest,
-    UpdateFriendStateNotification, UpdateFriendStateNotificationV2, UpdateFriendStateRequest,
-    UpdateFriendStateRequestV2, UpdateRequest, UserDescriptionV2, VerifyAuthTokenRequest,
-    VerifyWebCredentialsRequest, ViewFriendsRequest, ViewFriendsRequestV2, ViewFriendsResponse,
-    ViewFriendsResponseV2, ViewMarker, Whisper, WhisperNotification, WhisperView,
+    UnblockPlayerRequestV2, UpdateFriendStateNotification, UpdateFriendStateNotificationV2,
+    UpdateFriendStateRequest, UpdateFriendStateRequestV2, UpdateRequest, UserDescriptionV2,
+    VerifyAuthTokenRequest, VerifyWebCredentialsRequest, ViewFriendsRequest, ViewFriendsRequestV2,
+    ViewFriendsResponse, ViewFriendsResponseV2, ViewMarker, Whisper, WhisperNotification,
+    WhisperView,
 };
 use tokio::net::TcpListener;
 use tracing::{info, warn};
@@ -283,6 +287,15 @@ pub struct BgsState {
     pub session_blocked_players: dashmap::DashMap<String, dashmap::DashMap<u64, BlockedPlayer>>,
     /// Sessions subscribed to BlockListListener notifications.
     pub block_list_subscriptions: dashmap::DashMap<String, ()>,
+    /// UserManager v1 blocked players: account id → target low id → BlockedPlayerV2.
+    pub user_manager_blocked: dashmap::DashMap<u64, dashmap::DashMap<u64, BlockedPlayerV2>>,
+    /// UserManager session-scoped blocks: session id → target low id → BlockedPlayerV2.
+    pub user_manager_session_blocked:
+        dashmap::DashMap<String, dashmap::DashMap<u64, BlockedPlayerV2>>,
+    /// UserManager v1 recent players: account id → entity low id → RecentPlayer.
+    pub user_manager_recent: dashmap::DashMap<u64, dashmap::DashMap<u64, RecentPlayer>>,
+    /// Sessions subscribed to UserManagerNotify notifications.
+    pub user_manager_subscriptions: dashmap::DashMap<String, ()>,
     /// World-server address handed to clients via `Param_ServerAddresses`
     /// in the `Command_RealmJoinRequest_v1` response (env `REALM_ADDRESS`,
     /// `REALM_PORT`). The realm server itself is an external integration;
@@ -426,6 +439,8 @@ async fn handle_connection(ws: WebSocket, state: Arc<BgsState>) {
     state.whisper_subscriptions.remove(&session_id);
     state.block_list_subscriptions.remove(&session_id);
     state.session_blocked_players.remove(&session_id);
+    state.user_manager_subscriptions.remove(&session_id);
+    state.user_manager_session_blocked.remove(&session_id);
     // Remove from active_accounts if this was the active session for an account.
     if let Some(aid) = session._account_id {
         state
@@ -518,9 +533,7 @@ pub async fn dispatch_frame(
         // GameUtilities lost GetPlayerVariables(3) and
         // GetAchievementsFile(9); gained RegisterUtilities(11) and
         // UnregisterUtilities(12).
-        service_hash::USER_MANAGER_SERVICE_V1
-        | service_hash::USER_MANAGER_NOTIFY_V1
-        | service_hash::PRESENCE_SERVICE_V1
+        service_hash::PRESENCE_SERVICE_V1
         | service_hash::PRESENCE_LISTENER_V1
         | service_hash::CLUB_MEMBERSHIP_SERVICE_V1
         | service_hash::CLUB_MEMBERSHIP_LISTENER_V1 => {
@@ -537,6 +550,18 @@ pub async fn dispatch_frame(
         // Presence — v2 game client and desktop (G4-G6).
         service_hash::PRESENCE_SERVICE_V2 => {
             handle_presence_service(state, session, header, method_id, body).await
+        }
+        // UserManager — v1 game client (G0-G2).
+        service_hash::USER_MANAGER_SERVICE_V1 => {
+            handle_user_manager_service(state, session, header, method_id, body).await
+        }
+        // UserManagerNotify — v1 push service (S→C only).
+        service_hash::USER_MANAGER_NOTIFY_V1 => {
+            info!(
+                session_id = %session.id,
+                method_id, "UserManagerNotify (S→C, ignoring)"
+            );
+            Ok(Vec::new())
         }
         // Report v1 and v2 legacy — v1 game client (G0-G3).
         service_hash::REPORT_SERVICE_V1 => {
@@ -3009,6 +3034,10 @@ fn main() -> anyhow::Result<()> {
                 blocked_players: dashmap::DashMap::new(),
                 session_blocked_players: dashmap::DashMap::new(),
                 block_list_subscriptions: dashmap::DashMap::new(),
+                user_manager_blocked: dashmap::DashMap::new(),
+                user_manager_session_blocked: dashmap::DashMap::new(),
+                user_manager_recent: dashmap::DashMap::new(),
+                user_manager_subscriptions: dashmap::DashMap::new(),
                 realm_ip: std::env::var("REALM_ADDRESS")
                     .unwrap_or_else(|_| "127.0.0.1".to_string()),
                 realm_port: std::env::var("REALM_PORT")
@@ -4758,6 +4787,291 @@ async fn handle_friends_v1_service(
     }
 }
 
+// --- UserManager v1 (v1 game client) ---
+
+/// UserManagerNotify push frame (`0xBC872C22`, S→C).
+fn user_manager_notify_frame(method: u32, body: &impl prost::Message) -> anyhow::Result<Bytes> {
+    let hdr = Header {
+        service_id: 1,
+        method_id: Some(method),
+        token: 0,
+        service_hash: Some(service_hash::USER_MANAGER_NOTIFY_V1),
+        is_response: Some(false),
+        ..Default::default()
+    };
+    serialize_frame(&hdr, Some(&body.encode_to_vec())).map_err(Into::into)
+}
+
+/// Deliver a UserManagerNotify notification to `target_account`'s active
+/// session when it subscribed (Subscribe, method 1).
+fn user_manager_notify(
+    state: &BgsState,
+    caller_session_id: &str,
+    target_account: u64,
+    method: u32,
+    body: &impl prost::Message,
+) -> anyhow::Result<Vec<Bytes>> {
+    let mut frames = Vec::new();
+    let Some(session_id) = state
+        .active_accounts
+        .get(&target_account)
+        .map(|r| r.value().clone())
+    else {
+        return Ok(frames);
+    };
+    if !state
+        .user_manager_subscriptions
+        .contains_key(session_id.as_str())
+    {
+        return Ok(frames);
+    }
+    let frame = user_manager_notify_frame(method, body)?;
+    if session_id == caller_session_id {
+        frames.push(frame);
+    } else if let Some(tx) = state.push_channels.get(session_id.as_str()) {
+        let _ = tx.send(frame);
+    }
+    Ok(frames)
+}
+
+fn user_manager_blocked_list(
+    state: &BgsState,
+    session_id: &str,
+    account_id: u64,
+) -> Vec<BlockedPlayerV2> {
+    let mut players = std::collections::BTreeMap::new();
+    if let Some(m) = state.user_manager_blocked.get(&account_id) {
+        for entry in m.iter() {
+            players.insert(*entry.key(), entry.value().clone());
+        }
+    }
+    if let Some(m) = state.user_manager_session_blocked.get(session_id) {
+        for entry in m.iter() {
+            players.insert(*entry.key(), entry.value().clone());
+        }
+    }
+    players.into_values().collect()
+}
+
+fn user_manager_recent_list(state: &BgsState, account_id: u64) -> Vec<RecentPlayer> {
+    let mut players: Vec<RecentPlayer> = state
+        .user_manager_recent
+        .get(&account_id)
+        .map(|m| m.iter().map(|r| r.value().clone()).collect())
+        .unwrap_or_default();
+    players.sort_by_key(|p| p.entity_id.low);
+    players
+}
+
+/// UserManagerService dispatch (`0x3E19268A`, G0-G2).
+///
+/// In-memory per-account blocked and recent player lists plus
+/// session-scoped blocks (`BlockPlayerForSession`). UserManagerNotify
+/// pushes go to subscribed sessions of the acting account.
+async fn handle_user_manager_service(
+    state: &Arc<BgsState>,
+    session: &mut BgsSession,
+    header: &Header,
+    method_id: u32,
+    body: Option<&[u8]>,
+) -> anyhow::Result<Vec<Bytes>> {
+    if header.is_response.unwrap_or(false) {
+        return Ok(Vec::new());
+    }
+    let resp_header = Header {
+        service_id: header.service_id,
+        method_id: header.method_id,
+        token: header.token,
+        service_hash: header.service_hash,
+        is_response: Some(true),
+        status: Some(0),
+        ..Default::default()
+    };
+    let Some(account_id) = session._account_id else {
+        warn!(session_id = %session.id, "UserManager request before authentication");
+        return Ok(Vec::new());
+    };
+    match method_id {
+        method_id::user_manager::SUBSCRIBE => {
+            state
+                .user_manager_subscriptions
+                .insert(session.id.clone(), ());
+            let resp = SubscribeResponseV4 {
+                blocked_players: user_manager_blocked_list(state, &session.id, account_id),
+                recent_players: user_manager_recent_list(state, account_id),
+                role: Vec::new(),
+            };
+            Ok(vec![serialize_frame(
+                &resp_header,
+                Some(&resp.encode_to_vec()),
+            )?])
+        }
+        method_id::user_manager::UNSUBSCRIBE => {
+            state.user_manager_subscriptions.remove(&session.id);
+            Ok(vec![serialize_frame(&resp_header, None)?])
+        }
+        method_id::user_manager::ADD_RECENT_PLAYERS => {
+            let req = if let Some(b) = body {
+                AddRecentPlayersRequest::decode(b)?
+            } else {
+                AddRecentPlayersRequest::default()
+            };
+            let map = state.user_manager_recent.entry(account_id).or_default();
+            for player in &req.players {
+                map.insert(player.entity_id.low, player.clone());
+            }
+            let note = RecentPlayersAddedNotification {
+                player: req.players.clone(),
+            };
+            let mut frames = vec![serialize_frame(&resp_header, None)?];
+            frames.extend(user_manager_notify(
+                state,
+                &session.id,
+                account_id,
+                method_id::user_manager_notify::ON_RECENT_PLAYERS_ADDED,
+                &note,
+            )?);
+            Ok(frames)
+        }
+        method_id::user_manager::CLEAR_RECENT_PLAYERS => {
+            let _req = if let Some(b) = body {
+                ClearRecentPlayersRequest::decode(b)?
+            } else {
+                ClearRecentPlayersRequest::default()
+            };
+            // The program filter on the request has no descriptor-documented
+            // mapping to RecentPlayer.program; clear the whole list.
+            let mut removed = Vec::new();
+            if let Some(m) = state.user_manager_recent.get(&account_id) {
+                let keys: Vec<u64> = m.iter().map(|e| *e.key()).collect();
+                for key in keys {
+                    if let Some((_, player)) = m.remove(&key) {
+                        removed.push(player);
+                    }
+                }
+            }
+            let mut frames = vec![serialize_frame(&resp_header, None)?];
+            if !removed.is_empty() {
+                let note = RecentPlayersRemovedNotification { player: removed };
+                frames.extend(user_manager_notify(
+                    state,
+                    &session.id,
+                    account_id,
+                    method_id::user_manager_notify::ON_RECENT_PLAYERS_REMOVED,
+                    &note,
+                )?);
+            }
+            Ok(frames)
+        }
+        method_id::user_manager::BLOCK_PLAYER => {
+            let req = if let Some(b) = body {
+                BlockPlayerRequestV2::decode(b)?
+            } else {
+                BlockPlayerRequestV2::default()
+            };
+            let target = req.target_id.low;
+            let player = BlockedPlayerV2 {
+                account_id: req.target_id,
+                battle_tag: None,
+                role: req.role.into_iter().collect(),
+                privileges: None,
+            };
+            state
+                .user_manager_blocked
+                .entry(account_id)
+                .or_default()
+                .insert(target, player.clone());
+            let note = BlockedPlayerAddedNotificationV2 {
+                player,
+                game_account_id: None,
+                account_id: None,
+            };
+            let mut frames = vec![serialize_frame(&resp_header, None)?];
+            frames.extend(user_manager_notify(
+                state,
+                &session.id,
+                account_id,
+                method_id::user_manager_notify::ON_BLOCKED_PLAYER_ADDED,
+                &note,
+            )?);
+            Ok(frames)
+        }
+        method_id::user_manager::BLOCK_PLAYER_FOR_SESSION => {
+            let req = if let Some(b) = body {
+                BlockPlayerRequestV2::decode(b)?
+            } else {
+                BlockPlayerRequestV2::default()
+            };
+            let target = req.target_id.low;
+            let player = BlockedPlayerV2 {
+                account_id: req.target_id,
+                battle_tag: None,
+                role: req.role.into_iter().collect(),
+                privileges: None,
+            };
+            state
+                .user_manager_session_blocked
+                .entry(session.id.clone())
+                .or_default()
+                .insert(target, player.clone());
+            let note = BlockedPlayerAddedNotificationV2 {
+                player,
+                game_account_id: None,
+                account_id: None,
+            };
+            let mut frames = vec![serialize_frame(&resp_header, None)?];
+            frames.extend(user_manager_notify(
+                state,
+                &session.id,
+                account_id,
+                method_id::user_manager_notify::ON_BLOCKED_PLAYER_ADDED,
+                &note,
+            )?);
+            Ok(frames)
+        }
+        method_id::user_manager::UNBLOCK_PLAYER => {
+            let req = if let Some(b) = body {
+                UnblockPlayerRequestV2::decode(b)?
+            } else {
+                UnblockPlayerRequestV2::default()
+            };
+            let target = req.target_id.low;
+            let mut removed = None;
+            if let Some(m) = state.user_manager_blocked.get(&account_id) {
+                removed = m.remove(&target).map(|(_, p)| p);
+            }
+            if let Some(m) = state.user_manager_session_blocked.get(&session.id)
+                && let Some((_, p)) = m.remove(&target)
+            {
+                removed.get_or_insert(p);
+            }
+            let mut frames = vec![serialize_frame(&resp_header, None)?];
+            if let Some(player) = removed {
+                let note = BlockedPlayerRemovedNotificationV2 {
+                    player,
+                    game_account_id: None,
+                    account_id: None,
+                };
+                frames.extend(user_manager_notify(
+                    state,
+                    &session.id,
+                    account_id,
+                    method_id::user_manager_notify::ON_BLOCKED_PLAYER_REMOVED,
+                    &note,
+                )?);
+            }
+            Ok(frames)
+        }
+        _ => {
+            info!(
+                session_id = %session.id,
+                method_id, "unknown user_manager method"
+            );
+            Ok(Vec::new())
+        }
+    }
+}
+
 // --- Report services (v1, v2 legacy, v3) ---
 
 /// ReportService v1 dispatch (`0x7CAF61C9`, G0-G2): SendReport (1) and
@@ -5685,6 +5999,10 @@ mod tests {
             blocked_players: dashmap::DashMap::new(),
             session_blocked_players: dashmap::DashMap::new(),
             block_list_subscriptions: dashmap::DashMap::new(),
+            user_manager_blocked: dashmap::DashMap::new(),
+            user_manager_session_blocked: dashmap::DashMap::new(),
+            user_manager_recent: dashmap::DashMap::new(),
+            user_manager_subscriptions: dashmap::DashMap::new(),
             realm_ip: "127.0.0.1".to_string(),
             realm_port: 8085,
             web_login_base_url: "http://127.0.0.1:8080".to_string(),
@@ -7275,5 +7593,185 @@ mod tests {
         let mut buf = BytesMut::from(frames[0].as_ref());
         let parsed = parse_frame(&mut buf).unwrap().unwrap();
         assert!(parsed.body.is_none());
+    }
+    /// UserManager: subscribe, recent players add/clear, persistent and
+    /// session blocks, unblock, unsubscribe.
+    #[tokio::test]
+    async fn user_manager_recent_and_block_flow() {
+        let (state, mut a, _b, _b_rx) = friends_state_with_sessions();
+        let um_header = |method: u32| Header {
+            service_id: 1,
+            method_id: Some(method),
+            token: 0,
+            service_hash: Some(service_hash::USER_MANAGER_SERVICE_V1),
+            is_response: Some(false),
+            ..Default::default()
+        };
+        let frames = handle_user_manager_service(
+            &state,
+            &mut a,
+            &um_header(method_id::user_manager::SUBSCRIBE),
+            method_id::user_manager::SUBSCRIBE,
+            None,
+        )
+        .await
+        .unwrap();
+        assert_eq!(frames.len(), 1);
+
+        let req = AddRecentPlayersRequest {
+            players: vec![RecentPlayer {
+                entity_id: account_entity_id(7),
+                program: Some("WoW".to_string()),
+                timestamp_played: Some(1),
+                ..Default::default()
+            }],
+            ..Default::default()
+        };
+        let frames = handle_user_manager_service(
+            &state,
+            &mut a,
+            &um_header(method_id::user_manager::ADD_RECENT_PLAYERS),
+            method_id::user_manager::ADD_RECENT_PLAYERS,
+            Some(&req.encode_to_vec()),
+        )
+        .await
+        .unwrap();
+        assert_eq!(frames.len(), 2);
+        let mut buf = BytesMut::from(frames[1].as_ref());
+        let parsed = parse_frame(&mut buf).unwrap().unwrap();
+        assert_eq!(
+            parsed.header.service_hash,
+            Some(service_hash::USER_MANAGER_NOTIFY_V1)
+        );
+        assert_eq!(
+            parsed.header.method_id,
+            Some(method_id::user_manager_notify::ON_RECENT_PLAYERS_ADDED)
+        );
+        let note = RecentPlayersAddedNotification::decode(parsed.body.unwrap()).unwrap();
+        assert_eq!(note.player.len(), 1);
+        assert_eq!(note.player[0].entity_id.low, 7);
+        assert_eq!(state.user_manager_recent.get(&42).unwrap().len(), 1);
+
+        let frames = handle_user_manager_service(
+            &state,
+            &mut a,
+            &um_header(method_id::user_manager::CLEAR_RECENT_PLAYERS),
+            method_id::user_manager::CLEAR_RECENT_PLAYERS,
+            Some(&ClearRecentPlayersRequest::default().encode_to_vec()),
+        )
+        .await
+        .unwrap();
+        assert_eq!(frames.len(), 2);
+        let mut buf = BytesMut::from(frames[1].as_ref());
+        let parsed = parse_frame(&mut buf).unwrap().unwrap();
+        assert_eq!(
+            parsed.header.method_id,
+            Some(method_id::user_manager_notify::ON_RECENT_PLAYERS_REMOVED)
+        );
+        assert!(state.user_manager_recent.get(&42).unwrap().is_empty());
+
+        let req = BlockPlayerRequestV2 {
+            target_id: account_entity_id(7),
+            role: Some(1),
+            ..Default::default()
+        };
+        let frames = handle_user_manager_service(
+            &state,
+            &mut a,
+            &um_header(method_id::user_manager::BLOCK_PLAYER),
+            method_id::user_manager::BLOCK_PLAYER,
+            Some(&req.encode_to_vec()),
+        )
+        .await
+        .unwrap();
+        assert_eq!(frames.len(), 2);
+        let mut buf = BytesMut::from(frames[1].as_ref());
+        let parsed = parse_frame(&mut buf).unwrap().unwrap();
+        assert_eq!(
+            parsed.header.method_id,
+            Some(method_id::user_manager_notify::ON_BLOCKED_PLAYER_ADDED)
+        );
+        let note = BlockedPlayerAddedNotificationV2::decode(parsed.body.unwrap()).unwrap();
+        assert_eq!(note.player.account_id.low, 7);
+        assert_eq!(note.player.role, vec![1]);
+
+        let req = BlockPlayerRequestV2 {
+            target_id: account_entity_id(99),
+            role: None,
+            ..Default::default()
+        };
+        handle_user_manager_service(
+            &state,
+            &mut a,
+            &um_header(method_id::user_manager::BLOCK_PLAYER_FOR_SESSION),
+            method_id::user_manager::BLOCK_PLAYER_FOR_SESSION,
+            Some(&req.encode_to_vec()),
+        )
+        .await
+        .unwrap();
+        assert!(state.user_manager_session_blocked.contains_key("sess-a"));
+
+        // SubscribeResponse lists persistent + session blocks.
+        let frames = handle_user_manager_service(
+            &state,
+            &mut a,
+            &um_header(method_id::user_manager::SUBSCRIBE),
+            method_id::user_manager::SUBSCRIBE,
+            None,
+        )
+        .await
+        .unwrap();
+        let mut buf = BytesMut::from(frames[0].as_ref());
+        let parsed = parse_frame(&mut buf).unwrap().unwrap();
+        let resp = SubscribeResponseV4::decode(parsed.body.unwrap()).unwrap();
+        assert_eq!(resp.blocked_players.len(), 2);
+        assert_eq!(resp.blocked_players[0].account_id.low, 7);
+        assert_eq!(resp.blocked_players[1].account_id.low, 99);
+        assert!(resp.recent_players.is_empty());
+
+        let req = UnblockPlayerRequestV2 {
+            target_id: account_entity_id(7),
+            ..Default::default()
+        };
+        let frames = handle_user_manager_service(
+            &state,
+            &mut a,
+            &um_header(method_id::user_manager::UNBLOCK_PLAYER),
+            method_id::user_manager::UNBLOCK_PLAYER,
+            Some(&req.encode_to_vec()),
+        )
+        .await
+        .unwrap();
+        assert_eq!(frames.len(), 2);
+        let mut buf = BytesMut::from(frames[1].as_ref());
+        let parsed = parse_frame(&mut buf).unwrap().unwrap();
+        assert_eq!(
+            parsed.header.method_id,
+            Some(method_id::user_manager_notify::ON_BLOCKED_PLAYER_REMOVED)
+        );
+        let note = BlockedPlayerRemovedNotificationV2::decode(parsed.body.unwrap()).unwrap();
+        assert_eq!(note.player.account_id.low, 7);
+
+        // Unsubscribe suppresses listener pushes.
+        handle_user_manager_service(
+            &state,
+            &mut a,
+            &um_header(method_id::user_manager::UNSUBSCRIBE),
+            method_id::user_manager::UNSUBSCRIBE,
+            None,
+        )
+        .await
+        .unwrap();
+        let req = AddRecentPlayersRequest::default();
+        let frames = handle_user_manager_service(
+            &state,
+            &mut a,
+            &um_header(method_id::user_manager::ADD_RECENT_PLAYERS),
+            method_id::user_manager::ADD_RECENT_PLAYERS,
+            Some(&req.encode_to_vec()),
+        )
+        .await
+        .unwrap();
+        assert_eq!(frames.len(), 1);
     }
 }

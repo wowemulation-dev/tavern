@@ -158,6 +158,25 @@ pub mod whisper_listener {
     pub const ON_TYPING_INDICATOR: u32 = 6;
 }
 
+/// UserManagerService (0x3E19268A) — v1 game client (G0-G2).
+pub mod user_manager {
+    pub const SUBSCRIBE: u32 = 1;
+    pub const ADD_RECENT_PLAYERS: u32 = 10;
+    pub const CLEAR_RECENT_PLAYERS: u32 = 11;
+    pub const BLOCK_PLAYER: u32 = 20;
+    pub const UNBLOCK_PLAYER: u32 = 21;
+    pub const BLOCK_PLAYER_FOR_SESSION: u32 = 40;
+    pub const UNSUBSCRIBE: u32 = 51;
+}
+
+/// UserManagerNotify (0xBC872C22) — server pushes (S→C), G0-G2.
+pub mod user_manager_notify {
+    pub const ON_BLOCKED_PLAYER_ADDED: u32 = 1;
+    pub const ON_BLOCKED_PLAYER_REMOVED: u32 = 2;
+    pub const ON_RECENT_PLAYERS_ADDED: u32 = 11;
+    pub const ON_RECENT_PLAYERS_REMOVED: u32 = 12;
+}
+
 /// ReportService v1 (0x7CAF61C9) — v1 game client (G0-G2).
 pub mod report_v1 {
     pub const SEND_REPORT: u32 = 1;

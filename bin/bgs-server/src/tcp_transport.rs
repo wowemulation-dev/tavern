@@ -196,5 +196,7 @@ where
     state.whisper_subscriptions.remove(&session_id);
     state.block_list_subscriptions.remove(&session_id);
     state.session_blocked_players.remove(&session_id);
+    state.user_manager_subscriptions.remove(&session_id);
+    state.user_manager_session_blocked.remove(&session_id);
     Ok(())
 }

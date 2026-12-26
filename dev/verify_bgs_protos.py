@@ -319,6 +319,8 @@ def check_method_ids(builds):
         "report_v1": [0x7CAF61C9],
         "report_v2_legacy": [0x3A4218FB],
         "report_v3": [0xC341E463],
+        "user_manager": [0x3E19268A],
+        "user_manager_notify": [0xBC872C22],
     }
     failures = 0
     for mod, consts in mods.items():

@@ -2240,3 +2240,85 @@ message SubmitReportRequestV3 {
     EntityOptionsV2 entity_options = 4;
   }
 }
+
+// --- UserManager v1 (v1 game client, G0-G2) ---
+//
+// UserManagerService (0x3E19268A) and UserManagerNotify (0xBC872C22).
+// Shapes follow the 1.14+ superset where generations drift:
+// BlockedPlayer.battle_tag (1.14+; 1.13 called field 2 `name`, same wire),
+// RecentPlayer keeps the 1.13 id = 5 field, and BlockPlayerRequest keeps
+// role = 3 (1.13 only; 1.14+ skip it). Names colliding with earlier
+// services are suffixed V2/V3/V4.
+message SubscribeRequestV3 {
+  optional EntityId agent_id = 1;
+  required uint64 object_id = 2;
+}
+
+message SubscribeResponseV4 {
+  repeated BlockedPlayerV2 blocked_players = 1;
+  repeated RecentPlayer recent_players = 2;
+  repeated Role role = 3;
+}
+
+message UnsubscribeRequestV3 {
+  optional EntityId agent_id = 1;
+  optional uint64 object_id = 2;
+}
+
+message RecentPlayer {
+  required EntityId entity_id = 1;
+  optional string program = 2;
+  optional fixed64 timestamp_played = 3;
+  repeated Attribute attributes = 4;
+  optional fixed32 id = 5;
+  optional fixed32 counter = 6;
+}
+
+message BlockedPlayerV2 {
+  required EntityId account_id = 1;
+  optional string battle_tag = 2;
+  repeated uint32 role = 3 [packed = true];
+  optional uint64 privileges = 4;
+}
+
+message AddRecentPlayersRequest {
+  repeated RecentPlayer players = 1;
+  optional EntityId agent_id = 2;
+  optional uint32 program = 3;
+}
+
+message ClearRecentPlayersRequest {
+  optional EntityId agent_id = 1;
+  optional uint32 program = 2;
+}
+
+message BlockPlayerRequestV2 {
+  optional EntityId agent_id = 1;
+  required EntityId target_id = 2;
+  optional uint32 role = 3;
+}
+
+message UnblockPlayerRequestV2 {
+  optional EntityId agent_id = 1;
+  required EntityId target_id = 2;
+}
+
+message BlockedPlayerAddedNotificationV2 {
+  required BlockedPlayerV2 player = 1;
+  optional EntityId game_account_id = 2;
+  optional EntityId account_id = 3;
+}
+
+message BlockedPlayerRemovedNotificationV2 {
+  required BlockedPlayerV2 player = 1;
+  optional EntityId game_account_id = 2;
+  optional EntityId account_id = 3;
+}
+
+message RecentPlayersAddedNotification {
+  repeated RecentPlayer player = 1;
+}
+
+message RecentPlayersRemovedNotification {
+  repeated RecentPlayer player = 1;
+}
