@@ -76,6 +76,7 @@ rest of §C4 landed 2026-12-26 — WPP decoder `97d4288bc`, doc split
 | `23015d8` | E3.2 (v1 half): Friends v1 — 30 friends.v1 messages incl. InvitationParams/Role; entity `Identity` restored (desktop account.v2 identity now `IdentityV2`); FriendsService handlers 1-14 + FriendsNotify pushes 1-7 on `0x6F259A13` with in-memory v1 state; tests; 120 tests; 265 tavern messages (451 client simple names remaining) |
 | `52f6a7f` | E3 item 3 (whisper half): Whisper v2 — 25 messages incl. shared MessageId/ExternalMessageId/Event/Embed types and 6 enums; WhisperService handlers 1-7 + WhisperListener pushes 1-6 on `0x62615E21` with in-memory history and view markers; tests; 121 tests; 290 tavern messages (427 client simple names remaining) |
 | `725b97e` | E3 item 3 (notification half): Notification v2 — 5 messages; NotificationService SendNotification builds the Notification from session identity and pushes to the target session on `0x2362BECD` (no subscribe RPC on the listener); bna 2.50.6 deprecated Filter.deprecated_handle omitted; tests; 122 tests; 295 tavern messages (422 client simple names remaining) |
+| `922f36a` | E3 item 3 (block_list half): BlockList v1 — 13 messages (SubscribeResponseV3); BlockListService handlers 1-7 with persistent and session-scoped blocks, BlockListListener pushes 1-2 on `0xB5DD8A75`, disconnect cleanup extended; verifier trailing V-number suffix handling; tests; 123 tests; 308 tavern messages (410 client simple names remaining) |
 
 The December fixes are descriptor-verified and unit-tested, not
 capture-verified; the v2 paths remain unverified against a real client.
@@ -709,7 +710,7 @@ BGS/OAuth/account logins.
   30, whisper v2's 25 (plus shared message/event/embed types),
   notification v2's 5 and block_list v1's 13 added in the E3 slices). Keep the
   v1/v2 naming convention (`V2`/`V3` suffix for successive simple-name
-  collisions; the verifier strips any trailing `V<n>`)
+  collisions; the verifier strips any trailing V-number suffix)
   and per-build validation via `dev/verify_bgs_protos.py`.
 - Extend the verifier to require a Tavern message for every client BGS
   message of every generation (currently only checks messages Tavern has).
