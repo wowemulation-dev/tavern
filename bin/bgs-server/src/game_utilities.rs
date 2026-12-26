@@ -709,6 +709,8 @@ mod tests {
             login_queue: std::sync::Mutex::new(std::collections::VecDeque::new()),
             push_channels: dashmap::DashMap::new(),
             active_accounts: dashmap::DashMap::new(),
+            presence_state: dashmap::DashMap::new(),
+            presence_subscriptions: dashmap::DashMap::new(),
             realm_ip: "127.0.0.1".to_string(),
             realm_port: 8085,
             web_login_base_url: "http://127.0.0.1:8080".to_string(),

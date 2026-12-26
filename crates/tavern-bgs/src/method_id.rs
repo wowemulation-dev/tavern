@@ -136,3 +136,19 @@ pub mod game_utilities {
     /// game_utilities_service.proto.
     pub const GET_ALL_VALUES_FOR_ATTRIBUTE_V2: u32 = 2;
 }
+
+/// PresenceService v2 (0x138D200C) — presence field updates/queries,
+/// v2 game client and desktop (G4-G6). Method ids are non-contiguous
+/// (presence_service.proto, 1.15.9.69722 .. 1.60.1.71619).
+pub mod presence {
+    pub const BATCH_SUBSCRIBE: u32 = 3;
+    pub const BATCH_UNSUBSCRIBE: u32 = 4;
+    pub const QUERY: u32 = 5;
+    pub const UPDATE: u32 = 6;
+}
+
+/// PresenceListener v2 (0xF4729709) — server pushes (S→C), G4-G6.
+pub mod presence_listener {
+    pub const ON_PRESENCE_STATE_UPDATED: u32 = 1;
+    pub const ON_SUBSCRIBE_FAILURE: u32 = 2;
+}

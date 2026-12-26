@@ -300,6 +300,8 @@ def check_method_ids(builds):
         "session": [0x7B37D770],
         "session_listener": [0xBCA72135],
         "game_utilities": [0x3FC1274D, 0x5DBB51C2],
+        "presence": [0x138D200C],
+        "presence_listener": [0xF4729709],
     }
     failures = 0
     for mod, consts in mods.items():

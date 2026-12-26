@@ -190,5 +190,6 @@ where
         }
     }
 
+    state.presence_subscriptions.remove(&session_id);
     Ok(())
 }

@@ -1137,3 +1137,129 @@ message SessionQueueUpdatedNotification {
 message SessionQueueEndNotification {
   optional uint32 status = 1;
 }
+
+// --- Presence v2 (v2 game client + desktop, G4-G6) ---
+//
+// PresenceService v2 (0x138D200C) and PresenceListener v2 (0xF4729709).
+// Field numbers verified against the 1.15.9.69722 .. 1.60.1.71619 and bna
+// 2.50.6/2.54.2 descriptors (identical shapes in every v2 build).
+
+enum PresenceQueryBehavior {
+  BATTLE_NET_ACCOUNT_ONLY = 0;
+  INCLUDE_SAME_GAME_ACCOUNT = 1;
+  INCLUDE_ALL_GAME_ACCOUNTS = 2;
+}
+
+enum PresenceAccountStatus {
+  OFFLINE = 0;
+  ONLINE = 1;
+  AWAY = 2;
+  DND = 3;
+}
+
+message RichPresenceKey {
+  optional uint32 title_id = 1;
+  optional fixed32 stream = 2;
+  optional uint32 localization_id = 3;
+}
+
+message PresenceFieldKey {
+  optional uint32 title_id = 1;
+  optional uint32 group = 2;
+  optional uint32 field = 3;
+  optional uint64 unique_id = 4;
+}
+
+message PresenceField {
+  optional PresenceFieldKey key = 1;
+  optional VariantV2 value = 2;
+  optional bool deleted = 3;
+  optional uint64 updated_time_us = 4;
+}
+
+message PresenceFieldState {
+  optional uint64 account_id = 1;
+  optional GameAccountHandleV2 game_account = 2;
+  repeated PresenceField fields = 3;
+  optional uint64 oldest_time_us = 4;
+}
+
+message PresenceFieldUpdate {
+  optional PresenceFieldKey key = 1;
+  optional VariantV2 value = 2;
+  optional bool delete = 3;
+}
+
+message PresenceOnlineGameAccount {
+  optional GameAccountHandleV2 game_account = 1;
+  optional uint64 online_time_us = 2;
+}
+
+message PresenceOnlineGameAccountFieldValue {
+  repeated PresenceOnlineGameAccount online_game_accounts = 1;
+}
+
+message PresenceExternalIdentityFieldValue {
+  optional string unique_id = 1;
+  optional string display_id = 2;
+}
+
+message LocalizedStringMapEntry {
+  optional string locale = 1;
+  optional string value = 2;
+}
+
+message LocalizedStringMap {
+  optional string default_string = 1;
+  repeated LocalizedStringMapEntry localized_entry = 2;
+}
+
+message RichPresenceParty {
+  optional string id = 1;
+  optional uint32 current_size = 2;
+  optional uint32 max_size = 3;
+}
+
+message RichPresenceDetails {
+  optional LocalizedStringMap state = 1;
+  optional RichPresenceParty party = 2;
+  optional string large_image_url = 3;
+  optional string small_image_url = 4;
+}
+
+message PresenceStateUpdatedNotification {
+  optional uint64 subscriber_id = 1;
+  repeated PresenceFieldState states = 2;
+}
+
+message SubscribeFailureResult {
+  optional uint64 account_id = 1;
+  optional uint32 status = 2;
+}
+
+message SubscribeFailureNotification {
+  repeated SubscribeFailureResult failures = 1;
+}
+
+message BatchSubscribeRequest {
+  repeated uint64 account_ids = 1 [packed = true];
+}
+
+message BatchUnsubscribeRequest {
+  repeated uint64 account_ids = 1 [packed = true];
+}
+
+message QueryRequest {
+  optional uint64 account_id = 1;
+  optional PresenceQueryBehavior query_behavior = 2;
+  repeated PresenceFieldKey keys = 3;
+  optional uint64 since_us = 4;
+}
+
+message QueryResponse {
+  repeated PresenceFieldState states = 1;
+}
+
+message UpdateRequest {
+  repeated PresenceFieldUpdate updates = 1;
+}
