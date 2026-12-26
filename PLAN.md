@@ -97,7 +97,7 @@ rest of §C4 landed 2026-12-26 — WPP decoder `97d4288bc`, doc split
 | `c15b108` | E7 per-generation shape audit: resolved all 12 known message-shape deltas (ObjectAddress/ErrorInfo, LogonOptions/LogonQueueUpdateRequest, PrivacyInfo/AccountState/response tags, GameTimeRemainingInfo/GameSessionInfo/IgrId, G5 AccountLevelInfo) and added IdentityVerificationStatus/GameInfoPrivacy enums; verifier now 779/779 exact (0 non-exact), 50/50 services; G0 REA import blocker recorded (2700 s timeout/OOM); 141 tests |
 | `a371e65` | E7 negative-binding and G0 closure: bounded 1.13.2 disassembly proved G0 social wrappers hash package-qualified `bgs.protocol.*` names (ClubService `0xCBEDD5C7`, ClubListener `0x40BE3344`, NotificationService `0x53C8C253`, NotificationListener `0xC1490E58`, plus Friends/Presence/UserManager/ClubMembership/Report/Resources) and send them over the world/game connection opcode `0x36f4`, not the BGS logon connection; no G0 aliases added (out of scope), G0 hashes pinned in `service_hash.rs`; negative REA evidence recorded for AddMember/GetInvitation/SetMessagePinned and legacy v1 Subscribe/Unsubscribe/Publish; tests assert all six unproven bindings return no fabricated replies; 142 tests; verifier 50/50 services, 779/779 exact, 0 failures |
 | `1b302e5` | D3/F7 docs refresh: `docs/bgs-protocol-versions.md` implementation status updated after §E7 (all 50 services + binary-only bindings, capture-gated items, WPP leftover); branch-verification F7 marked fixed |
-| `3ca0b35` | C4 71619 opcode audit: decoded 71619 binary verified high-range SMSG dispatch base `0x470000`, range `0x38E` (911 slots), table `0x14067a92c`, case 1 `SMSG_AUTH_RESPONSE` builder matching V12 handler shape; confirmed current 71619 -> `V1_60_1_70245` mapping (0x46xxxx) matches zero slots; builder index probes show 71619 order differs from both 70245 and V12_1_7 (`SMSG_SPELL_VISUAL_LOAD_SCREEN` 0x70, `SMSG_RAID_DIFFICULTY_SET` 0x259); recorded remaining 71619 table reconstruction, non-0x46 entries, and V12 handler fallback as open; WPP working tree untouched/uncommitted |
+| `3ca0b35` | C4 71619 opcode audit: decoded 71619 binary verified high-range SMSG dispatch base `0x470000`, range `0x38E` (911 slots), table `0x14067a92c`, case 1 `SMSG_AUTH_RESPONSE` builder matching V12 handler shape; extracted 25 SMSG switches/1675 slots; confirmed current 71619 -> `V1_60_1_70245` mapping (0x46xxxx) matches zero slots; builder index probes show 71619 order differs from both 70245 and V12_1_7 (`SMSG_SPELL_VISUAL_LOAD_SCREEN` 0x70, `SMSG_RAID_DIFFICULTY_SET` 0x259); recorded naming blocker (no opcode-name strings; WPP active handlers cover only 417/1407 server names, 217/721 in 0x46) and remaining 71619 table reconstruction, non-0x46 entries, and V12 handler fallback as open; WPP working tree untouched/uncommitted |
 
 The December fixes are descriptor-verified and unit-tested, not
 capture-verified; the v2 paths remain unverified against a real client.
@@ -595,15 +595,24 @@ SelectGameAccount_DEPRECATED).
   present in 71619 (`46,4a,50,52,54,5d,5f,64,68,6b`) and omit 9 present
   (`48,4e,4f,51,53,5c,62,67,6a`), and the current 71619 mapping
   (`V1_60_1_70245`) has only channel `0x46` SMSG entries plus an empty
-  CMSG table. **Still open:** the ~1711 non-0x46 entries
+  CMSG table. **Blocked without an additional name source
+  (2026-12-26):** the binary carries no opcode-name strings or usable
+  packet RTTI (the `WowGetRawTypeName<...>` literals are generic
+  reflection/Jam type names, not opcodes and have no direct pointer
+  table); WPP's active handler set across core + `V12_0_0_65390` +
+  `V1_60_1_69876` covers only 417 of the 1407 `V1_60_1_69876` server
+  names (217 of 721 in the 0x46 channel), so read-sequence matching
+  against WPP handlers cannot recover the full 911-slot 71619 table.
+  Finishing the reconstruction needs either a decoded 1.60.1.70245 or
+  12.1.7 reference image to align builders against, or a separate
+  client-side naming source. **Still open:** the ~1711 non-0x46 entries
   (CMSG 0x3E/0x3F/0x42/0x44/0x2D/0x2F, SMSG 0x4C/0x52/0x5F/0x65/0x66/
-  0x68) have no RE coverage, the 71619 name mapping requires a
-  read-sequence/builder naming pass (the RE case→builder map is the
-  material; both 70245 and V12_1_7 orderings are wrong), and the
-  `V12_0_0_65390` handler fallback is unverified at the handler level.
-  Boundaries recorded in the module header comment (WPP `8380f1b6f`) and
-  the 70245 index cross-check note (management, local-only); WPP
-  working-tree edits stay uncommitted.
+  0x68) have no RE coverage, the 71619 name mapping (the RE
+  case→builder map is extracted; both 70245 and V12_1_7 orderings are
+  wrong), and the `V12_0_0_65390` handler fallback is unverified at the
+  handler level. Boundaries recorded in the module header comment (WPP
+  `8380f1b6f`) and the 70245 index cross-check note (management,
+  local-only); WPP working-tree edits stay uncommitted.
 - ~~Dedicated `V1_14_2_42597` and `V1_14_3_49821` modules are still needed.~~
   **Done**: both modules exist and are wired (`9d696369d` binary-verified
   42597 table, `4c22275f1` binary-aligned 49821 table); the plan item was
