@@ -158,6 +158,22 @@ pub mod whisper_listener {
     pub const ON_TYPING_INDICATOR: u32 = 6;
 }
 
+/// ReportService v1 (0x7CAF61C9) — v1 game client (G0-G2).
+pub mod report_v1 {
+    pub const SEND_REPORT: u32 = 1;
+    pub const SUBMIT_REPORT: u32 = 2;
+}
+
+/// ReportService v2 legacy (0x3A4218FB) — v1 game client (G0-G3).
+pub mod report_v2_legacy {
+    pub const SUBMIT_REPORT: u32 = 1;
+}
+
+/// ReportService v3 (0xC341E463) — v2 game client and desktop (G4-G6).
+pub mod report_v3 {
+    pub const SUBMIT_REPORT: u32 = 1;
+}
+
 /// BlockListService (0x8E8F5FB0) — v2 game client and desktop (G3-G6).
 /// PassExternalBlockList (7) exists in G4/G5 only.
 pub mod block_list {

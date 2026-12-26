@@ -51,17 +51,18 @@ use tavern_bgs::{
     RemovedFriendAssignment, RemovedInvitationAssignment, RenameLabelRequest,
     ResolveAccountResponse, RestoreSessionRequest, RestoreSessionResponse, RevokeInvitationRequest,
     RevokeInvitationRequestV2, SendInvitationRequest, SendInvitationRequestV2,
-    SendInvitationTarget, SendNotificationRequest, SendWhisperRequest, SendWhisperResponse,
-    SentInvitation, SentInvitationAddedNotification, SentInvitationAddedNotificationV2,
-    SentInvitationRemovedNotification, SentInvitationRemovedNotificationV2, SentInvitationV2,
-    SessionCreatedNotification, SessionDestroyedNotification, SessionId, SessionKey,
-    SessionVariables, SetTypingIndicatorRequest, SubscribeResponse, SubscribeResponseV2,
-    SubscribeResponseV3, TitleTag, TypingIndicatorNotification, UnblockPlayerAssignment,
-    UnblockPlayerRequest, UpdateFriendStateNotification, UpdateFriendStateNotificationV2,
-    UpdateFriendStateRequest, UpdateFriendStateRequestV2, UpdateRequest, UserDescriptionV2,
-    VerifyAuthTokenRequest, VerifyWebCredentialsRequest, ViewFriendsRequest, ViewFriendsRequestV2,
-    ViewFriendsResponse, ViewFriendsResponseV2, ViewMarker, Whisper, WhisperNotification,
-    WhisperView,
+    SendInvitationTarget, SendNotificationRequest, SendReportRequest, SendWhisperRequest,
+    SendWhisperResponse, SentInvitation, SentInvitationAddedNotification,
+    SentInvitationAddedNotificationV2, SentInvitationRemovedNotification,
+    SentInvitationRemovedNotificationV2, SentInvitationV2, SessionCreatedNotification,
+    SessionDestroyedNotification, SessionId, SessionKey, SessionVariables,
+    SetTypingIndicatorRequest, SubmitReportRequest, SubmitReportRequestV2, SubmitReportRequestV3,
+    SubscribeResponse, SubscribeResponseV2, SubscribeResponseV3, TitleTag,
+    TypingIndicatorNotification, UnblockPlayerAssignment, UnblockPlayerRequest,
+    UpdateFriendStateNotification, UpdateFriendStateNotificationV2, UpdateFriendStateRequest,
+    UpdateFriendStateRequestV2, UpdateRequest, UserDescriptionV2, VerifyAuthTokenRequest,
+    VerifyWebCredentialsRequest, ViewFriendsRequest, ViewFriendsRequestV2, ViewFriendsResponse,
+    ViewFriendsResponseV2, ViewMarker, Whisper, WhisperNotification, WhisperView,
 };
 use tokio::net::TcpListener;
 use tracing::{info, warn};
@@ -521,8 +522,6 @@ pub async fn dispatch_frame(
         | service_hash::USER_MANAGER_NOTIFY_V1
         | service_hash::PRESENCE_SERVICE_V1
         | service_hash::PRESENCE_LISTENER_V1
-        | service_hash::REPORT_SERVICE_V1
-        | service_hash::REPORT_SERVICE_V2_LEGACY
         | service_hash::CLUB_MEMBERSHIP_SERVICE_V1
         | service_hash::CLUB_MEMBERSHIP_LISTENER_V1 => {
             info!(
@@ -538,6 +537,17 @@ pub async fn dispatch_frame(
         // Presence — v2 game client and desktop (G4-G6).
         service_hash::PRESENCE_SERVICE_V2 => {
             handle_presence_service(state, session, header, method_id, body).await
+        }
+        // Report v1 and v2 legacy — v1 game client (G0-G3).
+        service_hash::REPORT_SERVICE_V1 => {
+            handle_report_v1_service(state, session, header, method_id, body).await
+        }
+        service_hash::REPORT_SERVICE_V2_LEGACY => {
+            handle_report_v2_legacy_service(state, session, header, method_id, body).await
+        }
+        // Report v3 — v2 game client and desktop (G4-G6).
+        service_hash::REPORT_SERVICE_V2 => {
+            handle_report_v3_service(state, session, header, method_id, body).await
         }
         // BlockList — v2 game client and desktop (G3-G6).
         service_hash::BLOCK_LIST_SERVICE_V2 => {
@@ -605,9 +615,7 @@ pub async fn dispatch_frame(
         }
         // Known v2 social services (bgs-dialects.md §social) — hashes known,
         // handlers not implemented. Log instead of "unknown service".
-        service_hash::FRIENDS_LISTENER_V2
-        | service_hash::PRESENCE_LISTENER_V2
-        | service_hash::REPORT_SERVICE_V2 => {
+        service_hash::FRIENDS_LISTENER_V2 | service_hash::PRESENCE_LISTENER_V2 => {
             info!(
                 session_id = %session.id,
                 method_id, service_hash, "known v2 service (not implemented)"
@@ -4750,6 +4758,160 @@ async fn handle_friends_v1_service(
     }
 }
 
+// --- Report services (v1, v2 legacy, v3) ---
+
+/// ReportService v1 dispatch (`0x7CAF61C9`, G0-G2): SendReport (1) and
+/// SubmitReport (2). Reports are acknowledged with NoData; payloads are
+/// logged only.
+async fn handle_report_v1_service(
+    _state: &Arc<BgsState>,
+    session: &mut BgsSession,
+    header: &Header,
+    method_id: u32,
+    body: Option<&[u8]>,
+) -> anyhow::Result<Vec<Bytes>> {
+    if header.is_response.unwrap_or(false) {
+        return Ok(Vec::new());
+    }
+    let resp_header = Header {
+        service_id: header.service_id,
+        method_id: header.method_id,
+        token: header.token,
+        service_hash: header.service_hash,
+        is_response: Some(true),
+        status: Some(0),
+        ..Default::default()
+    };
+    match method_id {
+        method_id::report_v1::SEND_REPORT => {
+            let req = if let Some(b) = body {
+                SendReportRequest::decode(b)?
+            } else {
+                SendReportRequest::default()
+            };
+            info!(
+                session_id = %session.id,
+                account_id = ?session._account_id,
+                report_type = %req.report.report_type,
+                attributes = req.report.attribute.len(),
+                program = ?req.program,
+                "Report v1 SendReport"
+            );
+            Ok(vec![serialize_frame(&resp_header, None)?])
+        }
+        method_id::report_v1::SUBMIT_REPORT => {
+            let req = if let Some(b) = body {
+                SubmitReportRequest::decode(b)?
+            } else {
+                SubmitReportRequest::default()
+            };
+            info!(
+                session_id = %session.id,
+                account_id = ?session._account_id,
+                has_report_type = req.report_type.is_some(),
+                program = ?req.program,
+                "Report v1 SubmitReport"
+            );
+            Ok(vec![serialize_frame(&resp_header, None)?])
+        }
+        _ => {
+            info!(session_id = %session.id, method_id, "unknown report v1 method");
+            Ok(Vec::new())
+        }
+    }
+}
+
+/// ReportService v2 legacy dispatch (`0x3A4218FB`, G0-G3): SubmitReport
+/// (1). Acknowledged with NoData; payload logged only.
+async fn handle_report_v2_legacy_service(
+    _state: &Arc<BgsState>,
+    session: &mut BgsSession,
+    header: &Header,
+    method_id: u32,
+    body: Option<&[u8]>,
+) -> anyhow::Result<Vec<Bytes>> {
+    if header.is_response.unwrap_or(false) {
+        return Ok(Vec::new());
+    }
+    let resp_header = Header {
+        service_id: header.service_id,
+        method_id: header.method_id,
+        token: header.token,
+        service_hash: header.service_hash,
+        is_response: Some(true),
+        status: Some(0),
+        ..Default::default()
+    };
+    match method_id {
+        method_id::report_v2_legacy::SUBMIT_REPORT => {
+            let req = if let Some(b) = body {
+                SubmitReportRequestV2::decode(b)?
+            } else {
+                SubmitReportRequestV2::default()
+            };
+            info!(
+                session_id = %session.id,
+                account_id = ?session._account_id,
+                description = ?req.user_description,
+                has_options = req.r#type.is_some(),
+                "Report v2 SubmitReport"
+            );
+            Ok(vec![serialize_frame(&resp_header, None)?])
+        }
+        _ => {
+            info!(
+                session_id = %session.id,
+                method_id, "unknown report v2 legacy method"
+            );
+            Ok(Vec::new())
+        }
+    }
+}
+
+/// ReportService v3 dispatch (`0xC341E463`, G4-G6): SubmitReport (1).
+/// Acknowledged with NoData; payload logged only.
+async fn handle_report_v3_service(
+    _state: &Arc<BgsState>,
+    session: &mut BgsSession,
+    header: &Header,
+    method_id: u32,
+    body: Option<&[u8]>,
+) -> anyhow::Result<Vec<Bytes>> {
+    if header.is_response.unwrap_or(false) {
+        return Ok(Vec::new());
+    }
+    let resp_header = Header {
+        service_id: header.service_id,
+        method_id: header.method_id,
+        token: header.token,
+        service_hash: header.service_hash,
+        is_response: Some(true),
+        status: Some(0),
+        ..Default::default()
+    };
+    match method_id {
+        method_id::report_v3::SUBMIT_REPORT => {
+            let req = if let Some(b) = body {
+                SubmitReportRequestV3::decode(b)?
+            } else {
+                SubmitReportRequestV3::default()
+            };
+            info!(
+                session_id = %session.id,
+                account_id = ?session._account_id,
+                description = ?req.user_description,
+                has_options = req.r#type.is_some(),
+                "Report v3 SubmitReport"
+            );
+            Ok(vec![serialize_frame(&resp_header, None)?])
+        }
+        _ => {
+            info!(session_id = %session.id, method_id, "unknown report v3 method");
+            Ok(Vec::new())
+        }
+    }
+}
+
 // --- BlockList v1 (v2 game client + desktop) ---
 
 /// BlockListListener push frame (`0xB5DD8A75`, S→C).
@@ -5409,8 +5571,9 @@ mod tests {
     use prost::bytes::BytesMut;
     use tavern_bgs::{
         AcceptInvitationOptions, AcceptInvitationOptionsV2, Attribute, BlockPlayerOptions,
-        InvitationParams, PresenceFieldUpdate, SendInvitationOptionsV2, SendNotificationOptions,
-        SendWhisperOptions, SubscribeRequest, UnblockPlayerOptions, Variant, VariantV2, variant_v2,
+        InvitationParams, PresenceFieldUpdate, Report, SendInvitationOptionsV2,
+        SendNotificationOptions, SendWhisperOptions, SubscribeRequest, UnblockPlayerOptions,
+        Variant, VariantV2, variant_v2,
     };
 
     /// v2 queue update: AUTHENTICATION_LISTENER_V2 / method 2, body is
@@ -7010,5 +7173,107 @@ mod tests {
         .await
         .unwrap();
         assert_eq!(frames.len(), 1);
+    }
+    /// Report services (v1 SendReport/SubmitReport, v2 legacy, v3) decode
+    /// their request shapes and acknowledge with NoData.
+    #[tokio::test]
+    async fn report_services_acknowledge_requests() {
+        let state = session_test_state();
+        let mut session = BgsSession::new("sess-a".to_string(), Transport::Tcp);
+        session._account_id = Some(42);
+
+        let v1_header = |method: u32| Header {
+            service_id: 1,
+            method_id: Some(method),
+            token: 0,
+            service_hash: Some(service_hash::REPORT_SERVICE_V1),
+            is_response: Some(false),
+            ..Default::default()
+        };
+        let req = SendReportRequest {
+            report: Report {
+                report_type: "spam".to_string(),
+                ..Default::default()
+            },
+            program: Some(0x576f57),
+        };
+        let frames = handle_report_v1_service(
+            &state,
+            &mut session,
+            &v1_header(method_id::report_v1::SEND_REPORT),
+            method_id::report_v1::SEND_REPORT,
+            Some(&req.encode_to_vec()),
+        )
+        .await
+        .unwrap();
+        assert_eq!(frames.len(), 1);
+        let mut buf = BytesMut::from(frames[0].as_ref());
+        let parsed = parse_frame(&mut buf).unwrap().unwrap();
+        assert_eq!(parsed.header.is_response, Some(true));
+        assert_eq!(parsed.header.status, Some(0));
+        assert!(parsed.body.is_none());
+
+        let req = SubmitReportRequest {
+            program: Some(1),
+            ..Default::default()
+        };
+        handle_report_v1_service(
+            &state,
+            &mut session,
+            &v1_header(method_id::report_v1::SUBMIT_REPORT),
+            method_id::report_v1::SUBMIT_REPORT,
+            Some(&req.encode_to_vec()),
+        )
+        .await
+        .unwrap();
+
+        let v2_header = |method: u32| Header {
+            service_id: 1,
+            method_id: Some(method),
+            token: 0,
+            service_hash: Some(service_hash::REPORT_SERVICE_V2_LEGACY),
+            is_response: Some(false),
+            ..Default::default()
+        };
+        let req = SubmitReportRequestV2 {
+            user_description: Some("spam".to_string()),
+            ..Default::default()
+        };
+        let frames = handle_report_v2_legacy_service(
+            &state,
+            &mut session,
+            &v2_header(method_id::report_v2_legacy::SUBMIT_REPORT),
+            method_id::report_v2_legacy::SUBMIT_REPORT,
+            Some(&req.encode_to_vec()),
+        )
+        .await
+        .unwrap();
+        assert_eq!(frames.len(), 1);
+
+        let v3_header = |method: u32| Header {
+            service_id: 1,
+            method_id: Some(method),
+            token: 0,
+            service_hash: Some(service_hash::REPORT_SERVICE_V2),
+            is_response: Some(false),
+            ..Default::default()
+        };
+        let req = SubmitReportRequestV3 {
+            user_description: Some("spam".to_string()),
+            ..Default::default()
+        };
+        let frames = handle_report_v3_service(
+            &state,
+            &mut session,
+            &v3_header(method_id::report_v3::SUBMIT_REPORT),
+            method_id::report_v3::SUBMIT_REPORT,
+            Some(&req.encode_to_vec()),
+        )
+        .await
+        .unwrap();
+        assert_eq!(frames.len(), 1);
+        let mut buf = BytesMut::from(frames[0].as_ref());
+        let parsed = parse_frame(&mut buf).unwrap().unwrap();
+        assert!(parsed.body.is_none());
     }
 }

@@ -2053,3 +2053,190 @@ message BlockedPlayerRemovedNotification {
   optional uint64 agent_account_id = 1;
   repeated UnblockPlayerAssignment player = 2;
 }
+
+// --- Report v1 legacy (v1 game client, G0-G3) ---
+//
+// ReportService v1 (bgs.protocol.report.v1, 0x7CAF61C9, G0-G2):
+// SendReport (1) / SubmitReport (2). Shapes follow 1.13.2; 1.14.0+ drop
+// the program field from both requests.
+enum SpamSource {
+  OTHER = 1;
+  FRIEND_INVITATION = 2;
+  WHISPER = 3;
+  CHAT = 4;
+}
+
+message CustomReport {
+  optional string type = 1;
+  optional string program_id = 2 [deprecated = true];
+  repeated Attribute attribute = 3;
+}
+
+message SpamReport {
+  optional GameAccountHandle target = 1;
+  optional SpamSource source = 2;
+}
+
+message HarassmentReport {
+  optional GameAccountHandle target = 1;
+  optional string text = 2;
+}
+
+message RealLifeThreatReport {
+  optional GameAccountHandle target = 1;
+  optional string text = 2;
+}
+
+message InappropriateBattleTagReport {
+  optional GameAccountHandle target = 1;
+  optional string battle_tag = 2;
+}
+
+message HackingReport {
+  optional GameAccountHandle target = 1;
+}
+
+message BottingReport {
+  optional GameAccountHandle target = 1;
+}
+
+message ReportType {
+  optional string user_description = 1;
+  oneof type {
+    CustomReport custom_report = 10;
+    SpamReport spam_report = 11;
+    HarassmentReport harassment_report = 12;
+    RealLifeThreatReport real_life_threat_report = 13;
+    InappropriateBattleTagReport inappropriate_battle_tag_report = 14;
+    HackingReport hacking_report = 15;
+    BottingReport botting_report = 16;
+  }
+}
+
+message Report {
+  required string report_type = 1;
+  repeated Attribute attribute = 2;
+  optional int32 report_qos = 3;
+  optional EntityId reporting_account = 4;
+  optional EntityId reporting_game_account = 5;
+  optional fixed64 report_timestamp = 6;
+}
+
+message SendReportRequest {
+  required Report report = 1;
+  optional uint32 program = 2;
+}
+
+message SubmitReportRequest {
+  optional GameAccountHandle agent_id = 1;
+  optional ReportType report_type = 2;
+  optional uint32 program = 3;
+}
+
+// --- Report v2 legacy (v1 game client, G1-G3) ---
+//
+// ReportService v2 (bgs.protocol.report.v2, 0x3A4218FB, one method
+// SubmitReport 1). 1.13.x sends program = 3 instead of entity_options = 20;
+// the 1.14+ shape is emitted (older clients skip the unknown field).
+// The v3 enums are omitted: v3 fields carry realized_enum uint32 values
+// and their value names collide with this package's enums.
+enum IssueType {
+  ISSUE_TYPE_SPAM = 0;
+  ISSUE_TYPE_HARASSMENT = 1;
+  ISSUE_TYPE_OFFENSIVE_CONTENT = 3;
+  ISSUE_TYPE_HACKING = 4;
+  ISSUE_TYPE_BOTTING = 5;
+}
+
+enum UserSource {
+  USER_SOURCE_OTHER = 0;
+  USER_SOURCE_WHISPER = 1;
+  USER_SOURCE_PROFILE = 2;
+  USER_SOURCE_BATTLE_TAG = 3;
+  USER_SOURCE_CHAT = 4;
+  USER_SOURCE_FRIEND_INVITATION = 5;
+  USER_SOURCE_VOICE = 6;
+}
+
+enum ClubSource {
+  CLUB_SOURCE_NONE = 0;
+  CLUB_SOURCE_MESSAGE = 1;
+  CLUB_SOURCE_CLUB_NAME = 2;
+  CLUB_SOURCE_STREAM_NAME = 3;
+  CLUB_SOURCE_BROADCAST = 4;
+  CLUB_SOURCE_CLUB_SHORT_NAME = 5;
+  CLUB_SOURCE_CLUB_DESCRIPTION = 6;
+  CLUB_SOURCE_STREAM_SUBJECT = 7;
+}
+
+message ReportItem {
+  oneof type {
+    MessageId message_id = 1;
+  }
+}
+
+message UserOptions {
+  optional AccountId target_id = 1;
+  optional IssueType type = 2;
+  optional UserSource source = 3;
+  optional ReportItem item = 4;
+}
+
+message ClubOptions {
+  optional uint64 club_id = 1;
+  optional uint64 stream_id = 2;
+  optional IssueType type = 3;
+  optional ClubSource source = 4;
+  optional ReportItem item = 5;
+}
+
+message EntityOptions {
+  optional string entity_id = 1;
+  optional string entity_type = 2;
+  repeated AttributeV2 attribute = 5;
+}
+
+message SubmitReportRequestV2 {
+  optional AccountId agent_id = 1;
+  optional string user_description = 2;
+  oneof type {
+    UserOptions user_options = 10;
+    ClubOptions club_options = 11;
+    EntityOptions entity_options = 20;
+  }
+}
+
+// --- Report v3 (v2 game client + desktop, G4-G6) ---
+//
+// ReportService v3 (bgs.protocol.report.v3.client, 0xC341E463, SubmitReport
+// 1). `type` oneof at 2-4; option structs are suffixed V2 in Rust because
+// the report.v2 legacy messages own the bare names.
+message UserOptionsV2 {
+  optional uint64 target_account_id = 1;
+  optional uint32 type = 2;
+  optional uint32 source = 3;
+  optional MessageId message_id = 4;
+}
+
+message ClubOptionsV2 {
+  optional uint64 club_id = 1;
+  optional uint64 stream_id = 2;
+  optional uint32 type = 3;
+  optional uint32 source = 4;
+  optional MessageId message_id = 5;
+}
+
+message EntityOptionsV2 {
+  optional string entity_id = 1;
+  optional string entity_type = 2;
+  repeated AttributeV2 attributes = 3;
+}
+
+message SubmitReportRequestV3 {
+  optional string user_description = 1;
+  oneof type {
+    UserOptionsV2 user_options = 2;
+    ClubOptionsV2 club_options = 3;
+    EntityOptionsV2 entity_options = 4;
+  }
+}
