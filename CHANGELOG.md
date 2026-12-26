@@ -5,6 +5,19 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2026-12-26] — Forever Pin Reconciliation (PLAN §A6)
+
+### Changed
+
+- Confirmed the pinned Forever target: the live `_forever_` install reports
+  1.60.1.71619 (version string read from `Wow.exe`; 81,781,968 bytes
+  matching the management REA decode; install updated 2026-12-23). The
+  `wow-patcher` 1.60.1.71427 record predates the install's auto-update and
+  is stale — refresh it in that repo separately.
+- Added 71619 to the `realm_version` verified tuple table (29 builds),
+  sourced from the live binary's version string; descriptors for 71619 are
+  still pending extraction.
+
 ## [2026-12-26] — BGS v2 Dialect Fixes (PLAN §A3/§A4/§A5/§A6)
 
 ### Fixed
@@ -31,7 +44,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `GetGameAccountInfo` decodes `GetGameAccountInfoRequest` and resolves the
   requested `GameAccountHandleV2` instead of ignoring the body and returning
   the first game account.
-- `realm_version` serves verified version tuples for 25 descriptor-verified
+- `realm_version` serves verified version tuples for 28 descriptor-verified
   builds; unknown builds log a warning and v2 clients never receive a
   1.13.2 tuple.
 

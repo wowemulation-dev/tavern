@@ -49,8 +49,9 @@ gaps found in the 2026-12-26 review.
 
 | Commit | Change |
 | --- | --- |
-| `315a34c` | A3/A4 (partial)/A5/A6: dialect-aware queue frames (`LogonQueueUpdateNotification`/`LogonQueueState`, NoData end frame, dialect listener hash in `dequeue_next`, queue match by session id), v1/v2 GameUtilities dispatch fixes (Register/UnregisterUtilities moved to the v1 hash with 1.14.0 shapes, `GetAllValuesForAttribute` 10/2 handled, `ProcessTaskRequest.payload` searched), dead v2 constants removed, v2 social hashes added with FNV tests, `LogonRequest` field 18 removed, verified realm tuple table for 25 builds with warn-and-derive fallback (v2 never gets the 1.13.2 tuple), AccountService dispatch keyed on service hash, `GetGameAccountInfoRequest` decoded |
+| `315a34c` | A3/A4 (partial)/A5/A6: dialect-aware queue frames (`LogonQueueUpdateNotification`/`LogonQueueState`, NoData end frame, dialect listener hash in `dequeue_next`, queue match by session id), v1/v2 GameUtilities dispatch fixes (Register/UnregisterUtilities moved to the v1 hash with 1.14.0 shapes, `GetAllValuesForAttribute` 10/2 handled, `ProcessTaskRequest.payload` searched), dead v2 constants removed, v2 social hashes added with FNV tests, `LogonRequest` field 18 removed, verified realm tuple table for 28 builds with warn-and-derive fallback (v2 never gets the 1.13.2 tuple), AccountService dispatch keyed on service hash, `GetGameAccountInfoRequest` decoded |
 | `cee2d83` | Dependency updates clearing the `cargo deny` pre-push gate (rustls 0.23.49, serde_json 1.0.157, tokio 1.54.2, rustls-webpki 0.103.17, webpki-roots 1.0.12, pin-project-lite 0.2.19), bgs-server/account-server TLS migrated off the deprecated rustls 0.23.49 builder APIs, `deny.toml` ignore list pruned (8 fixed/stale entries removed) and the five lettre 0.11.x advisories ignored with per-advisory justification (SMTP transport only; fixes land only in 0.12), `deny.toml` now tracked |
+| `e7dca46` | Forever pin reconciled: live `_forever_` install confirmed as 1.60.1.71619 (Wow.exe version string, 2026-12-23); realm tuple added (29 builds); `wow-patcher`'s 71427 record flagged stale (separate repo) |
 
 The December fixes are descriptor-verified and unit-tested, not
 capture-verified; the v2 paths remain unverified against a real client.
@@ -70,7 +71,7 @@ as the items below land.
 | External challenge handoff | n/a | implemented push, **URL points at POST-only `/client/login/external`** | shared |
 | Credential verification | done (`VerifyWebCredentials` 7) | handlers exist (`VerifyAuthToken` 2, `GenerateAuthToken` 3); **token model incomplete** | shared |
 | Account state | partial: 13/30-34 implemented, wrappers wrong for 33/34; 25/26/35/37/44 empty stubs; 15/45/46 missing | 1/101/201/203 shapes implemented, dispatch keyed on service hash; 201 decodes the requested handle; 99/103-108 missing; 1 still returns `battle_tag` as `token` (see A1) | v1 hash `0x62DA0891` handled by v1 path |
-| Realm list / join | done (`ProcessClientRequest`); verified realm tuple table for 25 builds, warn-and-derive fallback | `ProcessTask` implemented (reads `attribute` and `payload`), shared command logic, capture-unverified | n/a |
+| Realm list / join | done (`ProcessClientRequest`); verified realm tuple table for 29 builds (incl. live Forever 71619), warn-and-derive fallback | `ProcessTask` implemented (reads `attribute` and `payload`), shared command logic, capture-unverified | n/a |
 | GameUtilities other methods | 1.14+: Register/UnregisterUtilities keyed to v1 hash with 1.14.0 shapes (`UnregisterUtilities` is NO_RESPONSE); `GetAllValuesForAttribute` (10) handled, empty list | `GetAllValuesForAttribute` (2) handled, empty list | same |
 | Session service | n/a | n/a | create/restore/destroy partial; **proto shapes wrong, restore broken, destroy sends no response, methods 4-6 missing** |
 | Queue pushes | done (methods 12/13) | v2 shapes implemented (`LogonQueueUpdateNotification` on method 2, NoData end on method 3, dialect listener hash); admission policy undecided (no opt-in bit in `LogonRequestV2`), capture-unverified | same shared path |
@@ -290,15 +291,21 @@ descriptor extraction** (see Landed table).
   notes that fields 16/17 start in 1.14.0/1.14.4 and that no descriptor
   carries an 18.
 - ~~Populate verified `realm_version()` tuples~~ Done: exact tuples for
-  25 descriptor-verified builds (build map + decompiler output names,
-  including 1.13.2-1.13.7, 1.14.0-1.14.4, 1.15.0-1.15.9, 1.60.1
+  28 verified builds (build map + decompiler output names, including
+  1.13.2-1.13.7, 1.14.0-1.14.4, 1.15.0-1.15.9, 1.60.1
   70009/70170/70245/70707, 5.5.3/5.5.4, 2.5.3/3.4.3/4.4.2). Unknown
   builds log a warning; v1 falls back to 1.13.2, v2 derives the 1.60.1
   tuple — never 1.13.2.
-- Extract descriptors for 1.60.1.71619 (pinned Forever target) to confirm the
-  v2 service/method set and add its realm tuple. Note: `wow-patcher` main
-  references 1.60.1.71427 as the Forever build — reconcile the pin before
-  extracting.
+- ~~Reconcile the Forever pin~~ **Done 2026-12-26**: the live `_forever_`
+  install (`~/.wine-prefixes/wow-classic/.../_forever_/Wow.exe`) reports
+  **1.60.1.71619** — version string read from the binary, 81,781,968 bytes
+  matching the management REA decode, install updated 2026-12-23. The pin
+  stands; `wow-patcher`'s 71427 record (2026-12-17) predates the install's
+  auto-update and is stale — its AGENTS.md install list and
+  launch-strategy vector need the same refresh (separate repo). The realm
+  tuple for 71619 is added from the binary's version string (29 builds).
+- Extract descriptors for 1.60.1.71619 to confirm the v2 service/method
+  set (the realm tuple no longer blocks on it).
 
 ## B. v2 desktop app (P1)
 
