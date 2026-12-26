@@ -26,26 +26,28 @@ use tavern_bgs::service_hash;
 use tavern_bgs::{
     AcceptInvitationRequest, AcceptInvitationRequestV2, AcceptInvitationRequestV3, AccountId,
     AccountLevelInfo, AccountState, AddRecentPlayersRequest, AddRecentPlayersRequestV2,
-    AdvanceClearTimeNotification, AdvanceClearTimeRequest, AdvanceViewTimeNotification,
-    AdvanceViewTimeRequest, AssignRoleRequest, AttributeChangedNotification, AttributeV2,
-    BatchSubscribeRequest, BatchSubscribeRequestV2, BatchSubscribeResponse,
-    BatchUnsubscribeRequest, BatchUnsubscribeRequestV2, BindResponse, BlockListState,
-    BlockPlayerRequest, BlockPlayerRequestV2, BlockedPlayer, BlockedPlayerAddedNotification,
-    BlockedPlayerAddedNotificationV2, BlockedPlayerRemovedNotification,
-    BlockedPlayerRemovedNotificationV2, BlockedPlayerV2, Channel, ChannelAddedNotification,
-    ChannelDescription, ChannelId, ChannelInvitation, ChannelMembershipState, ChannelMessage,
-    ChannelRemovedNotification, ClearRecentPlayersRequest, ClearRecentPlayersRequestV2,
-    ClubMembershipState, ConnectRequest, ConnectResponse, ContentHandle, ContentHandleRequest,
-    CreateChannelRequest, CreateChannelSttTokenRequest, CreateChannelSttTokenResponse,
-    CreateFriendshipRequest, CreateLabelRequest, CreateLabelResponse,
-    CreateLoginCredentialsRequest, CreateLoginCredentialsResponse, CreateSessionRequest,
-    CreateSessionResponse, DeclineInvitationRequest, DeclineInvitationRequestV2,
-    DestroySessionRequest, DisconnectNotification, DissolveChannelRequest, EncryptRequest,
-    EntityId, EventOrder, ExternalChallengeNotification, Field, FieldKey, FieldOperation, Friend,
-    FriendAddedNotification, FriendNotification, FriendOfFriend, FriendOfFriendV2,
-    FriendRemovedNotification, FriendStateAssignment, FriendV2, GameAccountHandle,
-    GameAccountHandleV2, GameAccountList, GameAccountState, GameLevelInfo, GameSessionInfo,
-    GameStatus, GameTimeInfo, GenerateAuthTokenResponse, GetAccountStateResponse,
+    AdvanceClearTimeNotification, AdvanceClearTimeRequest, AdvanceStreamMentionViewTimeRequest,
+    AdvanceViewTimeNotification, AdvanceViewTimeRequest, AssignRoleRequest,
+    AttributeChangedNotification, AttributeV2, BatchSubscribeRequest, BatchSubscribeRequestV2,
+    BatchSubscribeResponse, BatchUnsubscribeRequest, BatchUnsubscribeRequestV2, BindResponse,
+    BlockListState, BlockPlayerRequest, BlockPlayerRequestV2, BlockedPlayer,
+    BlockedPlayerAddedNotification, BlockedPlayerAddedNotificationV2,
+    BlockedPlayerRemovedNotification, BlockedPlayerRemovedNotificationV2, BlockedPlayerV2, Channel,
+    ChannelAddedNotification, ChannelDescription, ChannelId, ChannelInvitation,
+    ChannelMembershipState, ChannelMessage, ChannelRemovedNotification, ClearRecentPlayersRequest,
+    ClearRecentPlayersRequestV2, ClubDescription, ClubInvitation, ClubMembershipDescription,
+    ClubMembershipGetStateOptions, ClubMembershipState, ClubPosition, ClubSharedSettings,
+    ClubSharedSettingsAssignment, ConnectRequest, ConnectResponse, ContentHandle,
+    ContentHandleRequest, CreateChannelRequest, CreateChannelSttTokenRequest,
+    CreateChannelSttTokenResponse, CreateFriendshipRequest, CreateLabelRequest,
+    CreateLabelResponse, CreateLoginCredentialsRequest, CreateLoginCredentialsResponse,
+    CreateSessionRequest, CreateSessionResponse, DeclineInvitationRequest,
+    DeclineInvitationRequestV2, DestroySessionRequest, DisconnectNotification,
+    DissolveChannelRequest, EncryptRequest, EntityId, EventOrder, ExternalChallengeNotification,
+    Field, FieldKey, FieldOperation, Friend, FriendAddedNotification, FriendNotification,
+    FriendOfFriend, FriendOfFriendV2, FriendRemovedNotification, FriendStateAssignment, FriendV2,
+    GameAccountHandle, GameAccountHandleV2, GameAccountList, GameAccountState, GameLevelInfo,
+    GameSessionInfo, GameStatus, GameTimeInfo, GenerateAuthTokenResponse, GetAccountStateResponse,
     GetChannelRequest, GetChannelResponse, GetFacebookAccountLinkStatusRequest,
     GetFacebookAccountLinkStatusResponse, GetFacebookAuthCodeRequest, GetFacebookAuthCodeResponse,
     GetFacebookBnetFriendsRequest, GetFacebookSettingsRequest, GetFacebookSettingsResponse,
@@ -53,17 +55,17 @@ use tavern_bgs::{
     GetGameSessionInfoResponse, GetGameTimeRemainingInfoResponse, GetJoinVoiceTokenResponse,
     GetLabelsResponse, GetLicensesResponse, GetPublicChannelTypesResponse,
     GetReceivedInvitationsResponse, GetSentInvitationsResponse, GetStateRequest, GetStateRequestV2,
-    GetStateRequestV4, GetStateResponse, GetStateResponseV2, GetStateResponseV3,
-    GetStateResponseV4, GetStreamMentionsResponse, GetVarRequest, GetVarResponse,
-    GetWhisperHistoryRequest, GetWhisperHistoryResponse, Header, Identity, IgnoreInvitationRequest,
-    IgnoreInvitationRequestV2, InvitationAddedNotification, InvitationNotification,
-    InvitationRemovedNotification, IsFriendRequest, IsFriendResponse, JoinRequest, KickRequest,
-    Label, LabelAssignment, LabelCreatedNotification, LabelRemovedNotification,
-    LabelUpdatedNotification, LeaveRequest, LogonCompleteNotification, LogonQueueUpdateRequest,
-    LogonRecord, LogonRequest, LogonRequestV2, LogonResult, Member, MemberAddedNotification,
-    MemberAttributeChangedNotification, MemberDescriptionV2, MemberRemovedNotification,
-    MemberRoleChangedNotification, MessageId, MessageOrigin, Notification,
-    NotificationReceivedNotification, OperationType, OwnershipRequest,
+    GetStateRequestV3, GetStateRequestV4, GetStateResponse, GetStateResponseV2, GetStateResponseV3,
+    GetStateResponseV4, GetStreamMentionsRequest, GetStreamMentionsResponse, GetVarRequest,
+    GetVarResponse, GetWhisperHistoryRequest, GetWhisperHistoryResponse, Header, Identity,
+    IgnoreInvitationRequest, IgnoreInvitationRequestV2, InvitationAddedNotification,
+    InvitationNotification, InvitationRemovedNotification, IsFriendRequest, IsFriendResponse,
+    JoinRequest, KickRequest, Label, LabelAssignment, LabelCreatedNotification,
+    LabelRemovedNotification, LabelUpdatedNotification, LeaveRequest, LogonCompleteNotification,
+    LogonQueueUpdateRequest, LogonRecord, LogonRequest, LogonRequestV2, LogonResult, Member,
+    MemberAddedNotification, MemberAttributeChangedNotification, MemberDescriptionV2, MemberId,
+    MemberRemovedNotification, MemberRoleChangedNotification, MessageId, MessageOrigin,
+    Notification, NotificationReceivedNotification, OperationType, OwnershipRequest,
     PassExternalBlockListRequest, PresenceField, PresenceFieldKey, PresenceFieldState,
     PresenceState, PresenceStateUpdatedNotification, PrivacyLevelChangedNotification, ProcessId,
     PublicChannelType, QueryRequest, QueryRequestV2, QueryRequestV3, QueryResponse,
@@ -73,30 +75,32 @@ use tavern_bgs::{
     RecentPlayerRemovedAssignment, RecentPlayerV2, RecentPlayersAddedNotification,
     RecentPlayersAddedNotificationV2, RecentPlayersRemovedNotification,
     RecentPlayersRemovedNotificationV2, RecentPlayersState, RemoveFriendRequest,
-    RemoveFriendRequestV2, RemoveLabelRequest, RemovedFriendAssignment,
-    RemovedInvitationAssignment, RenameLabelRequest, ResolveAccountResponse, RestoreSessionRequest,
-    RestoreSessionResponse, RevokeInvitationRequest, RevokeInvitationRequestV2,
-    RevokeInvitationRequestV3, SendInvitationRequest, SendInvitationRequestV2,
-    SendInvitationRequestV3, SendInvitationTarget, SendMessageNotification, SendMessageRequest,
-    SendNotificationRequest, SendReportRequest, SendSuggestionRequest, SendWhisperRequest,
-    SendWhisperResponse, SentInvitation, SentInvitationAddedNotification,
-    SentInvitationAddedNotificationV2, SentInvitationRemovedNotification,
-    SentInvitationRemovedNotificationV2, SentInvitationV2, SessionCreatedNotification,
-    SessionDestroyedNotification, SessionId, SessionKey, SessionVariables, SetAttributeRequest,
-    SetMemberAttributeRequest, SetPrivacyLevelRequest, SetTypingIndicatorRequest,
-    SetTypingIndicatorRequestV2, SetVarRequest, StateChangedNotification, SubmitReportRequest,
-    SubmitReportRequestV2, SubmitReportRequestV3, SubscribeNotification,
+    RemoveFriendRequestV2, RemoveLabelRequest, RemoveStreamMentionsRequest,
+    RemovedFriendAssignment, RemovedInvitationAssignment, RenameLabelRequest,
+    ResolveAccountResponse, RestoreSessionRequest, RestoreSessionResponse, RevokeInvitationRequest,
+    RevokeInvitationRequestV2, RevokeInvitationRequestV3, SendInvitationRequest,
+    SendInvitationRequestV2, SendInvitationRequestV3, SendInvitationTarget,
+    SendMessageNotification, SendMessageRequest, SendNotificationRequest, SendReportRequest,
+    SendSuggestionRequest, SendWhisperRequest, SendWhisperResponse, SentInvitation,
+    SentInvitationAddedNotification, SentInvitationAddedNotificationV2,
+    SentInvitationRemovedNotification, SentInvitationRemovedNotificationV2, SentInvitationV2,
+    SessionCreatedNotification, SessionDestroyedNotification, SessionId, SessionKey,
+    SessionVariables, SetAttributeRequest, SetMemberAttributeRequest, SetPrivacyLevelRequest,
+    SetTypingIndicatorRequest, SetTypingIndicatorRequestV2, SetVarRequest,
+    SharedSettingsChangedNotification, StateChangedNotification, StreamMention,
+    StreamMentionAdvanceViewTimeNotification, StreamMentionRemovedNotification,
+    SubmitReportRequest, SubmitReportRequestV2, SubmitReportRequestV3, SubscribeNotification,
     SubscribeNotificationRequest, SubscribeRequestV4, SubscribeRequestV6, SubscribeResponse,
     SubscribeResponseV2, SubscribeResponseV3, SubscribeResponseV4, SubscribeResponseV5,
     SubscribeResponseV6, SubscribeResponseV7, SubscribeResponseV8, Suggestion,
     SuggestionAddedNotification, TitleTag, TypingIndicatorNotification,
     TypingIndicatorNotificationV2, UnassignRoleRequest, UnblockPlayerAssignment,
     UnblockPlayerRequest, UnblockPlayerRequestV2, UnsubscribeRequestV4, UnsubscribeRequestV6,
-    UpdateFriendStateNotification, UpdateFriendStateNotificationV2, UpdateFriendStateRequest,
-    UpdateFriendStateRequestV2, UpdateRequest, UpdateRequestV2, UserDescriptionV2,
-    VerifyAuthTokenRequest, VerifyWebCredentialsRequest, ViewFriendsRequest, ViewFriendsRequestV2,
-    ViewFriendsResponse, ViewFriendsResponseV2, ViewMarker, Whisper, WhisperNotification,
-    WhisperView,
+    UpdateClubSharedSettingsRequest, UpdateFriendStateNotification,
+    UpdateFriendStateNotificationV2, UpdateFriendStateRequest, UpdateFriendStateRequestV2,
+    UpdateRequest, UpdateRequestV2, UserDescriptionV2, VerifyAuthTokenRequest,
+    VerifyWebCredentialsRequest, ViewFriendsRequest, ViewFriendsRequestV2, ViewFriendsResponse,
+    ViewFriendsResponseV2, ViewMarker, Whisper, WhisperNotification, WhisperView,
 };
 use tokio::net::TcpListener;
 use tracing::{info, warn};
@@ -364,6 +368,20 @@ pub struct BgsState {
     pub next_channel_id: std::sync::atomic::AtomicU32,
     /// Next channel invitation id.
     pub next_channel_invitation_id: std::sync::atomic::AtomicU64,
+    /// Club membership v1 clubs by id.
+    pub clubs: dashmap::DashMap<u64, ClubDescription>,
+    /// Club members: club id → account ids.
+    pub club_members: dashmap::DashMap<u64, Vec<u64>>,
+    /// Club invitations by id → (target account, invitation).
+    pub club_invitations: dashmap::DashMap<u64, (u64, ClubInvitation)>,
+    /// Club shared settings per account.
+    pub club_shared_settings: dashmap::DashMap<u64, ClubPosition>,
+    /// Club stream mention view marker per account (microseconds).
+    pub club_mention_view: dashmap::DashMap<u64, u64>,
+    /// Club stream mentions per account.
+    pub club_stream_mentions: dashmap::DashMap<u64, Vec<StreamMention>>,
+    /// Sessions subscribed to ClubMembershipListener notifications.
+    pub club_membership_subscriptions: dashmap::DashMap<String, ()>,
     /// World-server address handed to clients via `Param_ServerAddresses`
     /// in the `Command_RealmJoinRequest_v1` response (env `REALM_ADDRESS`,
     /// `REALM_PORT`). The realm server itself is an external integration;
@@ -513,6 +531,7 @@ async fn handle_connection(ws: WebSocket, state: Arc<BgsState>) {
     state.recent_players_subscriptions.remove(&session_id);
     state.channel_subscriptions.remove(&session_id);
     state.channel_membership_subscriptions.remove(&session_id);
+    state.club_membership_subscriptions.remove(&session_id);
     // Remove from active_accounts if this was the active session for an account.
     if let Some(aid) = session._account_id {
         state
@@ -3245,6 +3264,13 @@ fn main() -> anyhow::Result<()> {
                 channel_invitations: dashmap::DashMap::new(),
                 next_channel_id: std::sync::atomic::AtomicU32::new(1),
                 next_channel_invitation_id: std::sync::atomic::AtomicU64::new(1),
+                clubs: dashmap::DashMap::new(),
+                club_members: dashmap::DashMap::new(),
+                club_invitations: dashmap::DashMap::new(),
+                club_shared_settings: dashmap::DashMap::new(),
+                club_mention_view: dashmap::DashMap::new(),
+                club_stream_mentions: dashmap::DashMap::new(),
+                club_membership_subscriptions: dashmap::DashMap::new(),
                 realm_ip: std::env::var("REALM_ADDRESS")
                     .unwrap_or_else(|_| "127.0.0.1".to_string()),
                 realm_port: std::env::var("REALM_PORT")
@@ -6045,13 +6071,118 @@ async fn handle_channel_membership_service(
 
 // --- ClubMembership v1 (all client generations) ---
 
+fn club_membership_listener_frame(
+    method: u32,
+    body: &impl prost::Message,
+) -> anyhow::Result<Bytes> {
+    let hdr = Header {
+        service_id: 1,
+        method_id: Some(method),
+        token: 0,
+        service_hash: Some(service_hash::CLUB_MEMBERSHIP_LISTENER_V1),
+        is_response: Some(false),
+        ..Default::default()
+    };
+    serialize_frame(&hdr, Some(&body.encode_to_vec())).map_err(Into::into)
+}
+
+fn club_membership_notify(
+    state: &BgsState,
+    caller_session_id: &str,
+    target_account: u64,
+    method: u32,
+    body: &impl prost::Message,
+) -> anyhow::Result<Vec<Bytes>> {
+    let mut frames = Vec::new();
+    let Some(session_id) = state
+        .active_accounts
+        .get(&target_account)
+        .map(|r| r.value().clone())
+    else {
+        return Ok(frames);
+    };
+    if !state
+        .club_membership_subscriptions
+        .contains_key(session_id.as_str())
+    {
+        return Ok(frames);
+    }
+    let frame = club_membership_listener_frame(method, body)?;
+    if session_id == caller_session_id {
+        frames.push(frame);
+    } else if let Some(tx) = state.push_channels.get(session_id.as_str()) {
+        let _ = tx.send(frame);
+    }
+    Ok(frames)
+}
+
+fn club_membership_state(
+    state: &BgsState,
+    account_id: u64,
+    options: Option<&ClubMembershipGetStateOptions>,
+) -> ClubMembershipState {
+    let filters = options.map(|o| o.filter.as_slice()).unwrap_or(&[]);
+    let type_matches = |club_type: Option<&tavern_bgs::UniqueClubType>| -> bool {
+        filters.is_empty()
+            || filters.iter().any(|f| match f.r#type.as_ref() {
+                Some(want) => club_type == Some(want),
+                None => true,
+            })
+    };
+    let mut description: Vec<ClubMembershipDescription> = state
+        .clubs
+        .iter()
+        .filter(|e| {
+            state
+                .club_members
+                .get(e.key())
+                .is_some_and(|m| m.value().contains(&account_id))
+                && type_matches(e.value().r#type.as_ref())
+        })
+        .map(|e| ClubMembershipDescription {
+            member_id: Some(MemberId {
+                account_id: Some(account_id),
+                ..Default::default()
+            }),
+            club: Some(e.value().clone()),
+        })
+        .collect();
+    description.sort_by_key(|d| d.club.as_ref().and_then(|c| c.id));
+    let mut invitation: Vec<ClubInvitation> = state
+        .club_invitations
+        .iter()
+        .filter(|e| e.value().0 == account_id)
+        .filter(|e| type_matches(e.value().1.club.as_ref().and_then(|c| c.r#type.as_ref())))
+        .map(|e| e.value().1.clone())
+        .collect();
+    invitation.sort_by_key(|i| i.id);
+    ClubMembershipState {
+        description,
+        invitation,
+        setting: state
+            .club_shared_settings
+            .get(&account_id)
+            .map(|p| ClubSharedSettings {
+                club_position: Some(p.value().clone()),
+            }),
+        mention_view: state
+            .club_mention_view
+            .get(&account_id)
+            .map(|t| ViewMarker {
+                last_read_time: Some(*t.value()),
+                last_message_time: None,
+            }),
+    }
+}
+
 /// ClubMembershipService dispatch (`0x94B94786`, G0-G6).
 ///
-/// No club backend is configured: Subscribe and GetState return an empty
-/// ClubMembershipState, GetStreamMentions returns no mentions, and the
-/// remaining methods acknowledge with NoData.
+/// In-memory club membership state: clubs/members/invitations seeded in
+/// state, per-account shared settings and mention view markers, and
+/// per-account stream mentions. ClubMembershipListener notifications are
+/// delivered to subscribed sessions of the acting account.
 async fn handle_club_membership_service(
-    _state: &Arc<BgsState>,
+    state: &Arc<BgsState>,
     session: &mut BgsSession,
     header: &Header,
     method_id: u32,
@@ -6069,38 +6200,171 @@ async fn handle_club_membership_service(
         status: Some(0),
         ..Default::default()
     };
-    let _ = body;
+    let Some(account_id) = session._account_id else {
+        warn!(session_id = %session.id, "ClubMembership request before authentication");
+        return Ok(Vec::new());
+    };
     match method_id {
         method_id::club_membership::SUBSCRIBE => {
+            state
+                .club_membership_subscriptions
+                .insert(session.id.clone(), ());
             let resp = SubscribeResponseV6 {
-                state: Some(ClubMembershipState::default()),
+                state: Some(club_membership_state(state, account_id, None)),
             };
             Ok(vec![serialize_frame(
                 &resp_header,
                 Some(&resp.encode_to_vec()),
             )?])
+        }
+        method_id::club_membership::UNSUBSCRIBE => {
+            state.club_membership_subscriptions.remove(&session.id);
+            Ok(vec![serialize_frame(&resp_header, None)?])
         }
         method_id::club_membership::GET_STATE => {
+            let req = if let Some(b) = body {
+                GetStateRequestV3::decode(b)?
+            } else {
+                GetStateRequestV3::default()
+            };
             let resp = GetStateResponseV3 {
-                state: Some(ClubMembershipState::default()),
+                state: Some(club_membership_state(
+                    state,
+                    account_id,
+                    req.options.as_ref(),
+                )),
             };
             Ok(vec![serialize_frame(
                 &resp_header,
                 Some(&resp.encode_to_vec()),
             )?])
         }
+        method_id::club_membership::UPDATE_CLUB_SHARED_SETTINGS => {
+            let req = if let Some(b) = body {
+                UpdateClubSharedSettingsRequest::decode(b)?
+            } else {
+                UpdateClubSharedSettingsRequest::default()
+            };
+            let opts = req.options.unwrap_or_default();
+            let position = opts.club_position.clone().unwrap_or_default();
+            state
+                .club_shared_settings
+                .insert(account_id, position.clone());
+            let note = SharedSettingsChangedNotification {
+                agent_id: Some(account_id),
+                assignment: Some(ClubSharedSettingsAssignment {
+                    club_position: Some(position),
+                }),
+            };
+            let mut frames = vec![serialize_frame(&resp_header, None)?];
+            frames.extend(club_membership_notify(
+                state,
+                &session.id,
+                account_id,
+                method_id::club_membership_listener::ON_SHARED_SETTINGS_CHANGED,
+                &note,
+            )?);
+            Ok(frames)
+        }
         method_id::club_membership::GET_STREAM_MENTIONS => {
-            let resp = GetStreamMentionsResponse::default();
+            let req = if let Some(b) = body {
+                GetStreamMentionsRequest::decode(b)?
+            } else {
+                GetStreamMentionsRequest::default()
+            };
+            let options = req.options.unwrap_or_default();
+            let mut mentions: Vec<StreamMention> = state
+                .club_stream_mentions
+                .get(&account_id)
+                .map(|m| m.value().clone())
+                .unwrap_or_default();
+            if let Some(from) = options.fetch_from {
+                mentions
+                    .retain(|m| m.mention_id.as_ref().and_then(|id| id.epoch).unwrap_or(0) >= from);
+            }
+            if let Some(until) = options.fetch_until {
+                mentions.retain(|m| {
+                    m.mention_id.as_ref().and_then(|id| id.epoch).unwrap_or(0) <= until
+                });
+            }
+            mentions.sort_by_key(|m| {
+                let id = m.mention_id.as_ref();
+                (
+                    id.and_then(|i| i.epoch).unwrap_or(0),
+                    id.and_then(|i| i.position).unwrap_or(0),
+                )
+            });
+            if options.order.unwrap_or(0) != EventOrder::EventAscending as i32 {
+                mentions.reverse();
+            }
+            if let Some(max) = options.max_events {
+                mentions.truncate(max as usize);
+            }
+            let resp = GetStreamMentionsResponse {
+                mention: mentions,
+                continuation: None,
+            };
             Ok(vec![serialize_frame(
                 &resp_header,
                 Some(&resp.encode_to_vec()),
             )?])
         }
-        method_id::club_membership::UNSUBSCRIBE
-        | method_id::club_membership::UPDATE_CLUB_SHARED_SETTINGS
-        | method_id::club_membership::REMOVE_STREAM_MENTIONS
-        | method_id::club_membership::ADVANCE_STREAM_MENTION_VIEW_TIME => {
-            Ok(vec![serialize_frame(&resp_header, None)?])
+        method_id::club_membership::REMOVE_STREAM_MENTIONS => {
+            let req = if let Some(b) = body {
+                RemoveStreamMentionsRequest::decode(b)?
+            } else {
+                RemoveStreamMentionsRequest::default()
+            };
+            let mut removed = Vec::new();
+            if let Some(mut entry) = state.club_stream_mentions.get_mut(&account_id) {
+                entry.retain(|mention| {
+                    let matches = req
+                        .mention_id
+                        .iter()
+                        .any(|id| mention.mention_id.as_ref() == Some(id));
+                    if matches {
+                        removed.push(mention.mention_id);
+                    }
+                    !matches
+                });
+            }
+            let mut frames = vec![serialize_frame(&resp_header, None)?];
+            for mention_id in removed {
+                let note = StreamMentionRemovedNotification {
+                    mention_id,
+                    agent_id: Some(account_id),
+                };
+                frames.extend(club_membership_notify(
+                    state,
+                    &session.id,
+                    account_id,
+                    method_id::club_membership_listener::ON_STREAM_MENTION_REMOVED,
+                    &note,
+                )?);
+            }
+            Ok(frames)
+        }
+        method_id::club_membership::ADVANCE_STREAM_MENTION_VIEW_TIME => {
+            let _req = if let Some(b) = body {
+                AdvanceStreamMentionViewTimeRequest::decode(b)?
+            } else {
+                AdvanceStreamMentionViewTimeRequest::default()
+            };
+            let view_time = now_micros();
+            state.club_mention_view.insert(account_id, view_time);
+            let note = StreamMentionAdvanceViewTimeNotification {
+                view_time: Some(view_time),
+                agent_id: Some(account_id),
+            };
+            let mut frames = vec![serialize_frame(&resp_header, None)?];
+            frames.extend(club_membership_notify(
+                state,
+                &session.id,
+                account_id,
+                method_id::club_membership_listener::ON_STREAM_MENTION_ADVANCE_VIEW_TIME,
+                &note,
+            )?);
+            Ok(frames)
         }
         _ => {
             info!(
@@ -7941,8 +8205,8 @@ mod tests {
         AttributeAssignment, BlockPlayerOptions, ClearRecentPlayersOptions, CreateChannelOptions,
         CreateMemberOptions, InvitationParams, PresenceFieldUpdate, RecentPlayerOptions, Report,
         RoleAssignment, SendInvitationOptionsV2, SendMessageOptions, SendNotificationOptions,
-        SendSuggestionOptions, SendWhisperOptions, SubscribeRequest, UnblockPlayerOptions,
-        UniqueChannelType, Variant, VariantV2, variant_v2,
+        SendSuggestionOptions, SendWhisperOptions, SubscribeRequest, TimeSeriesId,
+        UnblockPlayerOptions, UniqueChannelType, UniqueClubType, Variant, VariantV2, variant_v2,
     };
 
     /// v2 queue update: AUTHENTICATION_LISTENER_V2 / method 2, body is
@@ -8070,6 +8334,13 @@ mod tests {
             channel_invitations: dashmap::DashMap::new(),
             next_channel_id: std::sync::atomic::AtomicU32::new(1),
             next_channel_invitation_id: std::sync::atomic::AtomicU64::new(1),
+            clubs: dashmap::DashMap::new(),
+            club_members: dashmap::DashMap::new(),
+            club_invitations: dashmap::DashMap::new(),
+            club_shared_settings: dashmap::DashMap::new(),
+            club_mention_view: dashmap::DashMap::new(),
+            club_stream_mentions: dashmap::DashMap::new(),
+            club_membership_subscriptions: dashmap::DashMap::new(),
             realm_ip: "127.0.0.1".to_string(),
             realm_port: 8085,
             web_login_base_url: "http://127.0.0.1:8080".to_string(),
@@ -10403,13 +10674,43 @@ mod tests {
             .unwrap();
         assert!(frames.is_empty());
     }
-    /// ClubMembership: empty state acknowledgements for all methods and
-    /// inbound listener frames ignored.
+    /// ClubMembership: seeded club/invitation state, filtered GetState,
+    /// stream mentions, shared settings, mention removal/advance view time,
+    /// and listener pushes.
     #[tokio::test]
     async fn club_membership_service_flow() {
-        let state = session_test_state();
-        let mut session = BgsSession::new("sess-club".to_string(), Transport::Tcp);
-        session._account_id = Some(42);
+        let (state, mut a, _b, _b_rx) = friends_state_with_sessions();
+        let club_type = UniqueClubType {
+            program: Some(1),
+            name: Some("wow".to_string()),
+        };
+        let club = ClubDescription {
+            id: Some(100),
+            r#type: Some(club_type.clone()),
+            name: Some("GuildClub".to_string()),
+            ..Default::default()
+        };
+        state.clubs.insert(100, club.clone());
+        state.club_members.insert(100, vec![42]);
+        let invitation = ClubInvitation {
+            id: Some(7),
+            club: Some(club.clone()),
+            ..Default::default()
+        };
+        state.club_invitations.insert(7, (42, invitation));
+        let mention = |epoch: u64, pos: u64| StreamMention {
+            club_id: Some(100),
+            stream_id: Some(1),
+            mention_id: Some(TimeSeriesId {
+                epoch: Some(epoch),
+                position: Some(pos),
+            }),
+            ..Default::default()
+        };
+        state
+            .club_stream_mentions
+            .insert(42, vec![mention(10, 1), mention(11, 2)]);
+
         let club_header = |method: u32| Header {
             service_id: 1,
             method_id: Some(method),
@@ -10421,7 +10722,7 @@ mod tests {
 
         let frames = handle_club_membership_service(
             &state,
-            &mut session,
+            &mut a,
             &club_header(method_id::club_membership::SUBSCRIBE),
             method_id::club_membership::SUBSCRIBE,
             None,
@@ -10430,58 +10731,207 @@ mod tests {
         .unwrap();
         let mut buf = BytesMut::from(frames[0].as_ref());
         let parsed = parse_frame(&mut buf).unwrap().unwrap();
-        let resp = SubscribeResponseV6::decode(parsed.body.unwrap_or_default()).unwrap_or_default();
-        assert!(resp.state.unwrap().description.is_empty());
+        let resp = SubscribeResponseV6::decode(parsed.body.unwrap()).unwrap();
+        let st = resp.state.unwrap();
+        assert_eq!(st.description.len(), 1);
+        assert_eq!(
+            st.description[0].club.as_ref().unwrap().name.as_deref(),
+            Some("GuildClub")
+        );
+        assert_eq!(st.invitation.len(), 1);
+        assert_eq!(st.invitation[0].id, Some(7));
 
+        // GetState with a matching type filter keeps the club; a
+        // non-matching filter drops it.
+        let req = GetStateRequestV3 {
+            options: Some(ClubMembershipGetStateOptions {
+                filter: vec![tavern_bgs::ClubMembershipFilter {
+                    member_id: None,
+                    r#type: Some(club_type.clone()),
+                }],
+            }),
+        };
         let frames = handle_club_membership_service(
             &state,
-            &mut session,
+            &mut a,
             &club_header(method_id::club_membership::GET_STATE),
             method_id::club_membership::GET_STATE,
-            Some(&tavern_bgs::GetStateRequestV3::default().encode_to_vec()),
+            Some(&req.encode_to_vec()),
         )
         .await
         .unwrap();
         let mut buf = BytesMut::from(frames[0].as_ref());
         let parsed = parse_frame(&mut buf).unwrap().unwrap();
-        let resp = GetStateResponseV3::decode(parsed.body.unwrap_or_default()).unwrap_or_default();
-        assert!(resp.state.unwrap().invitation.is_empty());
+        let resp = GetStateResponseV3::decode(parsed.body.unwrap()).unwrap();
+        assert_eq!(resp.state.unwrap().description.len(), 1);
+
+        let req = GetStateRequestV3 {
+            options: Some(ClubMembershipGetStateOptions {
+                filter: vec![tavern_bgs::ClubMembershipFilter {
+                    member_id: None,
+                    r#type: Some(UniqueClubType {
+                        program: Some(2),
+                        name: Some("other".to_string()),
+                    }),
+                }],
+            }),
+        };
+        let frames = handle_club_membership_service(
+            &state,
+            &mut a,
+            &club_header(method_id::club_membership::GET_STATE),
+            method_id::club_membership::GET_STATE,
+            Some(&req.encode_to_vec()),
+        )
+        .await
+        .unwrap();
+        let mut buf = BytesMut::from(frames[0].as_ref());
+        let parsed = parse_frame(&mut buf).unwrap().unwrap();
+        let resp = GetStateResponseV3::decode(parsed.body.unwrap()).unwrap();
+        let st = resp.state.unwrap();
+        assert!(st.description.is_empty());
+        assert!(st.invitation.is_empty());
+
+        // Shared settings update stores the position and pushes to the
+        // subscribed session.
+        let req = UpdateClubSharedSettingsRequest {
+            options: Some(tavern_bgs::ClubSharedSettingsOptions {
+                club_position: Some(ClubPosition {
+                    club_id: vec![100, 200],
+                }),
+            }),
+        };
+        let frames = handle_club_membership_service(
+            &state,
+            &mut a,
+            &club_header(method_id::club_membership::UPDATE_CLUB_SHARED_SETTINGS),
+            method_id::club_membership::UPDATE_CLUB_SHARED_SETTINGS,
+            Some(&req.encode_to_vec()),
+        )
+        .await
+        .unwrap();
+        assert_eq!(frames.len(), 2);
+        let mut buf = BytesMut::from(frames[1].as_ref());
+        let parsed = parse_frame(&mut buf).unwrap().unwrap();
+        assert_eq!(
+            parsed.header.service_hash,
+            Some(service_hash::CLUB_MEMBERSHIP_LISTENER_V1)
+        );
+        assert_eq!(
+            parsed.header.method_id,
+            Some(method_id::club_membership_listener::ON_SHARED_SETTINGS_CHANGED)
+        );
+        let note = SharedSettingsChangedNotification::decode(parsed.body.unwrap()).unwrap();
+        assert_eq!(note.agent_id, Some(42));
+        assert_eq!(
+            note.assignment.unwrap().club_position.unwrap().club_id,
+            vec![100, 200]
+        );
+
+        // Stream mentions: two stored; max_events=1 returns one.
+        let req = GetStreamMentionsRequest {
+            options: Some(tavern_bgs::GetEventOptions {
+                max_events: Some(1),
+                ..Default::default()
+            }),
+            fetch_messages: Some(false),
+        };
+        let frames = handle_club_membership_service(
+            &state,
+            &mut a,
+            &club_header(method_id::club_membership::GET_STREAM_MENTIONS),
+            method_id::club_membership::GET_STREAM_MENTIONS,
+            Some(&req.encode_to_vec()),
+        )
+        .await
+        .unwrap();
+        let mut buf = BytesMut::from(frames[0].as_ref());
+        let parsed = parse_frame(&mut buf).unwrap().unwrap();
+        let resp = GetStreamMentionsResponse::decode(parsed.body.unwrap()).unwrap();
+        assert_eq!(resp.mention.len(), 1);
+
+        // Remove mention (10,1) and advance view time.
+        let req = RemoveStreamMentionsRequest {
+            mention_id: vec![TimeSeriesId {
+                epoch: Some(10),
+                position: Some(1),
+            }],
+        };
+        let frames = handle_club_membership_service(
+            &state,
+            &mut a,
+            &club_header(method_id::club_membership::REMOVE_STREAM_MENTIONS),
+            method_id::club_membership::REMOVE_STREAM_MENTIONS,
+            Some(&req.encode_to_vec()),
+        )
+        .await
+        .unwrap();
+        assert_eq!(frames.len(), 2);
+        let mut buf = BytesMut::from(frames[1].as_ref());
+        let parsed = parse_frame(&mut buf).unwrap().unwrap();
+        assert_eq!(
+            parsed.header.method_id,
+            Some(method_id::club_membership_listener::ON_STREAM_MENTION_REMOVED)
+        );
+        assert_eq!(state.club_stream_mentions.get(&42).unwrap().len(), 1);
 
         let frames = handle_club_membership_service(
             &state,
-            &mut session,
-            &club_header(method_id::club_membership::GET_STREAM_MENTIONS),
-            method_id::club_membership::GET_STREAM_MENTIONS,
+            &mut a,
+            &club_header(method_id::club_membership::ADVANCE_STREAM_MENTION_VIEW_TIME),
+            method_id::club_membership::ADVANCE_STREAM_MENTION_VIEW_TIME,
+            Some(&AdvanceStreamMentionViewTimeRequest::default().encode_to_vec()),
+        )
+        .await
+        .unwrap();
+        assert_eq!(frames.len(), 2);
+        let mut buf = BytesMut::from(frames[1].as_ref());
+        let parsed = parse_frame(&mut buf).unwrap().unwrap();
+        assert_eq!(
+            parsed.header.method_id,
+            Some(method_id::club_membership_listener::ON_STREAM_MENTION_ADVANCE_VIEW_TIME)
+        );
+        assert!(state.club_mention_view.get(&42).is_some());
+
+        let frames = handle_club_membership_service(
+            &state,
+            &mut a,
+            &club_header(method_id::club_membership::GET_STATE),
+            method_id::club_membership::GET_STATE,
             None,
         )
         .await
         .unwrap();
         let mut buf = BytesMut::from(frames[0].as_ref());
         let parsed = parse_frame(&mut buf).unwrap().unwrap();
-        let resp =
-            GetStreamMentionsResponse::decode(parsed.body.unwrap_or_default()).unwrap_or_default();
-        assert!(resp.mention.is_empty());
+        let resp = GetStateResponseV3::decode(parsed.body.unwrap()).unwrap();
+        let st = resp.state.unwrap();
+        assert!(st.setting.is_some());
+        assert!(st.mention_view.is_some());
 
-        for method in [
+        // Unsubscribe suppresses listener pushes.
+        let frames = handle_club_membership_service(
+            &state,
+            &mut a,
+            &club_header(method_id::club_membership::UNSUBSCRIBE),
             method_id::club_membership::UNSUBSCRIBE,
-            method_id::club_membership::UPDATE_CLUB_SHARED_SETTINGS,
-            method_id::club_membership::REMOVE_STREAM_MENTIONS,
+            None,
+        )
+        .await
+        .unwrap();
+        let mut buf = BytesMut::from(frames[0].as_ref());
+        let parsed = parse_frame(&mut buf).unwrap().unwrap();
+        assert!(parsed.body.is_none());
+        let frames = handle_club_membership_service(
+            &state,
+            &mut a,
+            &club_header(method_id::club_membership::ADVANCE_STREAM_MENTION_VIEW_TIME),
             method_id::club_membership::ADVANCE_STREAM_MENTION_VIEW_TIME,
-        ] {
-            let frames = handle_club_membership_service(
-                &state,
-                &mut session,
-                &club_header(method),
-                method,
-                None,
-            )
-            .await
-            .unwrap();
-            assert_eq!(frames.len(), 1);
-            let mut buf = BytesMut::from(frames[0].as_ref());
-            let parsed = parse_frame(&mut buf).unwrap().unwrap();
-            assert!(parsed.body.is_none());
-        }
+            None,
+        )
+        .await
+        .unwrap();
+        assert_eq!(frames.len(), 1);
 
         let listener = Header {
             service_id: 1,
@@ -10491,11 +10941,12 @@ mod tests {
             is_response: Some(false),
             ..Default::default()
         };
-        let frames = dispatch_frame(&state, &mut session, &listener, None)
+        let frames = dispatch_frame(&state, &mut a, &listener, None)
             .await
             .unwrap();
         assert!(frames.is_empty());
     }
+
     /// Channel v2 + ChannelMembership v2: create channel, subscribe, join,
     /// send message, typing/attribute/privacy/member/role/suggestion
     /// notifications, leave, dissolve, membership state.

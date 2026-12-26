@@ -112,7 +112,7 @@ as the items below land.
 | GameUtilities other methods | 1.14+: Register/UnregisterUtilities keyed to v1 hash with 1.14.0 shapes (`UnregisterUtilities` is NO_RESPONSE); `GetAllValuesForAttribute` (10) handled, empty list | `GetAllValuesForAttribute` (2) handled, empty list | same |
 | Session service | n/a | n/a | create/restore/destroy + methods 4-6 implemented on bna 2.50.6 schemas; `OnSessionCreated`/`OnSessionDestroyed` pushes on `0xBCA72135`; clean destroy (D2 step 5) capture-pending |
 | Queue pushes | done (methods 12/13) | v2 shapes implemented (`LogonQueueUpdateNotification` on method 2, NoData end on method 3, dialect listener hash); admission policy undecided (no opt-in bit in `LogonRequestV2`), capture-unverified | same shared path |
-| BGS services (all 46) | Presence/Friends/Report v1/v2-legacy/UserManager/ClubMembership v1 implemented (in-memory or empty-state) | Presence/Friends/Whisper/Notification/BlockList/Report v3/ClubMembership implemented | all 32 G6 BGS services have handlers or push senders; channel v2 has an in-memory backend + listener pushes; other desktop-only services remain empty-state/acknowledgements |
+| BGS services (all 46) | Presence/Friends/Report v1/v2-legacy/UserManager/ClubMembership v1 implemented (in-memory membership state/settings/mentions) | Presence/Friends/Whisper/Notification/BlockList/Report v3/ClubMembership implemented | all 32 G6 BGS services have handlers or push senders; channel v2 + club membership have in-memory backends + listener pushes; other desktop-only services remain empty-state/acknowledgements |
 
 ## A. v2 game client: remaining work (P0)
 
@@ -882,8 +882,14 @@ and storage per service before implementing.
   in-memory channels keyed by ChannelId.id, members, messages, channel
   and membership subscriptions, invitations, roles, member attributes,
   suggestions; ChannelListener/ChannelMembershipListener pushes; disconnect
-  cleanup extended. Other desktop-only services still return empty/default
-  state where no backend/provider exists (club membership, voice, social
+  cleanup extended. **ClubMembership behavioral depth landed 2026-12-26**:
+  in-memory clubs/members/invitations seeded in state, per-account shared
+  settings and mention view markers, per-account stream mentions with
+  filtering/order/limit, RemoveStreamMentions and
+  AdvanceStreamMentionViewTime pushes, ClubMembershipListener
+  notifications for settings/mention changes on subscribed sessions;
+  disconnect cleanup extended. Other desktop-only services still return
+  empty/default state where no backend/provider exists (voice, social
   network, recent players, diag, publication). Session game-time/queue
   listener pushes (methods 4/5/6) are already defined. Remaining desktop
   work is behavioral depth, not service coverage.

@@ -202,5 +202,6 @@ where
     state.recent_players_subscriptions.remove(&session_id);
     state.channel_subscriptions.remove(&session_id);
     state.channel_membership_subscriptions.remove(&session_id);
+    state.club_membership_subscriptions.remove(&session_id);
     Ok(())
 }

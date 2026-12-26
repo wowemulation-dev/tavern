@@ -186,8 +186,9 @@ table (only code references to `.proto` names).
   PublicationListener (receive-only, no publication source), VoiceService
   (no voice provider configured), SocialNetworkService + SocialNetworkListener
   (no Facebook integration), RecentPlayersService + RecentPlayersListener,
-  ClubMembershipService + ClubMembershipListener (empty state, no club
-  backend), ChannelService/ChannelListener + ChannelMembershipService/
+  ClubMembershipService + ClubMembershipListener (in-memory membership/
+  invitation/settings/mention state; seeded server-side), ChannelService/
+  ChannelListener + ChannelMembershipService/
   ChannelMembershipListener (in-memory channels, members, messages,
   invitations, roles/suggestions, listener pushes),
   Resources (`GetTitleIcons` empty list and `GetContentHandle` empty
