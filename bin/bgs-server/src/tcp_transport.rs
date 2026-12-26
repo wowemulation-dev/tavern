@@ -198,5 +198,6 @@ where
     state.session_blocked_players.remove(&session_id);
     state.user_manager_subscriptions.remove(&session_id);
     state.user_manager_session_blocked.remove(&session_id);
+    state.presence_v1_subscriptions.remove(&session_id);
     Ok(())
 }

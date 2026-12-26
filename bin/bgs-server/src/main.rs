@@ -24,19 +24,21 @@ use tavern_bgs::frame::{parse_frame, serialize_frame};
 use tavern_bgs::method_id;
 use tavern_bgs::service_hash;
 use tavern_bgs::{
-    AcceptInvitationRequest, AcceptInvitationRequestV2, AccountLevelInfo, AccountState,
+    AcceptInvitationRequest, AcceptInvitationRequestV2, AccountId, AccountLevelInfo, AccountState,
     AddRecentPlayersRequest, AdvanceClearTimeNotification, AdvanceClearTimeRequest,
     AdvanceViewTimeNotification, AdvanceViewTimeRequest, AttributeV2, BatchSubscribeRequest,
-    BatchUnsubscribeRequest, BlockListState, BlockPlayerRequest, BlockPlayerRequestV2,
+    BatchSubscribeRequestV2, BatchSubscribeResponse, BatchUnsubscribeRequest,
+    BatchUnsubscribeRequestV2, BlockListState, BlockPlayerRequest, BlockPlayerRequestV2,
     BlockedPlayer, BlockedPlayerAddedNotification, BlockedPlayerAddedNotificationV2,
     BlockedPlayerRemovedNotification, BlockedPlayerRemovedNotificationV2, BlockedPlayerV2,
     ClearRecentPlayersRequest, ConnectRequest, ConnectResponse, CreateFriendshipRequest,
     CreateLabelRequest, CreateLabelResponse, CreateSessionRequest, CreateSessionResponse,
     DeclineInvitationRequest, DestroySessionRequest, DisconnectNotification, EntityId, EventOrder,
-    ExternalChallengeNotification, Friend, FriendAddedNotification, FriendNotification,
-    FriendOfFriend, FriendOfFriendV2, FriendRemovedNotification, FriendStateAssignment, FriendV2,
-    GameAccountHandle, GameAccountHandleV2, GameAccountList, GameAccountState, GameLevelInfo,
-    GameSessionInfo, GameStatus, GameTimeInfo, GenerateAuthTokenResponse, GetAccountStateResponse,
+    ExternalChallengeNotification, Field, FieldKey, FieldOperation, Friend,
+    FriendAddedNotification, FriendNotification, FriendOfFriend, FriendOfFriendV2,
+    FriendRemovedNotification, FriendStateAssignment, FriendV2, GameAccountHandle,
+    GameAccountHandleV2, GameAccountList, GameAccountState, GameLevelInfo, GameSessionInfo,
+    GameStatus, GameTimeInfo, GenerateAuthTokenResponse, GetAccountStateResponse,
     GetFriendListRequest, GetFriendListResponse, GetFriendsResponse, GetGameAccountStateResponse,
     GetGameSessionInfoResponse, GetGameTimeRemainingInfoResponse, GetLabelsResponse,
     GetLicensesResponse, GetReceivedInvitationsResponse, GetSentInvitationsResponse,
@@ -45,25 +47,27 @@ use tavern_bgs::{
     IsFriendRequest, IsFriendResponse, Label, LabelAssignment, LabelCreatedNotification,
     LabelRemovedNotification, LabelUpdatedNotification, LogonCompleteNotification,
     LogonQueueUpdateRequest, LogonRecord, LogonRequest, LogonRequestV2, LogonResult, MessageId,
-    MessageOrigin, Notification, NotificationReceivedNotification, PassExternalBlockListRequest,
-    PresenceField, PresenceFieldKey, PresenceFieldState, PresenceStateUpdatedNotification,
-    ProcessId, QueryRequest, QueryResponse, ReceivedInvitation,
-    ReceivedInvitationAddedNotificationV2, ReceivedInvitationRemovedNotificationV2,
-    ReceivedInvitationV2, RecentPlayer, RecentPlayersAddedNotification,
-    RecentPlayersRemovedNotification, RemoveFriendRequest, RemoveFriendRequestV2,
-    RemoveLabelRequest, RemovedFriendAssignment, RemovedInvitationAssignment, RenameLabelRequest,
-    ResolveAccountResponse, RestoreSessionRequest, RestoreSessionResponse, RevokeInvitationRequest,
-    RevokeInvitationRequestV2, SendInvitationRequest, SendInvitationRequestV2,
-    SendInvitationTarget, SendNotificationRequest, SendReportRequest, SendWhisperRequest,
-    SendWhisperResponse, SentInvitation, SentInvitationAddedNotification,
-    SentInvitationAddedNotificationV2, SentInvitationRemovedNotification,
-    SentInvitationRemovedNotificationV2, SentInvitationV2, SessionCreatedNotification,
-    SessionDestroyedNotification, SessionId, SessionKey, SessionVariables,
-    SetTypingIndicatorRequest, SubmitReportRequest, SubmitReportRequestV2, SubmitReportRequestV3,
-    SubscribeResponse, SubscribeResponseV2, SubscribeResponseV3, SubscribeResponseV4, TitleTag,
-    TypingIndicatorNotification, UnblockPlayerAssignment, UnblockPlayerRequest,
-    UnblockPlayerRequestV2, UpdateFriendStateNotification, UpdateFriendStateNotificationV2,
-    UpdateFriendStateRequest, UpdateFriendStateRequestV2, UpdateRequest, UserDescriptionV2,
+    MessageOrigin, Notification, NotificationReceivedNotification, OperationType, OwnershipRequest,
+    PassExternalBlockListRequest, PresenceField, PresenceFieldKey, PresenceFieldState,
+    PresenceState, PresenceStateUpdatedNotification, ProcessId, QueryRequest, QueryRequestV2,
+    QueryResponse, QueryResponseV2, ReceivedInvitation, ReceivedInvitationAddedNotificationV2,
+    ReceivedInvitationRemovedNotificationV2, ReceivedInvitationV2, RecentPlayer,
+    RecentPlayersAddedNotification, RecentPlayersRemovedNotification, RemoveFriendRequest,
+    RemoveFriendRequestV2, RemoveLabelRequest, RemovedFriendAssignment,
+    RemovedInvitationAssignment, RenameLabelRequest, ResolveAccountResponse, RestoreSessionRequest,
+    RestoreSessionResponse, RevokeInvitationRequest, RevokeInvitationRequestV2,
+    SendInvitationRequest, SendInvitationRequestV2, SendInvitationTarget, SendNotificationRequest,
+    SendReportRequest, SendWhisperRequest, SendWhisperResponse, SentInvitation,
+    SentInvitationAddedNotification, SentInvitationAddedNotificationV2,
+    SentInvitationRemovedNotification, SentInvitationRemovedNotificationV2, SentInvitationV2,
+    SessionCreatedNotification, SessionDestroyedNotification, SessionId, SessionKey,
+    SessionVariables, SetTypingIndicatorRequest, StateChangedNotification, SubmitReportRequest,
+    SubmitReportRequestV2, SubmitReportRequestV3, SubscribeNotification,
+    SubscribeNotificationRequest, SubscribeRequestV4, SubscribeResponse, SubscribeResponseV2,
+    SubscribeResponseV3, SubscribeResponseV4, TitleTag, TypingIndicatorNotification,
+    UnblockPlayerAssignment, UnblockPlayerRequest, UnblockPlayerRequestV2, UnsubscribeRequestV4,
+    UpdateFriendStateNotification, UpdateFriendStateNotificationV2, UpdateFriendStateRequest,
+    UpdateFriendStateRequestV2, UpdateRequest, UpdateRequestV2, UserDescriptionV2,
     VerifyAuthTokenRequest, VerifyWebCredentialsRequest, ViewFriendsRequest, ViewFriendsRequestV2,
     ViewFriendsResponse, ViewFriendsResponseV2, ViewMarker, Whisper, WhisperNotification,
     WhisperView,
@@ -187,6 +191,12 @@ type PresenceFieldKeyTuple = (u32, u32, u32, u64);
 /// Presence v2 per-account field map.
 type PresenceFieldMap = dashmap::DashMap<PresenceFieldKeyTuple, tavern_bgs::PresenceField>;
 
+/// Presence v1 field key: (program, group, field, unique_id).
+type PresenceV1FieldKey = (u32, u32, u32, u64);
+
+/// Presence v1 per-entity field map.
+type PresenceV1FieldMap = dashmap::DashMap<PresenceV1FieldKey, Field>;
+
 /// Friends v2 invitation record (in-memory).
 #[derive(Debug, Clone)]
 pub struct FriendInvitationRecord {
@@ -296,6 +306,10 @@ pub struct BgsState {
     pub user_manager_recent: dashmap::DashMap<u64, dashmap::DashMap<u64, RecentPlayer>>,
     /// Sessions subscribed to UserManagerNotify notifications.
     pub user_manager_subscriptions: dashmap::DashMap<String, ()>,
+    /// Presence v1 fields: entity low id → field key → Field.
+    pub presence_v1_fields: dashmap::DashMap<u64, PresenceV1FieldMap>,
+    /// Presence v1 subscriptions: session id → (account id, subscribed entity lows).
+    pub presence_v1_subscriptions: dashmap::DashMap<String, (u64, Vec<u64>)>,
     /// World-server address handed to clients via `Param_ServerAddresses`
     /// in the `Command_RealmJoinRequest_v1` response (env `REALM_ADDRESS`,
     /// `REALM_PORT`). The realm server itself is an external integration;
@@ -441,6 +455,7 @@ async fn handle_connection(ws: WebSocket, state: Arc<BgsState>) {
     state.session_blocked_players.remove(&session_id);
     state.user_manager_subscriptions.remove(&session_id);
     state.user_manager_session_blocked.remove(&session_id);
+    state.presence_v1_subscriptions.remove(&session_id);
     // Remove from active_accounts if this was the active session for an account.
     if let Some(aid) = session._account_id {
         state
@@ -533,10 +548,7 @@ pub async fn dispatch_frame(
         // GameUtilities lost GetPlayerVariables(3) and
         // GetAchievementsFile(9); gained RegisterUtilities(11) and
         // UnregisterUtilities(12).
-        service_hash::PRESENCE_SERVICE_V1
-        | service_hash::PRESENCE_LISTENER_V1
-        | service_hash::CLUB_MEMBERSHIP_SERVICE_V1
-        | service_hash::CLUB_MEMBERSHIP_LISTENER_V1 => {
+        service_hash::CLUB_MEMBERSHIP_SERVICE_V1 | service_hash::CLUB_MEMBERSHIP_LISTENER_V1 => {
             info!(
                 session_id = %session.id,
                 method_id, service_hash, "known v1 service (not implemented)"
@@ -547,6 +559,18 @@ pub async fn dispatch_frame(
         // a valid empty response; other methods keep the not-implemented
         // behavior.
         service_hash::RESOURCES_V1 => handle_resources_service(session, header, method_id).await,
+        // Presence — v1 game client (G0-G3).
+        service_hash::PRESENCE_SERVICE_V1 => {
+            handle_presence_v1_service(state, session, header, method_id, body).await
+        }
+        // PresenceListener v1 — push service (S→C only).
+        service_hash::PRESENCE_LISTENER_V1 => {
+            info!(
+                session_id = %session.id,
+                method_id, "PresenceListener v1 (S→C, ignoring)"
+            );
+            Ok(Vec::new())
+        }
         // Presence — v2 game client and desktop (G4-G6).
         service_hash::PRESENCE_SERVICE_V2 => {
             handle_presence_service(state, session, header, method_id, body).await
@@ -3038,6 +3062,8 @@ fn main() -> anyhow::Result<()> {
                 user_manager_session_blocked: dashmap::DashMap::new(),
                 user_manager_recent: dashmap::DashMap::new(),
                 user_manager_subscriptions: dashmap::DashMap::new(),
+                presence_v1_fields: dashmap::DashMap::new(),
+                presence_v1_subscriptions: dashmap::DashMap::new(),
                 realm_ip: std::env::var("REALM_ADDRESS")
                     .unwrap_or_else(|_| "127.0.0.1".to_string()),
                 realm_port: std::env::var("REALM_PORT")
@@ -4787,6 +4813,295 @@ async fn handle_friends_v1_service(
     }
 }
 
+// --- Presence v1 (v1 game client) ---
+
+/// PresenceListener v1 push frame (`0x890AB85F`, S→C).
+fn presence_v1_listener_frame(method: u32, body: &impl prost::Message) -> anyhow::Result<Bytes> {
+    let hdr = Header {
+        service_id: 1,
+        method_id: Some(method),
+        token: 0,
+        service_hash: Some(service_hash::PRESENCE_LISTENER_V1),
+        is_response: Some(false),
+        ..Default::default()
+    };
+    serialize_frame(&hdr, Some(&body.encode_to_vec())).map_err(Into::into)
+}
+
+fn presence_v1_key_tuple(key: &FieldKey) -> PresenceV1FieldKey {
+    (
+        key.program,
+        key.group,
+        key.field,
+        key.unique_id.unwrap_or(0),
+    )
+}
+
+/// Snapshot of an entity's stored fields as a PresenceState (all SETs).
+fn presence_v1_snapshot(state: &BgsState, entity_id: &EntityId) -> PresenceState {
+    let mut entries: Vec<(PresenceV1FieldKey, Field)> = state
+        .presence_v1_fields
+        .get(&entity_id.low)
+        .map(|m| m.iter().map(|e| (*e.key(), e.value().clone())).collect())
+        .unwrap_or_default();
+    entries.sort_by_key(|(k, _)| *k);
+    let field_operation = entries
+        .into_iter()
+        .map(|(_, field)| FieldOperation {
+            field,
+            operation: Some(OperationType::Set as i32),
+        })
+        .collect();
+    PresenceState {
+        entity_id: Some(*entity_id),
+        field_operation,
+    }
+}
+
+fn presence_v1_add_subscription(
+    state: &BgsState,
+    session_id: &str,
+    account_id: u64,
+    entity_low: u64,
+) {
+    let mut entry = state
+        .presence_v1_subscriptions
+        .entry(session_id.to_string())
+        .or_insert_with(|| (account_id, Vec::new()));
+    entry.0 = account_id;
+    if !entry.1.contains(&entity_low) {
+        entry.1.push(entity_low);
+    }
+}
+
+/// Push OnStateChanged to every session subscribed to `entity`.
+fn presence_v1_notify_state_changed(
+    state: &BgsState,
+    caller_session_id: &str,
+    entity_low: u64,
+    changes: &PresenceState,
+) -> anyhow::Result<Vec<Bytes>> {
+    let subs: Vec<(String, u64)> = state
+        .presence_v1_subscriptions
+        .iter()
+        .filter(|e| e.value().1.contains(&entity_low))
+        .map(|e| (e.key().clone(), e.value().0))
+        .collect();
+    let mut frames = Vec::new();
+    for (session_id, account_id) in subs {
+        let note = StateChangedNotification {
+            subscriber_id: Some(AccountId {
+                id: account_id as u32,
+            }),
+            state: vec![changes.clone()],
+            subscriber_program: None,
+        };
+        let frame =
+            presence_v1_listener_frame(method_id::presence_listener_v1::ON_STATE_CHANGED, &note)?;
+        if session_id == caller_session_id {
+            frames.push(frame);
+        } else if let Some(tx) = state.push_channels.get(session_id.as_str()) {
+            let _ = tx.send(frame);
+        }
+    }
+    Ok(frames)
+}
+
+/// PresenceService v1 dispatch (`0xFA0796FF`, G0-G3).
+///
+/// In-memory per-entity field store using the v1 Variant wire shape;
+/// per-session entity subscriptions drive PresenceListener pushes
+/// (OnSubscribe on subscribe, OnStateChanged on Update). Ownership
+/// (5) acknowledges with NoData (no ownership arbitration).
+async fn handle_presence_v1_service(
+    state: &Arc<BgsState>,
+    session: &mut BgsSession,
+    header: &Header,
+    method_id: u32,
+    body: Option<&[u8]>,
+) -> anyhow::Result<Vec<Bytes>> {
+    if header.is_response.unwrap_or(false) {
+        return Ok(Vec::new());
+    }
+    let resp_header = Header {
+        service_id: header.service_id,
+        method_id: header.method_id,
+        token: header.token,
+        service_hash: header.service_hash,
+        is_response: Some(true),
+        status: Some(0),
+        ..Default::default()
+    };
+    let Some(account_id) = session._account_id else {
+        warn!(session_id = %session.id, "Presence v1 request before authentication");
+        return Ok(Vec::new());
+    };
+    match method_id {
+        method_id::presence_v1::SUBSCRIBE => {
+            let req = if let Some(b) = body {
+                SubscribeRequestV4::decode(b)?
+            } else {
+                SubscribeRequestV4::default()
+            };
+            presence_v1_add_subscription(state, &session.id, account_id, req.entity_id.low);
+            let note = SubscribeNotification {
+                subscriber_id: Some(AccountId {
+                    id: account_id as u32,
+                }),
+                state: vec![presence_v1_snapshot(state, &req.entity_id)],
+                subscriber_program: None,
+            };
+            let mut frames = vec![serialize_frame(&resp_header, None)?];
+            frames.push(presence_v1_listener_frame(
+                method_id::presence_listener_v1::ON_SUBSCRIBE,
+                &note,
+            )?);
+            Ok(frames)
+        }
+        method_id::presence_v1::UNSUBSCRIBE => {
+            let req = if let Some(b) = body {
+                UnsubscribeRequestV4::decode(b)?
+            } else {
+                UnsubscribeRequestV4::default()
+            };
+            if let Some(mut entry) = state.presence_v1_subscriptions.get_mut(&session.id) {
+                entry.1.retain(|e| *e != req.entity_id.low);
+            }
+            Ok(vec![serialize_frame(&resp_header, None)?])
+        }
+        method_id::presence_v1::UPDATE => {
+            let req = if let Some(b) = body {
+                UpdateRequestV2::decode(b)?
+            } else {
+                UpdateRequestV2::default()
+            };
+            let entity = req.entity_id.low;
+            let no_create = req.no_create.unwrap_or(false);
+            if !(no_create && !state.presence_v1_fields.contains_key(&entity)) {
+                let map = state.presence_v1_fields.entry(entity).or_default();
+                for op in &req.field_operation {
+                    let key = presence_v1_key_tuple(&op.field.key);
+                    let is_clear = op.operation.unwrap_or(OperationType::Set as i32)
+                        == OperationType::Clear as i32;
+                    if is_clear {
+                        map.remove(&key);
+                    } else {
+                        map.insert(key, op.field.clone());
+                    }
+                }
+            }
+            let changes = PresenceState {
+                entity_id: Some(req.entity_id),
+                field_operation: req.field_operation,
+            };
+            let mut frames = vec![serialize_frame(&resp_header, None)?];
+            frames.extend(presence_v1_notify_state_changed(
+                state,
+                &session.id,
+                entity,
+                &changes,
+            )?);
+            Ok(frames)
+        }
+        method_id::presence_v1::QUERY => {
+            let req = if let Some(b) = body {
+                QueryRequestV2::decode(b)?
+            } else {
+                QueryRequestV2::default()
+            };
+            let wanted: Vec<(u32, u32, u32, u64)> =
+                req.key.iter().map(presence_v1_key_tuple).collect();
+            let mut entries: Vec<((u32, u32, u32, u64), Field)> = state
+                .presence_v1_fields
+                .get(&req.entity_id.low)
+                .map(|m| {
+                    m.iter()
+                        .filter(|e| wanted.is_empty() || wanted.contains(e.key()))
+                        .map(|e| (*e.key(), e.value().clone()))
+                        .collect()
+                })
+                .unwrap_or_default();
+            entries.sort_by_key(|(k, _)| *k);
+            let resp = QueryResponseV2 {
+                field: entries.into_iter().map(|(_, f)| f).collect(),
+            };
+            Ok(vec![serialize_frame(
+                &resp_header,
+                Some(&resp.encode_to_vec()),
+            )?])
+        }
+        method_id::presence_v1::OWNERSHIP => {
+            let req = if let Some(b) = body {
+                OwnershipRequest::decode(b)?
+            } else {
+                OwnershipRequest::default()
+            };
+            info!(
+                session_id = %session.id,
+                entity = req.entity_id.low,
+                release = ?req.release_ownership,
+                "Presence v1 Ownership (no arbitration)"
+            );
+            Ok(vec![serialize_frame(&resp_header, None)?])
+        }
+        method_id::presence_v1::SUBSCRIBE_NOTIFICATION => {
+            let req = if let Some(b) = body {
+                SubscribeNotificationRequest::decode(b)?
+            } else {
+                SubscribeNotificationRequest::default()
+            };
+            presence_v1_add_subscription(state, &session.id, account_id, req.entity_id.low);
+            let note = SubscribeNotification {
+                subscriber_id: Some(AccountId {
+                    id: account_id as u32,
+                }),
+                state: vec![presence_v1_snapshot(state, &req.entity_id)],
+                subscriber_program: None,
+            };
+            let mut frames = vec![serialize_frame(&resp_header, None)?];
+            frames.push(presence_v1_listener_frame(
+                method_id::presence_listener_v1::ON_SUBSCRIBE,
+                &note,
+            )?);
+            Ok(frames)
+        }
+        method_id::presence_v1::BATCH_SUBSCRIBE => {
+            let req = if let Some(b) = body {
+                BatchSubscribeRequestV2::decode(b)?
+            } else {
+                BatchSubscribeRequestV2::default()
+            };
+            for entity in &req.entity_id {
+                presence_v1_add_subscription(state, &session.id, account_id, entity.low);
+            }
+            let resp = BatchSubscribeResponse {
+                subscribe_failed: Vec::new(),
+            };
+            Ok(vec![serialize_frame(
+                &resp_header,
+                Some(&resp.encode_to_vec()),
+            )?])
+        }
+        method_id::presence_v1::BATCH_UNSUBSCRIBE => {
+            let req = if let Some(b) = body {
+                BatchUnsubscribeRequestV2::decode(b)?
+            } else {
+                BatchUnsubscribeRequestV2::default()
+            };
+            if let Some(mut entry) = state.presence_v1_subscriptions.get_mut(&session.id) {
+                entry
+                    .1
+                    .retain(|e| !req.entity_id.iter().any(|x| x.low == *e));
+            }
+            Ok(vec![serialize_frame(&resp_header, None)?])
+        }
+        _ => {
+            info!(session_id = %session.id, method_id, "unknown presence v1 method");
+            Ok(Vec::new())
+        }
+    }
+}
+
 // --- UserManager v1 (v1 game client) ---
 
 /// UserManagerNotify push frame (`0xBC872C22`, S→C).
@@ -6003,6 +6318,8 @@ mod tests {
             user_manager_session_blocked: dashmap::DashMap::new(),
             user_manager_recent: dashmap::DashMap::new(),
             user_manager_subscriptions: dashmap::DashMap::new(),
+            presence_v1_fields: dashmap::DashMap::new(),
+            presence_v1_subscriptions: dashmap::DashMap::new(),
             realm_ip: "127.0.0.1".to_string(),
             realm_port: 8085,
             web_login_base_url: "http://127.0.0.1:8080".to_string(),
@@ -7773,5 +8090,226 @@ mod tests {
         .await
         .unwrap();
         assert_eq!(frames.len(), 1);
+    }
+    /// Presence v1: subscribe (OnSubscribe snapshot), update
+    /// (OnStateChanged push), query by key, batch subscribe/unsubscribe.
+    #[tokio::test]
+    async fn presence_v1_update_query_and_listener_flow() {
+        let (state, mut a, mut b, mut b_rx) = friends_state_with_sessions();
+        let pv1_header = |method: u32| Header {
+            service_id: 1,
+            method_id: Some(method),
+            token: 0,
+            service_hash: Some(service_hash::PRESENCE_SERVICE_V1),
+            is_response: Some(false),
+            ..Default::default()
+        };
+        let field_key = FieldKey {
+            program: 0x576f57,
+            group: 0,
+            field: 1,
+            unique_id: None,
+        };
+        let field = |value: u64| Field {
+            key: field_key,
+            value: Variant {
+                uint_value: Some(value),
+                ..Default::default()
+            },
+        };
+        let op = |value: u64, clear: bool| FieldOperation {
+            field: field(value),
+            operation: Some(if clear {
+                OperationType::Clear as i32
+            } else {
+                OperationType::Set as i32
+            }),
+        };
+
+        // A subscribes to its own entity; gets NoData + OnSubscribe.
+        let req = SubscribeRequestV4 {
+            entity_id: account_entity_id(42),
+            object_id: 42,
+            ..Default::default()
+        };
+        let frames = handle_presence_v1_service(
+            &state,
+            &mut a,
+            &pv1_header(method_id::presence_v1::SUBSCRIBE),
+            method_id::presence_v1::SUBSCRIBE,
+            Some(&req.encode_to_vec()),
+        )
+        .await
+        .unwrap();
+        assert_eq!(frames.len(), 2);
+        let mut buf = BytesMut::from(frames[1].as_ref());
+        let parsed = parse_frame(&mut buf).unwrap().unwrap();
+        assert_eq!(
+            parsed.header.service_hash,
+            Some(service_hash::PRESENCE_LISTENER_V1)
+        );
+        assert_eq!(
+            parsed.header.method_id,
+            Some(method_id::presence_listener_v1::ON_SUBSCRIBE)
+        );
+        let note = SubscribeNotification::decode(parsed.body.unwrap()).unwrap();
+        assert_eq!(note.subscriber_id.unwrap().id, 42);
+        assert_eq!(note.state[0].entity_id.unwrap().low, 42);
+
+        // A updates the field; A's subscription receives OnStateChanged.
+        let req = UpdateRequestV2 {
+            entity_id: account_entity_id(42),
+            field_operation: vec![op(5, false)],
+            ..Default::default()
+        };
+        let frames = handle_presence_v1_service(
+            &state,
+            &mut a,
+            &pv1_header(method_id::presence_v1::UPDATE),
+            method_id::presence_v1::UPDATE,
+            Some(&req.encode_to_vec()),
+        )
+        .await
+        .unwrap();
+        assert_eq!(frames.len(), 2);
+        let mut buf = BytesMut::from(frames[1].as_ref());
+        let parsed = parse_frame(&mut buf).unwrap().unwrap();
+        assert_eq!(
+            parsed.header.method_id,
+            Some(method_id::presence_listener_v1::ON_STATE_CHANGED)
+        );
+        let note = StateChangedNotification::decode(parsed.body.unwrap()).unwrap();
+        assert_eq!(note.subscriber_id.unwrap().id, 42);
+        assert_eq!(note.state[0].field_operation[0].operation, Some(0));
+
+        // B queries A's entity.
+        let req = QueryRequestV2 {
+            entity_id: account_entity_id(42),
+            ..Default::default()
+        };
+        let frames = handle_presence_v1_service(
+            &state,
+            &mut b,
+            &pv1_header(method_id::presence_v1::QUERY),
+            method_id::presence_v1::QUERY,
+            Some(&req.encode_to_vec()),
+        )
+        .await
+        .unwrap();
+        let mut buf = BytesMut::from(frames[0].as_ref());
+        let parsed = parse_frame(&mut buf).unwrap().unwrap();
+        let resp = QueryResponseV2::decode(parsed.body.unwrap()).unwrap();
+        assert_eq!(resp.field.len(), 1);
+        assert_eq!(resp.field[0].value.uint_value, Some(5));
+
+        // B subscribes via BatchSubscribe, then A's update pushes to B.
+        let req = BatchSubscribeRequestV2 {
+            entity_id: vec![account_entity_id(42)],
+            ..Default::default()
+        };
+        let frames = handle_presence_v1_service(
+            &state,
+            &mut b,
+            &pv1_header(method_id::presence_v1::BATCH_SUBSCRIBE),
+            method_id::presence_v1::BATCH_SUBSCRIBE,
+            Some(&req.encode_to_vec()),
+        )
+        .await
+        .unwrap();
+        let mut buf = BytesMut::from(frames[0].as_ref());
+        let parsed = parse_frame(&mut buf).unwrap().unwrap();
+        let resp =
+            BatchSubscribeResponse::decode(parsed.body.unwrap_or_default()).unwrap_or_default();
+        assert!(resp.subscribe_failed.is_empty());
+
+        let req = UpdateRequestV2 {
+            entity_id: account_entity_id(42),
+            field_operation: vec![op(6, false)],
+            ..Default::default()
+        };
+        handle_presence_v1_service(
+            &state,
+            &mut a,
+            &pv1_header(method_id::presence_v1::UPDATE),
+            method_id::presence_v1::UPDATE,
+            Some(&req.encode_to_vec()),
+        )
+        .await
+        .unwrap();
+        let pushed = b_rx.try_recv().expect("B got OnStateChanged");
+        let mut buf = BytesMut::from(pushed.as_ref());
+        let parsed = parse_frame(&mut buf).unwrap().unwrap();
+        assert_eq!(
+            parsed.header.method_id,
+            Some(method_id::presence_listener_v1::ON_STATE_CHANGED)
+        );
+        let note = StateChangedNotification::decode(parsed.body.unwrap()).unwrap();
+        assert_eq!(note.subscriber_id.unwrap().id, 7);
+        assert_eq!(note.state[0].entity_id.unwrap().low, 42);
+
+        // Clear removes the field from Query.
+        let req = UpdateRequestV2 {
+            entity_id: account_entity_id(42),
+            field_operation: vec![op(6, true)],
+            ..Default::default()
+        };
+        handle_presence_v1_service(
+            &state,
+            &mut a,
+            &pv1_header(method_id::presence_v1::UPDATE),
+            method_id::presence_v1::UPDATE,
+            Some(&req.encode_to_vec()),
+        )
+        .await
+        .unwrap();
+        assert!(b_rx.try_recv().is_ok(), "B got the clear push");
+        let req = QueryRequestV2 {
+            entity_id: account_entity_id(42),
+            ..Default::default()
+        };
+        let frames = handle_presence_v1_service(
+            &state,
+            &mut b,
+            &pv1_header(method_id::presence_v1::QUERY),
+            method_id::presence_v1::QUERY,
+            Some(&req.encode_to_vec()),
+        )
+        .await
+        .unwrap();
+        let mut buf = BytesMut::from(frames[0].as_ref());
+        let parsed = parse_frame(&mut buf).unwrap().unwrap();
+        let resp = QueryResponseV2::decode(parsed.body.unwrap_or_default()).unwrap_or_default();
+        assert!(resp.field.is_empty());
+
+        // BatchUnsubscribe stops pushes to B.
+        let req = BatchUnsubscribeRequestV2 {
+            entity_id: vec![account_entity_id(42)],
+            ..Default::default()
+        };
+        handle_presence_v1_service(
+            &state,
+            &mut b,
+            &pv1_header(method_id::presence_v1::BATCH_UNSUBSCRIBE),
+            method_id::presence_v1::BATCH_UNSUBSCRIBE,
+            Some(&req.encode_to_vec()),
+        )
+        .await
+        .unwrap();
+        let req = UpdateRequestV2 {
+            entity_id: account_entity_id(42),
+            field_operation: vec![op(7, false)],
+            ..Default::default()
+        };
+        handle_presence_v1_service(
+            &state,
+            &mut a,
+            &pv1_header(method_id::presence_v1::UPDATE),
+            method_id::presence_v1::UPDATE,
+            Some(&req.encode_to_vec()),
+        )
+        .await
+        .unwrap();
+        // Only A's own OnStateChanged frame (returned) exists; B's channel is empty.
+        assert!(b_rx.try_recv().is_err());
     }
 }

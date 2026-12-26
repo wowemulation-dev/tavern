@@ -221,6 +221,25 @@ pub mod notification_listener {
     pub const ON_NOTIFICATION_RECEIVED: u32 = 1;
 }
 
+/// PresenceService v1 (0xFA0796FF) — v1 game client (G0-G3).
+/// Ownership (5) and SubscribeNotification (7) exist in G0 only.
+pub mod presence_v1 {
+    pub const SUBSCRIBE: u32 = 1;
+    pub const UNSUBSCRIBE: u32 = 2;
+    pub const UPDATE: u32 = 3;
+    pub const QUERY: u32 = 4;
+    pub const OWNERSHIP: u32 = 5;
+    pub const SUBSCRIBE_NOTIFICATION: u32 = 7;
+    pub const BATCH_SUBSCRIBE: u32 = 8;
+    pub const BATCH_UNSUBSCRIBE: u32 = 9;
+}
+
+/// PresenceListener v1 (0x890AB85F) — server pushes (S→C), G0-G3.
+pub mod presence_listener_v1 {
+    pub const ON_SUBSCRIBE: u32 = 1;
+    pub const ON_STATE_CHANGED: u32 = 2;
+}
+
 /// PresenceService v2 (0x138D200C) — presence field updates/queries,
 /// v2 game client and desktop (G4-G6). Method ids are non-contiguous
 /// (presence_service.proto, 1.15.9.69722 .. 1.60.1.71619).

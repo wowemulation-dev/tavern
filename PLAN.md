@@ -102,7 +102,7 @@ as the items below land.
 | GameUtilities other methods | 1.14+: Register/UnregisterUtilities keyed to v1 hash with 1.14.0 shapes (`UnregisterUtilities` is NO_RESPONSE); `GetAllValuesForAttribute` (10) handled, empty list | `GetAllValuesForAttribute` (2) handled, empty list | same |
 | Session service | n/a | n/a | create/restore/destroy partial; **proto shapes wrong, restore broken, destroy sends no response, methods 4-6 missing** |
 | Queue pushes | done (methods 12/13) | v2 shapes implemented (`LogonQueueUpdateNotification` on method 2, NoData end on method 3, dialect listener hash); admission policy undecided (no opt-in bit in `LogonRequestV2`), capture-unverified | same shared path |
-| Social services (presence/friends/whisper/notification/block_list/report/user_manager) | FriendsService/FriendsNotify v1, ReportService v1/v2-legacy, UserManagerService/UserManagerNotify v1 implemented; presence v1 logged only | PresenceService/PresenceListener, FriendsService/FriendsListener, WhisperService/WhisperListener, NotificationService/NotificationListener, BlockListService/BlockListListener and ReportService v3 implemented; other social services logged only | shares the v2 social services; desktop-only services logged only |
+| Social services (presence/friends/whisper/notification/block_list/report/user_manager) | PresenceService/PresenceListener v1, FriendsService/FriendsNotify v1, ReportService v1/v2-legacy, UserManagerService/UserManagerNotify v1 implemented | PresenceService/PresenceListener, FriendsService/FriendsListener, WhisperService/WhisperListener, NotificationService/NotificationListener, BlockListService/BlockListListener and ReportService v3 implemented; other social services logged only | shares the v2 social services; desktop-only services logged only |
 
 ## A. v2 game client: remaining work (P0)
 
@@ -652,13 +652,12 @@ the capture checklist live in `docs/client-testing.md` §9.
 
 ## E. Full service coverage (all clients and desktop tools)
 
-**Status (2026-12-26): E1 landed; E3 items 1-3 all landed (presence v2,
-friends v1+v2, whisper v2, notification v2, block_list v1, report
-v1/v2-legacy/v3, user_manager v1).** E2, E4-E6 open; E3 item 4 remains.
-Source of truth: [`docs/bgs-service-map.md`](../docs/bgs-service-map.md) — 7
-generations (35 descriptor trees), 46 BGS services, 992 distinct BGS
-messages in the union (Tavern's `bgs.proto` has 341; 390 client simple names
-still unmatched).
+**Status (2026-12-26): E1 landed; E3 items 1-3 and presence v1 landed.**
+E2, E4-E6 open; the rest of E3 item 4 remains. Source of truth:
+[`docs/bgs-service-map.md`](../docs/bgs-service-map.md) — 7 generations
+(35 descriptor trees), 46 BGS services, 992 distinct BGS messages in the
+union (Tavern's `bgs.proto` has 360; 378 client simple names still
+unmatched).
 
 **Scope (2026-12-26):** only network services on Battle.net / Blizzard
 domains — `battle.net`, `blizzard.com`, and their Chinese domain variants
@@ -681,7 +680,7 @@ to:
 - agent (2.42.2.9922) — no BGS services; its remaining remote services are
   Nydus/telemetry (TACT/CDN is out of scope, cascette-rs).
 
-Coverage today: 31 BGS services implemented, 15 known-not-implemented (since
+Coverage today: 33 BGS services implemented, 13 known-not-implemented (since
 E1), 0 missing constants; remote endpoints E5 not yet implemented except the
 BGS/OAuth/account logins.
 
@@ -709,11 +708,11 @@ BGS/OAuth/account logins.
 
 - Import the missing message definitions per service and generation from the
   client descriptors (desktop 610 messages; G5 505; G0 435; union 992
-  package-qualified / 685 distinct simple names; 390 simple names absent
+  package-qualified / 685 distinct simple names; 378 simple names absent
   from Tavern — presence v2's 20 messages, friends v2's 51, friends v1's
   30, whisper v2's 25 (plus shared message/event/embed types),
-  notification v2's 5, block_list v1's 13, report's 20 and user_manager
-  v1's 13 added in the E3 slices). Keep the
+  notification v2's 5, block_list v1's 13, report's 20, user_manager v1's
+  13 and presence v1's 19 added in the E3 slices). Keep the
   v1/v2 naming convention (`V2`/`V3` suffix for successive simple-name
   collisions; the verifier strips any trailing V-number suffix)
   and per-build validation via `dev/verify_bgs_protos.py`.
@@ -722,7 +721,7 @@ BGS/OAuth/account logins.
 
 ### E3. Game-client service implementations
 
-Implement the 15 known-not-implemented BGS services across their generations
+Implement the 13 known-not-implemented BGS services across their generations
 (method tables in `docs/bgs-service-map.md`). Suggested order:
 
 1. ~~Presence v2 (`PresenceService`/`PresenceListener`, G4-G6) — required by
@@ -792,8 +791,18 @@ Implement the 15 known-not-implemented BGS services across their generations
    ClearRecentPlayers ignores the program filter (no descriptor mapping to
    `RecentPlayer.program`); blocked-player notifications leave
    `game_account_id`/`account_id` unset. E3 item 3 complete.
-4. Club membership v1 (G0-G6), presence v1 (G0-G3), channel v2, voice v3,
-   recent_players v1, sns v2, diag, publication.
+4. ~~Presence v1 (G0-G3)~~ **landed 2026-12-26**: 19 messages (v1
+   FieldKey/Field/FieldOperation/PresenceState/ChannelState/
+   RichPresenceLocalizationKey, OperationType enum, request/response
+   suffixes V2/V4, listener SubscribeNotification/StateChangedNotification);
+   PresenceService handlers 1/2/3/4/5/7/8/9 (Ownership 5 acknowledges with
+   no arbitration; SubscribeNotification 7 treated as subscribe + snapshot;
+   BatchSubscribe 8 registers all entities and reports no failures) with
+   in-memory per-entity fields and per-session subscriptions;
+   PresenceListener pushes OnSubscribe 1 and OnStateChanged 2 on
+   `0x890AB85F`. Open questions: BatchSubscribe does not push OnSubscribe;
+   `subscriber_program` stays unset. Open: club membership v1 (G0-G6),
+   channel v2, voice v3, recent_players v1, sns v2, diag, publication.
 5. Close method-level gaps in implemented services: ConnectionService Bind
    (2) / Encrypt (6), Resources GetContentHandle (1), AccountService
    Subscribe (25) / Unsubscribe (26) stubs.
