@@ -77,6 +77,7 @@ rest of §C4 landed 2026-12-26 — WPP decoder `97d4288bc`, doc split
 | `52f6a7f` | E3 item 3 (whisper half): Whisper v2 — 25 messages incl. shared MessageId/ExternalMessageId/Event/Embed types and 6 enums; WhisperService handlers 1-7 + WhisperListener pushes 1-6 on `0x62615E21` with in-memory history and view markers; tests; 121 tests; 290 tavern messages (427 client simple names remaining) |
 | `725b97e` | E3 item 3 (notification half): Notification v2 — 5 messages; NotificationService SendNotification builds the Notification from session identity and pushes to the target session on `0x2362BECD` (no subscribe RPC on the listener); bna 2.50.6 deprecated Filter.deprecated_handle omitted; tests; 122 tests; 295 tavern messages (422 client simple names remaining) |
 | `922f36a` | E3 item 3 (block_list half): BlockList v1 — 13 messages (SubscribeResponseV3); BlockListService handlers 1-7 with persistent and session-scoped blocks, BlockListListener pushes 1-2 on `0xB5DD8A75`, disconnect cleanup extended; verifier trailing V-number suffix handling; tests; 123 tests; 308 tavern messages (410 client simple names remaining) |
+| `a896fa1` | E3 item 3 (report): ReportService v1/v2-legacy/v3 — 20 messages; handlers decode each generation's request shape, log the payload, reply NoData; v3 enums omitted (realized_enum uint32 fields, value-name collision); tests; 124 tests; 328 tavern messages (395 client simple names remaining) |
 
 The December fixes are descriptor-verified and unit-tested, not
 capture-verified; the v2 paths remain unverified against a real client.
