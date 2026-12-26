@@ -651,19 +651,24 @@ union (Tavern's `bgs.proto` has 163; 498 message names not yet covered).
 
 **Scope (2026-12-26):** only network services on Battle.net / Blizzard
 domains — `battle.net`, `blizzard.com`, and their Chinese domain variants
-(`battlenet.com.cn`, `blizzard.cn`, `blzstatic.cn`). Local-only services are
-out: `bna.rpc` (desktop app UI/core IPC) and the Agent loopback HTTP API
-(`127.0.0.1`).
+(`battlenet.com.cn`, `blizzard.cn`, `blzstatic.cn`). Out of scope:
 
-Tavern must serve every remote service the clients and tools speak to:
+- local-only services: `bna.rpc` (desktop app UI/core IPC) and the Agent
+  loopback HTTP API (`127.0.0.1`);
+- Ribbit API / TACT/CDN content delivery: already implemented in cascette-rs
+  (`cascette-ribbit` and the NGDP/BLTE/CDN-index/CASC crates), not Tavern's
+  job.
+
+Tavern must serve every remaining remote service the clients and tools speak
+to:
 
 - game clients, all generations (G0-G5: v1 1.13.2-1.15.8/2.5.3/3.4.3/
   4.4.2/5.5.3, v2 1.15.9/1.60.1.x/2.5.6/5.5.4) — 18-20 BGS services each,
   in-client login portal, account web, OAuth;
 - bna desktop app (G6) — 32 BGS services, OAuth/token exchange, Nydus web
-  API, Blizzard API entitlement, TACT/CDN, telemetry;
-- agent (2.42.2.9922) — no BGS services; it talks to TACT/CDN and telemetry
-  (E5).
+  API, Blizzard API entitlement, telemetry;
+- agent (2.42.2.9922) — no BGS services; its remaining remote services are
+  Nydus/telemetry (TACT/CDN is out of scope, cascette-rs).
 
 Coverage today: 14 BGS services implemented, 32 known-not-implemented (since
 E1), 0 missing constants; remote endpoints E5 not yet implemented except the
@@ -731,7 +736,7 @@ and storage per service before implementing.
   `RpcMessage` envelope; management `bna-rpc-internal-services.md`) are
   local UI/core IPC — **out of scope** per the scope rule above.
 
-### E5. Remote tool endpoints (TACT/CDN, Nydus, API gateway, telemetry)
+### E5. Remote tool endpoints (Nydus, API gateway, telemetry; TACT/CDN out)
 
 Local agent HTTP API (127.0.0.1) and `bna.rpc` are out of scope; the remote
 services the tools connect to are in scope. Inventory from management
@@ -745,19 +750,17 @@ services the tools connect to are in scope. Inventory from management
 | In-client login portal | `{region}.actual.battle.net`, `{region}.bgs.battle.net` (`/client/login/external`) | `*.battlenet.com.cn` | account-server `/client/login/external` exists; hostnames client-side |
 | Account web | `account.battle.net`, `account.blizzard.com` (`/geoip`, `/login/{locale}/`, `/login/sso`) | `www.battlenet.com.cn`, `account.blzstatic.cn` | account-server web login + `/api/location/geoip` exist |
 | OAuth / token exchange | `oauth.battle.net` (`/token` RFC 8693, `/authorize`) | `oauth.battlenet.com.cn` | oauth-server OIDC exists; verify token-exchange + CN issuer |
-| TACT/CDN discovery (Ribbit) | `{region}.patch.battle.net:1119` (`/{product}/versions`, `/{product}/cdns`, `/{product}/bgdl`), `{region}.version.battle.net` (`/v2/products/...`), `tact-metadata.battle.net:80/bnet/metadata` | `cn.version.battlenet.com.cn:1119`, `cn.patch.battlenet.com.cn`, `{region}.version.battlenet.com.cn` | **Ribbit API already in cascette-rs** (`cascette-ribbit`: HTTP v1, HTTPS v2, TCP v1/v2, regions us/eu/kr/tw/cn, versioned builds) — wire it into Tavern; TACT metadata not covered |
-| CDN depot files | `{region}.depot.battle.net:1119` (`/{hash}.{usage}`) | `{region}.depot.battlenet.com.cn:1119` | **not implemented** — NGDP/BLTE/CDN index/CASC formats from cascette-rs (`cascette-formats`, `cascette-protocol`) to serve depot content |
+| TACT/CDN discovery (Ribbit) | `{region}.patch.battle.net:1119` (`/{product}/versions`, `/{product}/cdns`, `/{product}/bgdl`), `{region}.version.battle.net` (`/v2/products/...`), `tact-metadata.battle.net:80/bnet/metadata` | `cn.version.battlenet.com.cn:1119`, `cn.patch.battlenet.com.cn`, `{region}.version.battlenet.com.cn` | **out of scope** — Ribbit API already in cascette-rs (`cascette-ribbit`) |
+| CDN depot files | `{region}.depot.battle.net:1119` (`/{hash}.{usage}`) | `{region}.depot.battlenet.com.cn:1119` | **out of scope** — TACT/CDN content delivery is cascette-rs (`cascette-formats`, `cascette-protocol`) |
 | Nydus web API | `nydus.battle.net` (`/geoip`, `/App/{product}/setup/app`, `/WoW/{locale}/client/...`, `/Bnet/zxx/client/bgs-key-fingerprint`, checkout) | `nydus.battlenet.com.cn` | **not implemented** |
 | Blizzard API | `us.api.blizzard.com/Client/EntitlementService/v1` | — | **not implemented** |
 | Shop / store | `shop.battle.net`, `{region}.shop.battle.net` | `www.battlenet.com.cn` | not implemented (store pages; optional) |
 | Telemetry | `telemetry-in.battle.net/data`, `rum.battle.net` | `telemetry-in.battlenet.com.cn`, `rum.battlenet.com.cn` | not implemented; lowest priority (clients tolerate failure) |
 
-Work: wire `cascette-ribbit` (cascette-rs) into Tavern for the Ribbit API,
-serve depot content using the cascette-rs NGDP/BLTE/CDN-index/CASC crates,
-implement Nydus endpoints, API gateway entitlement, and CN domain variants
-(same hosts under `.com.cn`); check oauth-server token exchange and issuer
-under the CN domains. This brings TACT/CDN and patch delivery into scope
-(see Out of scope update).
+Work: implement Nydus endpoints, API gateway entitlement, and CN domain
+variants (same hosts under `.com.cn`); check oauth-server token exchange and
+issuer under the CN domains. Ribbit/TACT/CDN stays in cascette-rs — this
+plan does not duplicate it.
 
 ### E6. Verification
 
@@ -775,6 +778,8 @@ under the CN domains. This brings TACT/CDN and patch delivery into scope
 - Local-only tool services: `bna.rpc` UI/core IPC and the Agent loopback HTTP
   API (127.0.0.1). Network services on `battle.net` / `blizzard.com` and
   their Chinese domain variants are in scope (§E).
+- Ribbit API / TACT/CDN content delivery — implemented in cascette-rs
+  (`cascette-ribbit` and the NGDP/BLTE/CASC crates).
 - The world/game server (tavern stops at the realm-join handoff).
 - Retail 2.4.3/3.3.5a 256-bit realm SRP6.
 - Real per-account authenticator MFA (the current code accepts any non-empty
