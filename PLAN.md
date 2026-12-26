@@ -45,6 +45,16 @@ no Rust or load-test regression covers the v2 paths yet. Several v2 message
 shapes and dispatch arms are still wrong; the sections below record the
 gaps found in the 2026-12-26 review.
 
+## Landed (December 2026, second pass)
+
+| Commit | Change |
+| --- | --- |
+| `315a34c` | A3/A4 (partial)/A5/A6: dialect-aware queue frames (`LogonQueueUpdateNotification`/`LogonQueueState`, NoData end frame, dialect listener hash in `dequeue_next`, queue match by session id), v1/v2 GameUtilities dispatch fixes (Register/UnregisterUtilities moved to the v1 hash with 1.14.0 shapes, `GetAllValuesForAttribute` 10/2 handled, `ProcessTaskRequest.payload` searched), dead v2 constants removed, v2 social hashes added with FNV tests, `LogonRequest` field 18 removed, verified realm tuple table for 25 builds with warn-and-derive fallback (v2 never gets the 1.13.2 tuple), AccountService dispatch keyed on service hash, `GetGameAccountInfoRequest` decoded |
+| `cee2d83` | Dependency updates clearing the `cargo deny` pre-push gate (rustls 0.23.49, serde_json 1.0.157, tokio 1.54.2, rustls-webpki 0.103.17, webpki-roots 1.0.12, pin-project-lite 0.2.19), bgs-server/account-server TLS migrated off the deprecated rustls 0.23.49 builder APIs, `deny.toml` ignore list pruned (8 fixed/stale entries removed) and the five lettre 0.11.x advisories ignored with per-advisory justification (SMTP transport only; fixes land only in 0.12), `deny.toml` now tracked |
+
+The December fixes are descriptor-verified and unit-tested, not
+capture-verified; the v2 paths remain unverified against a real client.
+
 `docs/bgs-protocol-versions.md` and the other Tavern documents were aligned
 with this plan on 2026-12-26. Keep their status tables and gap lists refreshed
 as the items below land.
@@ -59,11 +69,11 @@ as the items below land.
 | Logon completion push | done (`LogonResult`) | implemented (`LogonCompleteNotification`/`LogonRecord`), capture-unverified | same shared path |
 | External challenge handoff | n/a | implemented push, **URL points at POST-only `/client/login/external`** | shared |
 | Credential verification | done (`VerifyWebCredentials` 7) | handlers exist (`VerifyAuthToken` 2, `GenerateAuthToken` 3); **token model incomplete** | shared |
-| Account state | partial: 13/30-34 implemented, wrappers wrong for 33/34; 25/26/35/37/44 empty stubs; 15/45/46 missing | 1/101/201/203 shapes implemented; 99/103-108 missing; request bodies ignored | v1 hash `0x62DA0891` handled by v1 path |
-| Realm list / join | done (`ProcessClientRequest`) | `ProcessTask` implemented, shared command logic, capture-unverified | n/a |
-| GameUtilities other methods | 1.14+: `RegisterUtilities`/`UnregisterUtilities` **mis-keyed to v2 hash**; `GetAllValuesForAttribute` unhandled | `GetAllValuesForAttribute` (2) unhandled | same |
+| Account state | partial: 13/30-34 implemented, wrappers wrong for 33/34; 25/26/35/37/44 empty stubs; 15/45/46 missing | 1/101/201/203 shapes implemented, dispatch keyed on service hash; 201 decodes the requested handle; 99/103-108 missing; 1 still returns `battle_tag` as `token` (see A1) | v1 hash `0x62DA0891` handled by v1 path |
+| Realm list / join | done (`ProcessClientRequest`); verified realm tuple table for 25 builds, warn-and-derive fallback | `ProcessTask` implemented (reads `attribute` and `payload`), shared command logic, capture-unverified | n/a |
+| GameUtilities other methods | 1.14+: Register/UnregisterUtilities keyed to v1 hash with 1.14.0 shapes (`UnregisterUtilities` is NO_RESPONSE); `GetAllValuesForAttribute` (10) handled, empty list | `GetAllValuesForAttribute` (2) handled, empty list | same |
 | Session service | n/a | n/a | create/restore/destroy partial; **proto shapes wrong, restore broken, destroy sends no response, methods 4-6 missing** |
-| Queue pushes | done (methods 12/13) | **sends v1 `LogonQueueUpdateRequest`; end frame uses v1 listener hash** | same shared path |
+| Queue pushes | done (methods 12/13) | v2 shapes implemented (`LogonQueueUpdateNotification` on method 2, NoData end on method 3, dialect listener hash); admission policy undecided (no opt-in bit in `LogonRequestV2`), capture-unverified | same shared path |
 | Friends / presence / whisper | logged only | hashes absent, logs "unknown service" | partial / logged only |
 
 ## A. v2 game client: remaining work (P0)
@@ -169,18 +179,17 @@ clients (missing the field-1 wrapper), and `dequeue_next` hardcodes
 has no `allow_logon_queue_notifications` field, so the queue branch is
 unreachable for v2 clients.
 
-Work:
+**Status (2026-12-26 second pass): shape fixes landed** (see Landed table).
+`LogonQueueState`/`LogonQueueUpdateNotification` are in `bgs.proto`;
+`queue_update_frame`/`queue_end_frame` encode per dialect (v2 notification
+on method 2, NoData end on method 3, dialect listener hash everywhere);
+`QueueEntry` carries the session id and `complete_authentication` matches
+on it; frame shapes are unit-tested.
 
-- Add `LogonQueueState` and `LogonQueueUpdateNotification` to `bgs.proto`.
-- Send the v2 notification body on `0xAUTHENTICATION_LISTENER_V2` (method 2)
-  and an empty `NoData` end frame on method 3.
-- Fix `dequeue_next` to use `queue_push_params(entry.dialect)` for the
-  listener hash and method IDs.
-- Decode `LogonQueueUpdateNotification` in tests and assert exact bytes.
+Remaining:
+
 - Decide v2 queue admission policy (no opt-in bit in `LogonRequestV2`) and
   verify against the client capture.
-- Fix `complete_authentication` queue matching: it currently picks the first
-  entry with `on_logon_complete.is_none()` instead of the current session.
 
 ### A4. AccountService v2
 
@@ -202,13 +211,17 @@ The 1.15.9 descriptor defines these v2 methods:
 
 Current gaps:
 
-- `handle_account_service` dispatches on `method_id` alone, not
-  `(service_hash, method_id)`. A v1 method ID that collides with a v2 ID
-  can take the wrong arm. Key v1 and v2 arms on the service hash.
+- ~~`handle_account_service` dispatches on `method_id` alone, not
+  `(service_hash, method_id)`.~~ **Landed 2026-12-26**: dispatch and
+  response arms are keyed on the service hash; unknown v2 methods get
+  NoData. (No live collision exists today — v1 ids start at 13, v2 uses
+  1/101/201/203 — but the arms were structurally crossable.)
 - Missing constants and handlers for 99 (1.60.1.70245+), 103-108.
-- `GetGameAccountInfoRequest` is not in `bgs.proto`; the handler ignores
-  the request body and returns the first game account. Decode the request
-  and resolve the requested `GameAccountHandle` (v2 varint handle).
+- ~~`GetGameAccountInfoRequest` is not in `bgs.proto`; the handler ignores
+  the request body.~~ **Landed 2026-12-26**: the message is in
+  `bgs.proto` (`game_account = 1`, `GameAccountHandleV2`) and the handler
+  resolves the requested handle, falling back to the first game account
+  only when the request carries none or it does not resolve.
 - `GetSignedAccountStateResponse.token` is populated with `battle_tag`,
   which is not a signed state. Return a real signed token or confirm the
   client ignores the value; do not leave it as `battle_tag`.
@@ -220,11 +233,13 @@ Current gaps:
 
 ### A5. GameUtilities dispatch fixes
 
-- `RegisterUtilities` (11) and `UnregisterUtilities` (12) belong to the
+**Status (2026-12-26 second pass): all four items landed** (see Landed
+table), except the capture question in the last item, which stays open.
+
+- ~~`RegisterUtilities` (11) and `UnregisterUtilities` (12) belong to the
   **v1** `GameUtilities` (`0x3FC1274D`), added in 1.14.0. The current match
-  arms key them to `GAME_UTILITIES_V2`, so 1.14+ v1 clients never reach
-  them and the v2 arm serves an unsupported method. Move both arms to the
-  v1 hash and use the 1.14.0 messages:
+  arms key them to `GAME_UTILITIES_V2`.~~ Both arms now key on the v1 hash
+  and use the 1.14.0 messages:
 
 ```protobuf
 // 1.14.0+ v1 GameUtilities
@@ -238,47 +253,52 @@ message RegisterUtilitiesResponse {
 message UnregisterUtilitiesRequest {}
 ```
 
-  The current handler encodes a v1 `ClientResponse` with `Param_ClientId`;
-  that is not the `RegisterUtilitiesResponse` shape. Return
-  `RegisterUtilitiesResponse { client_id = 1 }`.
-- v2 `GameUtilities` has only `ProcessTask` (1) and
-  `GetAllValuesForAttribute` (2). Handle method 2 (empty attribute value
-  list is a valid response) or return an explicit response instead of
-  falling through as unknown.
-- v1 `GameUtilities` keeps `GetAllValuesForAttribute` (10) from 1.14.0;
-  handle it as well.
+  The handler now returns `RegisterUtilitiesResponse { client_id = 1 }`
+  (the old `ClientResponse`/`Param_ClientId` encoding is gone). Note the
+  1.14.0 descriptor marks `UnregisterUtilities` as `NO_RESPONSE` — it is
+  fire-and-forget, so the handler sends no frame (the old code sent an
+  empty NoData frame).
+- ~~v2 `GameUtilities` has only `ProcessTask` (1) and
+  `GetAllValuesForAttribute` (2).~~ Method 2 is handled: an empty
+  `GetAllValuesForAttributeResponse` is returned instead of falling
+  through as unknown.
+- ~~v1 `GameUtilities` keeps `GetAllValuesForAttribute` (10) from 1.14.0.~~
+  Handled with the v1 response shape.
 - Verify whether v2 realm commands arrive in `ProcessTaskRequest.attribute`
-  or `.payload`; the handler currently reads only `attribute` and ignores
-  `payload`. Add both lists to the test fixtures.
+  or `.payload`. The handler now searches both lists (test fixture covers
+  a command in `attribute` + address in `payload`); which list the real
+  client populates stays capture-unverified.
 
 ### A6. Proto, hash constants, and build tuples
 
-- Remove dead desktop constants from `crates/tavern-bgs/src/service_hash.rs`:
-  `AUTHENTICATION_SERVICE = 0x7F55071D`,
-  `AUTHENTICATION_LISTENER = 0x55776BBA`, `ACCOUNT_LISTENER = 0x98F9BD46`.
-  They hash descriptor names no examined client uses. Delete the matching
-  `authentication_service_v2_hash` test and the dispatcher arm that routes
-  `AUTHENTICATION_SERVICE`.
-- Update stale comments in `service_hash.rs` and `bgs.proto`: the v2
-  section still says "Battle.net desktop app / Phoenix" and the v1
-  `LogonResult` comment says newer Classic generations use BGS v2.
-- Add the v2 social/service hashes from `bgs-dialects.md` so the dispatcher
-  logs them as known instead of `unknown service`: Friends 0x5869BE8C /
-  Listener 0xDBC01A89, Presence 0x138D200C / Listener 0xF4729709, Whisper
-  0xFEE1AA14 / Listener 0x62615E21, Notification 0xF8E1EB98, BlockList
-  0x8E8F5FB0 / 0xB5DD8A75, Report 0xC341E463. Add FNV-1a tests for each.
-- Remove `LogonRequest` field 18 (`compatibility`): no checked descriptor
-  (1.13.2 through 1.15.8, v2 1.15.9/1.60.1/5.5.4) contains it. Field 16
-  (`phone_number`) starts in 1.14.0; field 17 (`auth_platform`) starts in
-  1.14.4.
-- `realm_version()` in `game_utilities.rs` currently maps only 40618,
-  69722, and 70245, and silently returns `(1, 13, 2, build)` for every other
-  build. Populate verified tuples from `management/.../build-map/` and the
-  descriptor outputs (1.13.2, 1.14.0-1.14.4, 1.15.0-1.15.9, 1.60.1,
-  5.5.3/5.5.4, 2.5.3/3.4.3/4.4.2). For an unknown build, log a warning and
-  derive a safe tuple; never advertise a 1.13.2 tuple to a v2 client.
+**Status (2026-12-26 second pass): all items landed except the 1.60.1.71619
+descriptor extraction** (see Landed table).
+
+- ~~Remove dead desktop constants~~ Done: `AUTHENTICATION_SERVICE`,
+  `AUTHENTICATION_LISTENER`, `ACCOUNT_LISTENER`, the
+  `authentication_service_v2_hash` test, and the dispatcher arm are gone.
+- ~~Update stale comments~~ Done: the `service_hash.rs` header and the
+  `bgs.proto` v1 `LogonResult` comment now state the dialect boundaries
+  correctly (2.5.3/3.4.3/4.4.2/5.5.3 are v1; only 1.15.9+/1.60.1/5.5.4+
+  are v2).
+- ~~Add the v2 social/service hashes~~ Done: all ten hashes from
+  `bgs-dialects.md` §social are constants with FNV-1a tests (verified
+  against the descriptor names before asserting), and the dispatcher logs
+  them as "known v2 service (not implemented)" instead of "unknown
+  service".
+- ~~Remove `LogonRequest` field 18 (`compatibility`)~~ Done; the proto now
+  notes that fields 16/17 start in 1.14.0/1.14.4 and that no descriptor
+  carries an 18.
+- ~~Populate verified `realm_version()` tuples~~ Done: exact tuples for
+  25 descriptor-verified builds (build map + decompiler output names,
+  including 1.13.2-1.13.7, 1.14.0-1.14.4, 1.15.0-1.15.9, 1.60.1
+  70009/70170/70245/70707, 5.5.3/5.5.4, 2.5.3/3.4.3/4.4.2). Unknown
+  builds log a warning; v1 falls back to 1.13.2, v2 derives the 1.60.1
+  tuple — never 1.13.2.
 - Extract descriptors for 1.60.1.71619 (pinned Forever target) to confirm the
-  v2 service/method set and add its realm tuple.
+  v2 service/method set and add its realm tuple. Note: `wow-patcher` main
+  references 1.60.1.71427 as the Forever build — reconcile the pin before
+  extracting.
 
 ## B. v2 desktop app (P1)
 

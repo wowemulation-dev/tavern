@@ -5,6 +5,68 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2026-12-26] — BGS v2 Dialect Fixes (PLAN §A3/§A4/§A5/§A6)
+
+### Fixed
+
+- Login-queue pushes use the per-dialect wire shape: v2 clients receive
+  `LogonQueueUpdateNotification { state = 1 }` on `AuthenticationListener`
+  method 2 and an empty `NoData` `OnLogonQueueEnd` on method 3. Previously
+  v1 `LogonQueueUpdateRequest` bytes went to v2 clients and the queue-end
+  frame hardcoded the v1 listener hash (`dequeue_next`).
+- `complete_authentication` stores `OnLogonComplete` in the queue entry of
+  the session that completed authentication (matched by session id) instead
+  of the first entry with a free slot.
+- `RegisterUtilities`/`UnregisterUtilities` dispatch on the v1
+  `GameUtilities` hash — they are 1.14.0+ v1 methods, not v2.
+  `RegisterUtilities` answers `RegisterUtilitiesResponse { client_id }`;
+  `UnregisterUtilities` is `NO_RESPONSE` per the 1.14.0 descriptor and no
+  longer sends a frame.
+- `GetAllValuesForAttribute` is handled on both hashes (v1 method 10, v2
+  method 2) with an empty attribute-value list.
+- `ProcessTask` (v2 realm commands) searches both the `attribute` and
+  `payload` attribute lists of `ProcessTaskRequest`.
+- AccountService dispatch is keyed on `(service_hash, method_id)`; the v2
+  arms no longer share a `method_id`-only namespace with v1.
+  `GetGameAccountInfo` decodes `GetGameAccountInfoRequest` and resolves the
+  requested `GameAccountHandleV2` instead of ignoring the body and returning
+  the first game account.
+- `realm_version` serves verified version tuples for 25 descriptor-verified
+  builds; unknown builds log a warning and v2 clients never receive a
+  1.13.2 tuple.
+
+### Changed
+
+- Removed dead v2 service constants (`AUTHENTICATION_SERVICE`,
+  `AUTHENTICATION_LISTENER`, `ACCOUNT_LISTENER` — descriptor names no
+  examined client uses), their test, and the dispatcher arm.
+- Added the ten v2 social service hashes (Friends/Presence/Whisper/
+  Notification/BlockList/Report) from `bgs-dialects.md` with FNV-1a tests;
+  the dispatcher logs them as known-but-unimplemented instead of "unknown
+  service".
+- Removed `LogonRequest` field 18 (`compatibility`) — no checked descriptor
+  (1.13.2 through 1.15.8, v2 1.15.9/1.60.1/5.5.4) contains it.
+- Proto messages added: `LogonQueueState`, `LogonQueueUpdateNotification`,
+  `GetGameAccountInfoRequest`, `RegisterUtilitiesRequest`/`Response`,
+  `UnregisterUtilitiesRequest`, `GetAllValuesForAttributeRequest`/
+  `Response` (v1 and v2 variants).
+
+### Security
+
+- Updated dependencies clearing `cargo deny` advisories: rustls 0.23.49,
+  rustls-webpki 0.103.17, serde_json 1.0.157 (RUSTSEC-2026-0649/-0650/
+  -0659), tokio 1.54.2, webpki-roots 1.0.12, pin-project-lite 0.2.19
+  (yanked 0.2.17 gone).
+- Migrated `bgs-server`/`account-server` TLS off the rustls 0.23.49
+  deprecated APIs (`ServerConfig::builder`, `ring::default_provider`). The
+  ring provider stays per the dependency policy; its missing post-quantum
+  key agreement is documented as an accepted limitation.
+- Pruned the `deny.toml` ignore list: eight fixed/stale entries removed;
+  the five lettre 0.11.x advisories (RUSTSEC-2026-0665 through -0669) are
+  ignored with per-advisory justification — fixes ship only in 0.12 and
+  Tavern sends server-generated mail over the SMTP transport only.
+  `deny.toml` is now tracked in the repository.
+
 ## [2026-12-26] — BGS Dialect Review and Documentation Alignment
 
 ### Changed
