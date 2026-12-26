@@ -97,7 +97,7 @@ rest of §C4 landed 2026-12-26 — WPP decoder `97d4288bc`, doc split
 | `c15b108` | E7 per-generation shape audit: resolved all 12 known message-shape deltas (ObjectAddress/ErrorInfo, LogonOptions/LogonQueueUpdateRequest, PrivacyInfo/AccountState/response tags, GameTimeRemainingInfo/GameSessionInfo/IgrId, G5 AccountLevelInfo) and added IdentityVerificationStatus/GameInfoPrivacy enums; verifier now 779/779 exact (0 non-exact), 50/50 services; G0 REA import blocker recorded (2700 s timeout/OOM); 141 tests |
 | `a371e65` | E7 negative-binding and G0 closure: bounded 1.13.2 disassembly proved G0 social wrappers hash package-qualified `bgs.protocol.*` names (ClubService `0xCBEDD5C7`, ClubListener `0x40BE3344`, NotificationService `0x53C8C253`, NotificationListener `0xC1490E58`, plus Friends/Presence/UserManager/ClubMembership/Report/Resources) and send them over the world/game connection opcode `0x36f4`, not the BGS logon connection; no G0 aliases added (out of scope), G0 hashes pinned in `service_hash.rs`; negative REA evidence recorded for AddMember/GetInvitation/SetMessagePinned and legacy v1 Subscribe/Unsubscribe/Publish; tests assert all six unproven bindings return no fabricated replies; 142 tests; verifier 50/50 services, 779/779 exact, 0 failures |
 | `1b302e5` | D3/F7 docs refresh: `docs/bgs-protocol-versions.md` implementation status updated after §E7 (all 50 services + binary-only bindings, capture-gated items, WPP leftover); branch-verification F7 marked fixed |
-| `3ca0b35` | C4 71619 opcode audit: decoded 71619 binary verified high-range SMSG dispatch base `0x470000`, range `0x38E` (911 slots), table `0x14067a92c`, case 1 `SMSG_AUTH_RESPONSE` builder matching V12 handler shape; confirmed current 71619 -> `V1_60_1_70245` mapping (0x46xxxx) matches zero slots; recorded remaining 71619 table reconstruction, non-0x46 entries, and V12 handler fallback as open; WPP working tree untouched/uncommitted |
+| `3ca0b35` | C4 71619 opcode audit: decoded 71619 binary verified high-range SMSG dispatch base `0x470000`, range `0x38E` (911 slots), table `0x14067a92c`, case 1 `SMSG_AUTH_RESPONSE` builder matching V12 handler shape; confirmed current 71619 -> `V1_60_1_70245` mapping (0x46xxxx) matches zero slots; builder index probes show 71619 order differs from both 70245 and V12_1_7 (`SMSG_SPELL_VISUAL_LOAD_SCREEN` 0x70, `SMSG_RAID_DIFFICULTY_SET` 0x259); recorded remaining 71619 table reconstruction, non-0x46 entries, and V12 handler fallback as open; WPP working tree untouched/uncommitted |
 
 The December fixes are descriptor-verified and unit-tested, not
 capture-verified; the v2 paths remain unverified against a real client.
@@ -582,8 +582,13 @@ SelectGameAccount_DEPRECATED).
   the current 71619 -> `V1_60_1_70245` opcode registration (0x46xxxx
   values) matches **zero** 71619 high-range SMSG opcodes; a 71619 table
   must be reconstructed from the binary case→builder map, not by a
-  mechanical `+0x10000` shift (V12_1_7.71138 names are reordered, only
-  97/720 indices match 70245). **Still open:** the ~1711 non-0x46 entries
+  mechanical `+0x10000` shift. Index checks confirm both 70245 and
+  V12_1_7.71138 have different orders: `SMSG_SPELL_VISUAL_LOAD_SCREEN`
+  (three uint32 + one bit reads) is 71619 index `0x70` matching 70245
+  (V12_1_7 has `0x71`), while `SMSG_RAID_DIFFICULTY_SET` (uint32 +
+  uint16 reads) is 71619 index `0x259` (70245 `0x257`, V12_1_7 `0x25b`),
+  and V12_1_7 only matches 97/720 70245 indices. **Still open:** the
+  ~1711 non-0x46 entries
   (CMSG 0x3E/0x3F/0x42/0x44/0x2D/0x2F, SMSG 0x4C/0x52/0x5F/0x65/0x66/
   0x68) have no RE coverage — channel structure matches the v2 generation
   (1.15.9) but only ~19% value overlap — and the `V12_0_0_65390` handler
