@@ -113,7 +113,7 @@ as the items below land.
 | GameUtilities other methods | 1.14+: Register/UnregisterUtilities keyed to v1 hash with 1.14.0 shapes (`UnregisterUtilities` is NO_RESPONSE); `GetAllValuesForAttribute` (10) handled, empty list | `GetAllValuesForAttribute` (2) handled, empty list | same |
 | Session service | n/a | n/a | create/restore/destroy + methods 4-6 implemented on bna 2.50.6 schemas; `OnSessionCreated`/`OnSessionDestroyed` pushes on `0xBCA72135`; clean destroy (D2 step 5) capture-pending |
 | Queue pushes | done (methods 12/13) | v2 shapes implemented (`LogonQueueUpdateNotification` on method 2, NoData end on method 3, dialect listener hash); admission policy undecided (no opt-in bit in `LogonRequestV2`), capture-unverified | same shared path |
-| BGS services (all 46) | Presence/Friends/Report v1/v2-legacy/UserManager/ClubMembership v1 implemented (in-memory membership state/settings/mentions) | Presence/Friends/Whisper/Notification/BlockList/Report v3/ClubMembership implemented | all 32 G6 BGS services have handlers or push senders; channel v2 + club membership have in-memory backends + listener pushes; other desktop-only services remain empty-state/acknowledgements |
+| BGS services (46 descriptor-backed; 50 total after §E7) | Presence/Friends/Report v1/v2-legacy/UserManager/ClubMembership v1 implemented (in-memory membership state/settings/mentions) | Presence/Friends/Whisper/Notification/BlockList/Report v3/ClubMembership implemented; binary-only ClubService/ClubListener (see §E7) | 32 descriptor-backed G6 services have handlers or push senders; channel v2 + club membership have in-memory backends; 4 binary-only services remain unimplemented (§E7) |
 
 ## A. v2 game client: remaining work (P0)
 
@@ -878,8 +878,9 @@ and storage per service before implementing.
 
 ### E4. Desktop app (bna) service parity
 
-- All 32 G6 BGS services: every service now has a Tavern handler or
-  push sender (E1-E3); **Channel v2 behavioral depth landed 2026-12-26**:
+- All 32 descriptor-backed G6 BGS services: every service now has a Tavern
+  handler or push sender (E1-E3); four binary-only G6 services are listed
+  in §E7; **Channel v2 behavioral depth landed 2026-12-26**:
   in-memory channels keyed by ChannelId.id, members, messages, channel
   and membership subscriptions, invitations, roles, member attributes,
   suggestions; ChannelListener/ChannelMembershipListener pushes; disconnect
@@ -966,12 +967,199 @@ Ribbit/TACT/CDN stays in cascette-rs — this plan does not duplicate it.
   descriptor-shape tests matching this plan's generation matrix.
   **Status:** 138 tests pass across the workspace (handler flows for every
   service area, BGS frame/descriptor shape tests, endpoint inventory tests).
+  **Pending §E7:** the coverage gate currently reads only descriptors; it
+  does not see the four service-only proto declarations that are not
+  embedded in clients (ClubService, ClubListener, notification v1
+  NotificationService/Listener).
 - Endpoint inventory tests: every host in the E5 table resolves to a
   Tavern handler or is documented as out of scope. **Status:** tests in
   `crates/tavern-account/tests/infra_endpoints.rs` cover Nydus paths, CN
   hosts, telemetry, GeoIP headers, key-fingerprint bundle, and entitlement
   auth/scope/issuer; `crates/tavern-oauth/tests/oauth_flow.rs` covers CN
   issuer discovery.
+
+### E7. REA-verified binary-only services and generation specifics (2026-12-26)
+
+REA 7.1.0 + Ghidra 12.2 analysis of bna 2.50.6 Windows
+(`battle.net.dll`, SHA-256
+`4f4b3d5349cd398a21785d82928112ee43caf729a36cff43168cccb6a5234700`),
+with string/byte corroboration from bna 2.54.2 Windows (`battle.net.dll`,
+SHA-256
+`7ad883816f6d210ebcd124f5c10183d8c73561960c76a98b237c0f36df8b86fa`)
+and the macOS `battle.net-core` 2.50.6 binary, found **four BGS services
+that the descriptor trees omit**. Their service-only `.proto` files are
+not embedded (the request/notification message files are), but the
+generated client registration code and routing keys are present. The
+descriptor-derived 46-service inventory is therefore **50 services**;
+G6 bna registers **36 services / 251 methods** (169 descriptor methods +
+56 + 21 + 4 + 1 code-registered methods), not 32 / 169.
+
+Verified from bna 2.50.6 `BattleNetClubs`/`BattleNetNotification`
+registration functions (`FUN_1098eff0`, `FUN_1098e010`, `FUN_10993650`,
+`FUN_10321510`) and routing-key immediates in game clients 1.14.0+
+(REA Ghidra import of the 45 MB+ game clients times out/OOMs; the
+client-side presence/absence below is a bounded byte scan of the named
+decrypted binaries, not a full disassembly):
+
+| Service (descriptor_name) | Hash | Methods | Tavern status | Generations observed |
+| --- | --- | ---: | --- | --- |
+| `bnet.protocol.club.v1.ClubService` | `0xE273DE0E` | 56 | **missing** (hash, method ids, handler) | G1-G5 routing keys + G6 registered |
+| `bnet.protocol.club.v1.ClubListener` | `0x80909D73` | 21 | **missing** (hash, method ids, push sender) | G1-G5 routing keys + G6 registered |
+| `bnet.protocol.notification.NotificationService` | `0x0CBE3C43` | 4 | **missing** (hash, method ids, handler) | G1-G3 routing key (SendNotification 1) + G6 registered; absent G4-G5 |
+| `bnet.protocol.notification.NotificationListener` | `0xE1CB2EA8` | 1 | **missing** (hash, method id, push sender) | G1-G3 routing key (OnNotificationReceived 1) + G6 registered; absent G4-G5 |
+
+`ClubService`/`ClubListener` routing-key immediates are present in the
+decrypted 1.14.0, 1.14.4, 1.15.8, 1.15.9, 1.60.1, 2.5.3, 3.4.3, and
+4.4.2 binaries (and in 1.15.0/1.15.9/2.5.6/5.5.4 builds scanned); the
+5.5.3 Eidolon dump is partial for this metric. The 1.13.x binaries use
+the older `battle.net.aurora` SDK and carry no 32/64-bit service-hash
+immediates; whether G0 uses these two services is not established by
+this scan. Game clients 1.15.9/1.60.1 (G4/G5) drop the notification v1
+service/listener and use notification v2 only; 1.14.0-1.15.8 (G1-G3)
+carry notification v1 routing keys in addition to the descriptor-backed
+v2 services in G3 (1.15.8 has both). bna 2.50.6 registers both
+notification v1 and v2 service/listener pairs (same registration function
+`FUN_10321510`) and calls `SendNotificationV1`/`SendNotificationV2`
+separately; 2.54.2 carries the same 36 service full names.
+
+#### ClubService methods (56; routing prefix `0x40000000`)
+
+```text
+1 Subscribe, 2 Unsubscribe, 3 Create, 4 Destroy, 5 GetDescription,
+6 GetClubType, 7 UpdateClubState, 8 UpdateClubSettings,
+0x1d AddMember, 0x1e Join, 0x1f Leave, 0x20 Kick, 0x21 GetMember,
+0x22 GetMembers, 0x23 UpdateMemberState, 0x24 UpdateSubscriberState,
+0x25 AssignRole, 0x26 UnassignRole, 0x32 SendInvitation, 0x33 AcceptInvitation,
+0x34 DeclineInvitation, 0x35 RevokeInvitation, 0x36 GetInvitation,
+0x37 GetInvitations, 0x3c SendSuggestion, 0x3d AcceptSuggestion,
+0x3e DeclineSuggestion, 0x3f GetSuggestion, 0x40 GetSuggestions,
+0x46 CreateTicket, 0x47 DestroyTicket, 0x48 RedeemTicket, 0x49 GetTicket,
+0x4a GetTickets, 0x50 AddBan, 0x51 RemoveBan, 0x52 GetBan, 0x53 GetBans,
+0x64 SubscribeStream, 0x65 UnsubscribeStream, 0x66 CreateStream,
+0x67 DestroyStream, 0x68 GetStream, 0x69 GetStreams, 0x6a UpdateStreamState,
+0x6b SetStreamFocus, 0x6c GetStreamVoiceToken, 0x6d KickFromStreamVoice,
+0x96 CreateMessage, 0x97 DestroyMessage, 0x98 EditMessage,
+0x99 SetMessagePinned, 0x9a SetTypingIndicator, 0x9b AdvanceStreamViewTime,
+0x9c GetStreamHistory, 0x9d GetStreamMessage
+```
+
+#### ClubListener methods (21; routing prefix `0xc0000000`)
+
+```text
+1 OnSubscribe, 2 OnUnsubscribe, 3 OnStateChanged, 4 OnSettingsChanged,
+0x1e OnMemberAdded, 0x1f OnMemberRemoved, 0x20 OnMemberStateChanged,
+0x21 OnSubscriberStateChanged, 0x22 OnMemberRoleChanged,
+0x32 OnInvitationAdded, 0x33 OnInvitationRemoved,
+0x46 OnSuggestionAdded, 0x47 OnSuggestionRemoved,
+0x64 OnStreamAdded, 0x65 OnStreamRemoved, 0x66 OnStreamStateChanged,
+0x96 OnStreamMessageAdded, 0x98 OnStreamMessageUpdated,
+0x99 OnStreamTypingIndicator, 0x9a OnStreamUnreadIndicator,
+0x9b OnStreamAdvanceViewTime
+```
+
+#### Notification v1 methods (legacy; 4 + 1)
+
+```text
+NotificationService (0x0CBE3C43): 1 SendNotification, 6 Subscribe,
+7 Unsubscribe, 8 Publish. Registered with plain method ids (no 0x40000000
+flag in the registration table); bna calls SendNotification with the v1
+Notification message.
+NotificationListener (0xE1CB2EA8): 1 OnNotificationReceived
+(routing key 0x80000001, not the 0xc0000000 direct-listener prefix).
+```
+
+#### Verified bna client behavior (2.50.6)
+
+- **Auth / A2 / A3:** `BattleNetAuthentication::RegisterServices`
+  (`FUN_10994f40`) registers AuthenticationListener methods 1-4
+  unconditionally (OnLogonComplete, OnLogonQueueUpdate, OnLogonQueueEnd,
+  OnExternalChallenge); `LogonRequestV2` has no queue opt-in field, so the
+  desktop client expects queued logon pushes without an opt-in bit.
+  AuthenticationService Logon/VerifyAuthToken/GenerateAuthToken are all
+  instantiated (`SendOnBnetThread`). The desktop binary reads config
+  `web_auth_url`, extracts query parameter `externalChallenge`, and only
+  treats values equal to `login` as the web-auth entry (`FUN_10466c50`);
+  it logs `External Challenge URL: `. `AcceptExternalChallenge(
+  challenge_payload, AuthToken)` is the callback; token format remains an
+  opaque bytes question (no format parser in bna).
+- **A2 string evidence:** `/client/login/external?targetRegion=` appears
+  in 1.13.2, 1.14.0, 1.14.4, and 1.60.1, but not in the decrypted
+  1.15.8/1.15.9 binaries (which retain the account login/sso URLs and
+  `ExternalChallengeNotification` handling). The exact 1.15.x challenge
+  URL remains open.
+- **Session / B:** SessionService registers all six methods (1-6), but
+  bna 2.50.6/2.54.2 instantiate send paths only for CreateSession (1) and
+  GetSessionState (5); the macOS 2.50.6 binary also has `DestroySession`
+  (3), while RestoreSession (2), GetSignedSessionState (4), and
+  MarkSessionAlive (6) have no send path in the analyzed binaries.
+  SessionListener registers methods 1, 2, 5, 6 (OnSessionCreated,
+  OnSessionDestroyed, OnSessionQueueUpdated, OnSessionQueueEnd); method 4
+  (OnSessionGameTimeWarning) is not registered by bna 2.50.6. The
+  CreateSession callback arms its timer from
+  `SessionVariables.creation_timeout_s * 1000` and logs
+  `CreateSession timed out` / `CreateSession failure`. `BattleNetLogin::
+  GetIGRInfo` calls GetSessionState and checks presence of
+  `session`, `billing.benefactor`, and a benefactor boolean; it logs
+  `missing data in GetSessionState response` (with hasSession/hasBilling/
+  hasBenefactor) or `non-zero GetSessionState response` when absent.
+- **Method usage (bna outbound `SendOnBnetThread` / inbound
+  `ListenOnBnetThread` RTTI):**
+  - ChannelService calls 8 of 23 methods: AcceptInvitation,
+    DeclineInvitation, FindChannel, GetJoinVoiceToken, Leave, SendInvitation,
+    SetMemberAttribute, Subscribe; ChannelMembershipService calls Subscribe.
+    ChannelListener subscribes to 6 of 11 notifications (AttributeChanged,
+    InvitationRemoved, MemberAdded, MemberAttributeChanged, MemberRemoved,
+    SendMessage); ChannelMembershipListener subscribes to 4 of 4.
+  - ClubMembershipService calls Subscribe, Unsubscribe,
+    UpdateClubSharedSettings, GetStreamMentions, RemoveStreamMentions,
+    AdvanceStreamMentionViewTime (no GetState call observed); listener
+    subscribes to all 8. ClubService calls 50 of 56 methods (not observed:
+    AddMember 0x1d, GetMember 0x21, GetInvitation 0x36, GetSuggestion
+    0x3f, GetStream 0x68, SetMessagePinned 0x99); ClubListener subscribers
+    consume all 21 notifications.
+  - FriendsService calls 11 of 14 (not observed: IsFriend, Unsubscribe,
+    RevokeAllInvitations); listener subscribes to all 7. PresenceService
+    uses all 4 methods and both listener notifications.
+  - WhisperService uses 6 of 7 methods (Subscribe, SendWhisper,
+    GetWhisperHistory, AdvanceViewTime, AdvanceClearTime, SetTypingIndicator;
+    not observed: Unsubscribe); WhisperListener subscribes to all 6
+    notifications including WhisperEchoNotification. BlockList calls
+    Subscribe, BlockPlayer, UnblockPlayer; listener subscribes both
+    notifications.
+  - Notification v2 sends SendNotification (1) and listens
+    NotificationReceived (1); v1 legacy uses SendNotification (1) /
+    OnNotificationReceived (1) as above. Report v3 sends SubmitReport;
+    Resources uses GetContentHandle only (no GetTitleIcons call); Voice
+    uses both methods; SocialNetwork uses only
+    GetFacebookAccountLinkStatus and GetFacebookBnetFriends (no AuthCode
+    or Settings call); RecentPlayers calls Subscribe only; Diag listens
+    SetVarRequest only (no GetVar/SetVar/Query calls); Publication listens
+    PublicationReceivedNotification; Account v1 calls GetAccountState,
+    GetGameAccountState, GetGameTimeRemainingInfo, GetAuthorizedData, and
+    SubscriptionUpdate (Subscribe/Unsubscribe).
+
+Work:
+
+- Add the four service constants + FNV tests and method-id modules
+  (ClubService 56, ClubListener 21, legacy NotificationService 4,
+  legacy NotificationListener 1); extend the verifier's service-dispatch
+  table with a manual binary-only-service list because descriptors cannot
+  prove these service declarations.
+- Implement ClubService/ClubListener with the existing club message
+  shapes (currently imported but no handler); extend the in-memory club
+  backend beyond ClubMembership (streams, members, invitations,
+  suggestions, tickets, bans, messages, voice tokens).
+- Implement legacy notification v1 handlers (`SendNotification` with
+  `Notification`, Subscribe/Unsubscribe/Publish, `OnNotificationReceived`
+  on `0xE1CB2EA8` with routing key `0x80000001`), keeping v2 notification
+  behavior intact; gate generation-specific behavior by service hash, not
+  by guessing dialect.
+- Update `docs/bgs-service-map.md`: total 50 services, G6 36 services /
+  251 methods, note the descriptor blind spot for service-only protos,
+  and the G1-G3 extra legacy notification v1 presence vs G4-G5 absence.
+- Re-run the verifier and add descriptor-shape tests for the binary-only
+  services' method tables; add a note that G0 (1.13.x) service usage is
+  not established by the routing-key scan.
 
 ## Out of scope
 

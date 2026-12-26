@@ -228,9 +228,12 @@ extension protos).
   item 5 (ConnectionService Bind/Encrypt, Resources GetContentHandle, v1
   AccountService Subscribe/Unsubscribe explicit NoData arms).
 
-All 46 BGS services now have a handler or push sender; remaining E4 work is
-behavioral depth for services with no backend/provider, plus the postponed
-capture-dependent items in PLAN §A/D2.
+All 46 descriptor-backed BGS services have a handler or push sender;
+remaining E4 work is behavioral depth plus the postponed capture-dependent
+items in PLAN §A/D2. REA analysis of bna 2.50.6/2.54.2 also found four
+service-only proto declarations that the descriptor extraction omits
+(ClubService, ClubListener, notification v1 NotificationService/Listener):
+actual total 50 services, tracked in PLAN §E7.
 
 ## 7. Findings ledger
 

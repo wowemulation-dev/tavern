@@ -6,6 +6,16 @@ extracted client (32 game builds), the three desktop bna trees (2.50.6.16125,
 Descriptors are the ones in `protobuf-decompiler/output/`; rebuild the tables
 with `cd load-test && uv run python ../dev/verify_bgs_protos.py --service-map`.
 
+> **Binary-only services (REA, 2026-12-26):** descriptor extraction omits four
+> service-only `.proto` declarations whose generated registration code exists
+> in clients/tools: `bnet.protocol.club.v1.ClubService` (`0xE273DE0E`, 56
+> methods), `ClubListener` (`0x80909D73`, 21),
+> `bnet.protocol.notification.NotificationService` (`0x0CBE3C43`, 4), and
+> `NotificationListener` (`0xE1CB2EA8`, 1). Actual totals are **50 services**
+> (not 46); G6 bna registers **36 services / 251 methods** (not 32 / 169).
+> The tables below remain descriptor-derived; see `PLAN.md` §E7 for the
+> verified method ids, generation presence, and remaining work.
+
 ## Generations
 
 Grouped by identical (service -> method) signature. 35 descriptor trees fall
