@@ -117,6 +117,18 @@ async fn password_change_rewrites_both_schemes() {
     let email = unique("pwchange");
     let account_id = register(&pool, &state.group, &email, "old-password").await;
 
+    // Mint a cached v2 auth token; the password change must revoke it.
+    let cached_token = format!("pwchange-token-{}", uuid::Uuid::new_v4().simple());
+    tavern_db::v2_auth_tokens::mint_cached(&pool, &cached_token, account_id, "sess-pwchange")
+        .await
+        .unwrap();
+    assert_eq!(
+        tavern_db::v2_auth_tokens::validate_cached(&pool, &cached_token)
+            .await
+            .unwrap(),
+        Some(account_id)
+    );
+
     // Change the password via the API.
     let app = tavern_account::router(state.clone());
     let resp = send(
@@ -138,6 +150,13 @@ async fn password_change_rewrites_both_schemes() {
         resp.status(),
         StatusCode::OK,
         "password change must succeed"
+    );
+    assert_eq!(
+        tavern_db::v2_auth_tokens::validate_cached(&pool, &cached_token)
+            .await
+            .unwrap(),
+        None,
+        "password change must revoke cached v2 auth tokens"
     );
 
     // Wrong old password is rejected.

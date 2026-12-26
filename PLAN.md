@@ -104,13 +104,13 @@ as the items below land.
 | BGS logon (`Logon` method 1) | done | implemented (`LogonRequestV2`); cached-token logon reads `LogonOptions.auth_token` (`66d8fdc`), capture-unverified | same shared path |
 | Logon completion push | done (`LogonResult`) | implemented (`LogonCompleteNotification`/`LogonRecord`), capture-unverified | same shared path |
 | External challenge handoff | n/a | implemented push, **URL points at POST-only `/client/login/external`** | shared |
-| Credential verification | done (`VerifyWebCredentials` 7) | token model landed (`66d8fdc`: challenge/cached kinds, session-bound consume, persisted cached tokens); token format + revoke triggers pending capture | shared |
-| Account state | partial: 13/30-34 implemented, wrappers wrong for 33/34; 25/26/35/37/44 empty stubs; 15/45/46 missing | 1/101/201/203 shapes implemented, dispatch keyed on service hash; 201 decodes the requested handle; 99/103-108 missing; 1 still returns `battle_tag` as `token` (see A1) | v1 hash `0x62DA0891` handled by v1 path |
+| Credential verification | done (`VerifyWebCredentials` 7) | token model landed (`66d8fdc`: challenge/cached kinds, session-bound consume, persisted cached tokens; password change revokes cached tokens); token format pending capture | shared |
+| Account state | 13/30-34 implemented, 33/34 wrappers fixed, 15/25/26/35/37/44 explicit NoData/empty responses, 45/46 implemented (1.14.4+), 99/101/103-108/201/203 not in v1 | 1/99/101/103-108/201/203 implemented, dispatch keyed on service hash, `GetSignedAccountStateResponse.token` unset (unproven; see A1/A4) | v1 hash `0x62DA0891` handled by v1 path |
 | Realm list / join | done (`ProcessClientRequest`); verified realm tuple table for 32 builds (all four live installs exact), warn-and-derive fallback | `ProcessTask` implemented (reads `attribute` and `payload`), shared command logic, capture-unverified | n/a |
 | GameUtilities other methods | 1.14+: Register/UnregisterUtilities keyed to v1 hash with 1.14.0 shapes (`UnregisterUtilities` is NO_RESPONSE); `GetAllValuesForAttribute` (10) handled, empty list | `GetAllValuesForAttribute` (2) handled, empty list | same |
-| Session service | n/a | n/a | create/restore/destroy partial; **proto shapes wrong, restore broken, destroy sends no response, methods 4-6 missing** |
+| Session service | n/a | n/a | create/restore/destroy + methods 4-6 implemented on bna 2.50.6 schemas; `OnSessionCreated`/`OnSessionDestroyed` pushes on `0xBCA72135`; clean destroy (D2 step 5) capture-pending |
 | Queue pushes | done (methods 12/13) | v2 shapes implemented (`LogonQueueUpdateNotification` on method 2, NoData end on method 3, dialect listener hash); admission policy undecided (no opt-in bit in `LogonRequestV2`), capture-unverified | same shared path |
-| Social services (presence/friends/whisper/notification/block_list/report/user_manager/club) | PresenceService/PresenceListener v1, FriendsService/FriendsNotify v1, ReportService v1/v2-legacy, UserManagerService/UserManagerNotify v1, ClubMembershipService/Listener v1 (empty state) implemented | PresenceService/PresenceListener, FriendsService/FriendsListener, WhisperService/WhisperListener, NotificationService/NotificationListener, BlockListService/BlockListListener, ReportService v3 and ClubMembershipService/Listener implemented; other social services logged only | shares the v2 social services; desktop-only services logged only |
+| BGS services (all 46) | Presence/Friends/Report v1/v2-legacy/UserManager/ClubMembership v1 implemented (in-memory or empty-state) | Presence/Friends/Whisper/Notification/BlockList/Report v3/ClubMembership implemented | all 32 G6 BGS services have handlers or push senders (channel v2, club membership, voice, sns, recent players, diag, publication, session); behavioral depth remains in E4 |
 
 ## A. v2 game client: remaining work (P0)
 
@@ -153,9 +153,14 @@ Remaining:
   representation is hex text as bytes). Session-binding strictness is
   likewise a capture question — the check is permissive for unbound rows
   until the real flow is known.
-- Wire `revoke`/`revoke_account` into the events that should trigger
-  them (password change, account management). The functions exist; no
-  caller yet.
+- ~~Wire `revoke`/`revoke_account` into the events that should trigger
+  them (password change, account management).~~ **Landed 2026-12-26**:
+  `security::change_password` calls `v2_auth_tokens::revoke_account`, so a
+  password change invalidates every cached v2 auth token (integration test
+  covers mint → change → revoked). Account-management logout/delete flows
+  do not exist yet and must call the same helper when added; the
+  per-device `revoke(token)` caller is still remote-logout only, which the
+  BGS protocol does not expose.
 
 ### A2. External challenge browser handoff
 

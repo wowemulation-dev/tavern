@@ -71,6 +71,13 @@ pub async fn change_password(
     )
     .await?;
 
-    tracing::info!(account_id = account.id, "password changed");
+    // A password change invalidates every cached v2 auth token: a device
+    // holding the old credential must re-authenticate.
+    let revoked = tavern_db::v2_auth_tokens::revoke_account(&state.pool, account.id).await?;
+    tracing::info!(
+        account_id = account.id,
+        revoked_v2_tokens = revoked,
+        "password changed"
+    );
     Ok(axum::http::StatusCode::OK)
 }

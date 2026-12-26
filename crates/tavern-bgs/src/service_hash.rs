@@ -100,8 +100,8 @@ pub const ACCOUNT_SERVICE_V2: u32 = 0x22DC2464;
 /// `bnet.protocol.game_utilities.v2.client.GameUtilities`
 pub const GAME_UTILITIES_V2: u32 = 0x5DBB51C2;
 
-// v2 social services (bgs-dialects.md §social). Known but not implemented:
-// the dispatcher logs them instead of reporting "unknown service".
+// v2 social services (bgs-dialects.md §social). Service and listener hashes
+// are all dispatched by bgs-server (handlers or push senders).
 
 /// `bnet.protocol.friends.v2.client.FriendsService`
 pub const FRIENDS_SERVICE_V2: u32 = 0x5869BE8C;

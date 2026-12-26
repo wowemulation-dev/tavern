@@ -744,12 +744,12 @@ pub async fn dispatch_frame(
             );
             Ok(Vec::new())
         }
-        // Known v2 social services (bgs-dialects.md §social) — hashes known,
-        // handlers not implemented. Log instead of "unknown service".
+        // Listener push services (S→C only); frames arriving on them are
+        // ignored. The server sends the actual pushes from the handlers.
         service_hash::FRIENDS_LISTENER_V2 | service_hash::PRESENCE_LISTENER_V2 => {
             info!(
                 session_id = %session.id,
-                method_id, service_hash, "known v2 service (not implemented)"
+                method_id, service_hash, "listener service (S→C, ignoring)"
             );
             Ok(Vec::new())
         }
