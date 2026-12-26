@@ -47,11 +47,12 @@ Rust unit tests plus the `v2logon`/`v2full`/`desktop`/`desktoprestore`
 flows, live-verified against the local stack 2026-12-26). The structural
 gaps found in the 2026-12-26 review (§A-§C) have landed; what remains is
 capture-dependent detail (§A1 token format, §A2 challenge URL, §A3 queue
-admission, §D live captures — postponed) and the §C4 leftover (the
-`V1_60_1_69876` table is binary-verified for its 0x46 SMSG space; the
-non-0x46 channels and the V12 handler fallback stay open — see C4; the
-rest of §C4 landed 2026-12-26 — WPP decoder `97d4288bc`, doc split
-`3b8f5d77`).
+admission, §D live captures — postponed) and the §C4 leftover (WPP
+71619 opcode naming is blocked without a 70245/12.1.7 reference image or
+a client-side name source; the binary has only numeric dispatch and its
+channel/slot order differs from both `V1_60_1_70245` and `V12_1_7` —
+see C4; the rest of §C4 landed 2026-12-26 — WPP decoder `97d4288bc`,
+doc split `3b8f5d77`).
 
 ## Landed (December 2026, second pass)
 
@@ -612,7 +613,14 @@ SelectGameAccount_DEPRECATED).
   wrong), and the `V12_0_0_65390` handler fallback is unverified at the
   handler level. Boundaries recorded in the module header comment (WPP
   `8380f1b6f`) and the 70245 index cross-check note (management,
-  local-only); WPP working-tree edits stay uncommitted.
+  local-only); WPP working-tree edits stay uncommitted. **Fallback if no
+  reference image is available:** usage-based naming is acceptable only
+  as an evidence-labeled inference layer, not as an authoritative WPP
+  table — structural builder/sender read signatures plus consumer/emitter
+  context, with promotion only when two independent signals agree and
+  unknown slots left raw (`0x47xxxx`) for hex fallback. Never feed
+  guessed names to stateful parsers without a capture or a second
+  binary; the current 71619 -> 70245 mapping must not be relied on.
 - ~~Dedicated `V1_14_2_42597` and `V1_14_3_49821` modules are still needed.~~
   **Done**: both modules exist and are wired (`9d696369d` binary-verified
   42597 table, `4c22275f1` binary-aligned 49821 table); the plan item was
