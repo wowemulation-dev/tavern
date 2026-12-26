@@ -24,60 +24,74 @@ use tavern_bgs::frame::{parse_frame, serialize_frame};
 use tavern_bgs::method_id;
 use tavern_bgs::service_hash;
 use tavern_bgs::{
-    AcceptInvitationRequest, AcceptInvitationRequestV2, AccountId, AccountLevelInfo, AccountState,
-    AddRecentPlayersRequest, AddRecentPlayersRequestV2, AdvanceClearTimeNotification,
-    AdvanceClearTimeRequest, AdvanceViewTimeNotification, AdvanceViewTimeRequest, AttributeV2,
+    AcceptInvitationRequest, AcceptInvitationRequestV2, AcceptInvitationRequestV3, AccountId,
+    AccountLevelInfo, AccountState, AddRecentPlayersRequest, AddRecentPlayersRequestV2,
+    AdvanceClearTimeNotification, AdvanceClearTimeRequest, AdvanceViewTimeNotification,
+    AdvanceViewTimeRequest, AssignRoleRequest, AttributeChangedNotification, AttributeV2,
     BatchSubscribeRequest, BatchSubscribeRequestV2, BatchSubscribeResponse,
     BatchUnsubscribeRequest, BatchUnsubscribeRequestV2, BindResponse, BlockListState,
     BlockPlayerRequest, BlockPlayerRequestV2, BlockedPlayer, BlockedPlayerAddedNotification,
     BlockedPlayerAddedNotificationV2, BlockedPlayerRemovedNotification,
-    BlockedPlayerRemovedNotificationV2, BlockedPlayerV2, ChannelMembershipState,
-    ClearRecentPlayersRequest, ClearRecentPlayersRequestV2, ClubMembershipState, ConnectRequest,
-    ConnectResponse, ContentHandle, ContentHandleRequest, CreateChannelSttTokenRequest,
-    CreateChannelSttTokenResponse, CreateFriendshipRequest, CreateLabelRequest,
-    CreateLabelResponse, CreateLoginCredentialsRequest, CreateLoginCredentialsResponse,
-    CreateSessionRequest, CreateSessionResponse, DeclineInvitationRequest, DestroySessionRequest,
-    DisconnectNotification, EncryptRequest, EntityId, EventOrder, ExternalChallengeNotification,
-    Field, FieldKey, FieldOperation, Friend, FriendAddedNotification, FriendNotification,
-    FriendOfFriend, FriendOfFriendV2, FriendRemovedNotification, FriendStateAssignment, FriendV2,
-    GameAccountHandle, GameAccountHandleV2, GameAccountList, GameAccountState, GameLevelInfo,
-    GameSessionInfo, GameStatus, GameTimeInfo, GenerateAuthTokenResponse, GetAccountStateResponse,
-    GetChannelResponse, GetFacebookAccountLinkStatusRequest, GetFacebookAccountLinkStatusResponse,
-    GetFacebookAuthCodeRequest, GetFacebookAuthCodeResponse, GetFacebookBnetFriendsRequest,
-    GetFacebookSettingsRequest, GetFacebookSettingsResponse, GetFriendListRequest,
-    GetFriendListResponse, GetFriendsResponse, GetGameAccountStateResponse,
+    BlockedPlayerRemovedNotificationV2, BlockedPlayerV2, Channel, ChannelAddedNotification,
+    ChannelDescription, ChannelId, ChannelInvitation, ChannelMembershipState, ChannelMessage,
+    ChannelRemovedNotification, ClearRecentPlayersRequest, ClearRecentPlayersRequestV2,
+    ClubMembershipState, ConnectRequest, ConnectResponse, ContentHandle, ContentHandleRequest,
+    CreateChannelRequest, CreateChannelSttTokenRequest, CreateChannelSttTokenResponse,
+    CreateFriendshipRequest, CreateLabelRequest, CreateLabelResponse,
+    CreateLoginCredentialsRequest, CreateLoginCredentialsResponse, CreateSessionRequest,
+    CreateSessionResponse, DeclineInvitationRequest, DeclineInvitationRequestV2,
+    DestroySessionRequest, DisconnectNotification, DissolveChannelRequest, EncryptRequest,
+    EntityId, EventOrder, ExternalChallengeNotification, Field, FieldKey, FieldOperation, Friend,
+    FriendAddedNotification, FriendNotification, FriendOfFriend, FriendOfFriendV2,
+    FriendRemovedNotification, FriendStateAssignment, FriendV2, GameAccountHandle,
+    GameAccountHandleV2, GameAccountList, GameAccountState, GameLevelInfo, GameSessionInfo,
+    GameStatus, GameTimeInfo, GenerateAuthTokenResponse, GetAccountStateResponse,
+    GetChannelRequest, GetChannelResponse, GetFacebookAccountLinkStatusRequest,
+    GetFacebookAccountLinkStatusResponse, GetFacebookAuthCodeRequest, GetFacebookAuthCodeResponse,
+    GetFacebookBnetFriendsRequest, GetFacebookSettingsRequest, GetFacebookSettingsResponse,
+    GetFriendListRequest, GetFriendListResponse, GetFriendsResponse, GetGameAccountStateResponse,
     GetGameSessionInfoResponse, GetGameTimeRemainingInfoResponse, GetJoinVoiceTokenResponse,
     GetLabelsResponse, GetLicensesResponse, GetPublicChannelTypesResponse,
     GetReceivedInvitationsResponse, GetSentInvitationsResponse, GetStateRequest, GetStateRequestV2,
-    GetStateResponse, GetStateResponseV2, GetStateResponseV3, GetStateResponseV4,
-    GetStreamMentionsResponse, GetVarRequest, GetVarResponse, GetWhisperHistoryRequest,
-    GetWhisperHistoryResponse, Header, Identity, IgnoreInvitationRequest,
-    IgnoreInvitationRequestV2, InvitationNotification, IsFriendRequest, IsFriendResponse, Label,
-    LabelAssignment, LabelCreatedNotification, LabelRemovedNotification, LabelUpdatedNotification,
-    LogonCompleteNotification, LogonQueueUpdateRequest, LogonRecord, LogonRequest, LogonRequestV2,
-    LogonResult, MessageId, MessageOrigin, Notification, NotificationReceivedNotification,
-    OperationType, OwnershipRequest, PassExternalBlockListRequest, PresenceField, PresenceFieldKey,
-    PresenceFieldState, PresenceState, PresenceStateUpdatedNotification, ProcessId, QueryRequest,
-    QueryRequestV2, QueryRequestV3, QueryResponse, QueryResponseV2, QueryResponseV3,
-    ReceivedInvitation, ReceivedInvitationAddedNotificationV2,
-    ReceivedInvitationRemovedNotificationV2, ReceivedInvitationV2, RecentPlayer,
+    GetStateRequestV4, GetStateResponse, GetStateResponseV2, GetStateResponseV3,
+    GetStateResponseV4, GetStreamMentionsResponse, GetVarRequest, GetVarResponse,
+    GetWhisperHistoryRequest, GetWhisperHistoryResponse, Header, Identity, IgnoreInvitationRequest,
+    IgnoreInvitationRequestV2, InvitationAddedNotification, InvitationNotification,
+    InvitationRemovedNotification, IsFriendRequest, IsFriendResponse, JoinRequest, KickRequest,
+    Label, LabelAssignment, LabelCreatedNotification, LabelRemovedNotification,
+    LabelUpdatedNotification, LeaveRequest, LogonCompleteNotification, LogonQueueUpdateRequest,
+    LogonRecord, LogonRequest, LogonRequestV2, LogonResult, Member, MemberAddedNotification,
+    MemberAttributeChangedNotification, MemberDescriptionV2, MemberRemovedNotification,
+    MemberRoleChangedNotification, MessageId, MessageOrigin, Notification,
+    NotificationReceivedNotification, OperationType, OwnershipRequest,
+    PassExternalBlockListRequest, PresenceField, PresenceFieldKey, PresenceFieldState,
+    PresenceState, PresenceStateUpdatedNotification, PrivacyLevelChangedNotification, ProcessId,
+    PublicChannelType, QueryRequest, QueryRequestV2, QueryRequestV3, QueryResponse,
+    QueryResponseV2, QueryResponseV3, ReceivedInvitation, ReceivedInvitationAddedNotificationV2,
+    ReceivedInvitationAddedNotificationV3, ReceivedInvitationRemovedNotificationV2,
+    ReceivedInvitationRemovedNotificationV3, ReceivedInvitationV2, RecentPlayer,
     RecentPlayerRemovedAssignment, RecentPlayerV2, RecentPlayersAddedNotification,
     RecentPlayersAddedNotificationV2, RecentPlayersRemovedNotification,
     RecentPlayersRemovedNotificationV2, RecentPlayersState, RemoveFriendRequest,
     RemoveFriendRequestV2, RemoveLabelRequest, RemovedFriendAssignment,
     RemovedInvitationAssignment, RenameLabelRequest, ResolveAccountResponse, RestoreSessionRequest,
     RestoreSessionResponse, RevokeInvitationRequest, RevokeInvitationRequestV2,
-    SendInvitationRequest, SendInvitationRequestV2, SendInvitationTarget, SendNotificationRequest,
-    SendReportRequest, SendWhisperRequest, SendWhisperResponse, SentInvitation,
-    SentInvitationAddedNotification, SentInvitationAddedNotificationV2,
-    SentInvitationRemovedNotification, SentInvitationRemovedNotificationV2, SentInvitationV2,
-    SessionCreatedNotification, SessionDestroyedNotification, SessionId, SessionKey,
-    SessionVariables, SetTypingIndicatorRequest, SetVarRequest, StateChangedNotification,
-    SubmitReportRequest, SubmitReportRequestV2, SubmitReportRequestV3, SubscribeNotification,
-    SubscribeNotificationRequest, SubscribeRequestV4, SubscribeResponse, SubscribeResponseV2,
-    SubscribeResponseV3, SubscribeResponseV4, SubscribeResponseV5, SubscribeResponseV6,
-    SubscribeResponseV7, SubscribeResponseV8, TitleTag, TypingIndicatorNotification,
-    UnblockPlayerAssignment, UnblockPlayerRequest, UnblockPlayerRequestV2, UnsubscribeRequestV4,
+    RevokeInvitationRequestV3, SendInvitationRequest, SendInvitationRequestV2,
+    SendInvitationRequestV3, SendInvitationTarget, SendMessageNotification, SendMessageRequest,
+    SendNotificationRequest, SendReportRequest, SendSuggestionRequest, SendWhisperRequest,
+    SendWhisperResponse, SentInvitation, SentInvitationAddedNotification,
+    SentInvitationAddedNotificationV2, SentInvitationRemovedNotification,
+    SentInvitationRemovedNotificationV2, SentInvitationV2, SessionCreatedNotification,
+    SessionDestroyedNotification, SessionId, SessionKey, SessionVariables, SetAttributeRequest,
+    SetMemberAttributeRequest, SetPrivacyLevelRequest, SetTypingIndicatorRequest,
+    SetTypingIndicatorRequestV2, SetVarRequest, StateChangedNotification, SubmitReportRequest,
+    SubmitReportRequestV2, SubmitReportRequestV3, SubscribeNotification,
+    SubscribeNotificationRequest, SubscribeRequestV4, SubscribeRequestV6, SubscribeResponse,
+    SubscribeResponseV2, SubscribeResponseV3, SubscribeResponseV4, SubscribeResponseV5,
+    SubscribeResponseV6, SubscribeResponseV7, SubscribeResponseV8, Suggestion,
+    SuggestionAddedNotification, TitleTag, TypingIndicatorNotification,
+    TypingIndicatorNotificationV2, UnassignRoleRequest, UnblockPlayerAssignment,
+    UnblockPlayerRequest, UnblockPlayerRequestV2, UnsubscribeRequestV4, UnsubscribeRequestV6,
     UpdateFriendStateNotification, UpdateFriendStateNotificationV2, UpdateFriendStateRequest,
     UpdateFriendStateRequestV2, UpdateRequest, UpdateRequestV2, UserDescriptionV2,
     VerifyAuthTokenRequest, VerifyWebCredentialsRequest, ViewFriendsRequest, ViewFriendsRequestV2,
@@ -245,6 +259,14 @@ pub struct FriendInvitationRecordV1 {
     pub program: u32,
 }
 
+/// Channel v2 invitation record (in-memory): invitation plus target account.
+#[derive(Debug, Clone)]
+pub struct ChannelInvitationRecord {
+    pub from: u64,
+    pub to: u64,
+    pub invitation: ChannelInvitation,
+}
+
 /// Shared BGS server state.
 /// An entry in the login queue.
 pub struct QueueEntry {
@@ -328,6 +350,20 @@ pub struct BgsState {
     pub recent_players: dashmap::DashMap<u64, dashmap::DashMap<u64, RecentPlayerV2>>,
     /// Sessions subscribed to RecentPlayersListener notifications.
     pub recent_players_subscriptions: dashmap::DashMap<String, ()>,
+    /// Channel v2 channels keyed by ChannelId.id.
+    pub channels: dashmap::DashMap<u32, Channel>,
+    /// Channel v2 message history: channel id → messages.
+    pub channel_messages: dashmap::DashMap<u32, Vec<ChannelMessage>>,
+    /// ChannelListener subscriptions: session id → channel ids.
+    pub channel_subscriptions: dashmap::DashMap<String, Vec<u32>>,
+    /// ChannelMembershipListener subscriptions: session id → ().
+    pub channel_membership_subscriptions: dashmap::DashMap<String, ()>,
+    /// Channel v2 invitations by id.
+    pub channel_invitations: dashmap::DashMap<u64, ChannelInvitationRecord>,
+    /// Next channel id.
+    pub next_channel_id: std::sync::atomic::AtomicU32,
+    /// Next channel invitation id.
+    pub next_channel_invitation_id: std::sync::atomic::AtomicU64,
     /// World-server address handed to clients via `Param_ServerAddresses`
     /// in the `Command_RealmJoinRequest_v1` response (env `REALM_ADDRESS`,
     /// `REALM_PORT`). The realm server itself is an external integration;
@@ -475,6 +511,8 @@ async fn handle_connection(ws: WebSocket, state: Arc<BgsState>) {
     state.user_manager_session_blocked.remove(&session_id);
     state.presence_v1_subscriptions.remove(&session_id);
     state.recent_players_subscriptions.remove(&session_id);
+    state.channel_subscriptions.remove(&session_id);
+    state.channel_membership_subscriptions.remove(&session_id);
     // Remove from active_accounts if this was the active session for an account.
     if let Some(aid) = session._account_id {
         state
@@ -3200,6 +3238,13 @@ fn main() -> anyhow::Result<()> {
                 diag_vars: dashmap::DashMap::new(),
                 recent_players: dashmap::DashMap::new(),
                 recent_players_subscriptions: dashmap::DashMap::new(),
+                channels: dashmap::DashMap::new(),
+                channel_messages: dashmap::DashMap::new(),
+                channel_subscriptions: dashmap::DashMap::new(),
+                channel_membership_subscriptions: dashmap::DashMap::new(),
+                channel_invitations: dashmap::DashMap::new(),
+                next_channel_id: std::sync::atomic::AtomicU32::new(1),
+                next_channel_invitation_id: std::sync::atomic::AtomicU64::new(1),
                 realm_ip: std::env::var("REALM_ADDRESS")
                     .unwrap_or_else(|_| "127.0.0.1".to_string()),
                 realm_port: std::env::var("REALM_PORT")
@@ -4951,13 +4996,187 @@ async fn handle_friends_v1_service(
 
 // --- Channel v2 and ChannelMembership v2 (desktop app) ---
 
+fn channel_id_key(id: &Option<ChannelId>) -> Option<u32> {
+    id.as_ref().and_then(|c| c.id)
+}
+
+fn channel_description_from(channel: &Channel) -> ChannelDescription {
+    ChannelDescription {
+        id: channel.id,
+        r#type: channel.r#type.clone(),
+        name: channel.name.clone(),
+        privacy_level: channel.privacy_level,
+        attribute: channel.attribute.clone(),
+        member_count: Some(channel.member.len() as u32),
+        state_type: None,
+    }
+}
+
+fn channel_view(state: &BgsState, key: u32, channel: &Channel) -> Channel {
+    let mut view = channel.clone();
+    view.invitation = state
+        .channel_invitations
+        .iter()
+        .filter_map(|e| {
+            let rec = e.value();
+            let cid = rec
+                .invitation
+                .channel
+                .as_ref()
+                .and_then(|d| d.id.as_ref())
+                .and_then(|i| i.id);
+            (cid == Some(key)).then(|| rec.invitation.clone())
+        })
+        .collect();
+    view
+}
+
+fn channel_membership_state(state: &BgsState, account_id: u64) -> ChannelMembershipState {
+    let mut description: Vec<ChannelDescription> = state
+        .channels
+        .iter()
+        .filter(|e| {
+            e.value()
+                .member
+                .iter()
+                .any(|m| m.account_id == Some(account_id))
+        })
+        .map(|e| channel_description_from(e.value()))
+        .collect();
+    description.sort_by_key(|d| d.id.as_ref().and_then(|i| i.id));
+    let mut invitation: Vec<ChannelInvitation> = state
+        .channel_invitations
+        .iter()
+        .filter(|e| e.value().to == account_id)
+        .map(|e| e.value().invitation.clone())
+        .collect();
+    invitation.sort_by_key(|i| i.id);
+    ChannelMembershipState {
+        description,
+        invitation,
+    }
+}
+
+fn channel_member_description(account_id: u64, battle_tag: Option<&str>) -> MemberDescriptionV2 {
+    MemberDescriptionV2 {
+        battle_tag: battle_tag.map(str::to_string),
+        account_id: Some(account_id),
+        ..Default::default()
+    }
+}
+
+fn channel_listener_frame(method: u32, body: &impl prost::Message) -> anyhow::Result<Bytes> {
+    let hdr = Header {
+        service_id: 1,
+        method_id: Some(method),
+        token: 0,
+        service_hash: Some(service_hash::CHANNEL_LISTENER_V2),
+        is_response: Some(false),
+        ..Default::default()
+    };
+    serialize_frame(&hdr, Some(&body.encode_to_vec())).map_err(Into::into)
+}
+
+fn channel_membership_listener_frame(
+    method: u32,
+    body: &impl prost::Message,
+) -> anyhow::Result<Bytes> {
+    let hdr = Header {
+        service_id: 1,
+        method_id: Some(method),
+        token: 0,
+        service_hash: Some(service_hash::CHANNEL_MEMBERSHIP_LISTENER_V2),
+        is_response: Some(false),
+        ..Default::default()
+    };
+    serialize_frame(&hdr, Some(&body.encode_to_vec())).map_err(Into::into)
+}
+
+/// Deliver a ChannelListener notification to every subscribed session for
+/// `channel_key`; the caller's own session gets the frame in the returned list.
+fn channel_broadcast(
+    state: &BgsState,
+    caller_session_id: &str,
+    channel_key: u32,
+    method: u32,
+    body: &impl prost::Message,
+) -> anyhow::Result<Vec<Bytes>> {
+    let frame = channel_listener_frame(method, body)?;
+    let mut frames = Vec::new();
+    for entry in state.channel_subscriptions.iter() {
+        if !entry.value().contains(&channel_key) {
+            continue;
+        }
+        let session_id = entry.key();
+        if session_id == caller_session_id {
+            frames.push(frame.clone());
+        } else if let Some(tx) = state.push_channels.get(session_id.as_str()) {
+            let _ = tx.send(frame.clone());
+        }
+    }
+    Ok(frames)
+}
+
+/// Deliver a ChannelMembershipListener notification to `target_account`'s
+/// active session when it subscribed.
+fn channel_membership_notify(
+    state: &BgsState,
+    caller_session_id: &str,
+    target_account: u64,
+    method: u32,
+    body: &impl prost::Message,
+) -> anyhow::Result<Vec<Bytes>> {
+    let mut frames = Vec::new();
+    let Some(session_id) = state
+        .active_accounts
+        .get(&target_account)
+        .map(|r| r.value().clone())
+    else {
+        return Ok(frames);
+    };
+    if !state
+        .channel_membership_subscriptions
+        .contains_key(session_id.as_str())
+    {
+        return Ok(frames);
+    }
+    let frame = channel_membership_listener_frame(method, body)?;
+    if session_id == caller_session_id {
+        frames.push(frame);
+    } else if let Some(tx) = state.push_channels.get(session_id.as_str()) {
+        let _ = tx.send(frame);
+    }
+    Ok(frames)
+}
+
+fn channel_member_by_account(channel: &Channel, account_id: u64) -> Option<usize> {
+    channel
+        .member
+        .iter()
+        .position(|m| m.account_id == Some(account_id))
+}
+
+fn channel_member_by_game_account(
+    channel: &Channel,
+    game_account_id: Option<u32>,
+) -> Option<usize> {
+    let id = game_account_id?;
+    channel.member.iter().position(|m| {
+        m.game_account
+            .as_ref()
+            .and_then(|g| g.id)
+            .is_some_and(|mid| mid == id as u64)
+    })
+}
+
 /// ChannelService v2 dispatch (`0x798D39D1`, G6).
 ///
-/// No channel backend is configured: GetChannel, GetPublicChannelTypes,
-/// Subscribe, and GetJoinVoiceToken return empty responses; all mutation
-/// methods acknowledge with NoData.
+/// In-memory channels, members, messages, invitations, roles, and
+/// subscriptions. ChannelListener notifications are pushed to sessions
+/// subscribed to the channel; membership notifications go to subscribed
+/// sessions of the acting account (subscriptions cleared on disconnect).
 async fn handle_channel_service(
-    _state: &Arc<BgsState>,
+    state: &Arc<BgsState>,
     session: &mut BgsSession,
     header: &Header,
     method_id: u32,
@@ -4975,29 +5194,772 @@ async fn handle_channel_service(
         status: Some(0),
         ..Default::default()
     };
-    let _ = body;
+    let Some(account_id) = session._account_id else {
+        warn!(session_id = %session.id, "Channel request before authentication");
+        return Ok(Vec::new());
+    };
     match method_id {
+        method_id::channel::CREATE_CHANNEL => {
+            let req = if let Some(b) = body {
+                CreateChannelRequest::decode(b)?
+            } else {
+                CreateChannelRequest::default()
+            };
+            let opts = req.options.unwrap_or_default();
+            let key = state
+                .next_channel_id
+                .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+            let channel_id = ChannelId {
+                host: Some(ProcessId {
+                    label: 1,
+                    epoch: now_secs() as u32,
+                }),
+                id: Some(key),
+                region: Some(1),
+            };
+            let member_opts = opts.member.clone().unwrap_or_default();
+            let member = Member {
+                battle_tag: session.battle_tag.clone(),
+                attribute: member_opts.attribute,
+                account_id: Some(account_id),
+                game_account: member_opts.member_game_account,
+                ..Default::default()
+            };
+            let channel = Channel {
+                id: Some(channel_id),
+                r#type: opts.r#type,
+                name: opts.name,
+                privacy_level: opts.privacy_level,
+                attribute: opts.attribute,
+                member: vec![member],
+                ..Default::default()
+            };
+            let desc = channel_description_from(&channel);
+            state.channels.insert(key, channel);
+            let note = ChannelAddedNotification {
+                membership: Some(desc),
+                ..Default::default()
+            };
+            let mut frames = vec![serialize_frame(&resp_header, None)?];
+            frames.extend(channel_membership_notify(
+                state,
+                &session.id,
+                account_id,
+                method_id::channel_membership_listener::ON_CHANNEL_ADDED,
+                &note,
+            )?);
+            Ok(frames)
+        }
+        method_id::channel::DISSOLVE_CHANNEL => {
+            let req = if let Some(b) = body {
+                DissolveChannelRequest::decode(b)?
+            } else {
+                DissolveChannelRequest::default()
+            };
+            let Some(key) = channel_id_key(&req.channel_id) else {
+                return Ok(vec![serialize_frame(&resp_header, None)?]);
+            };
+            let Some((_, channel)) = state.channels.remove(&key) else {
+                return Ok(vec![serialize_frame(&resp_header, None)?]);
+            };
+            let note = ChannelRemovedNotification {
+                channel_id: channel.id,
+                reason: Some(2), // CHANNEL_REMOVED_REASON_DISSOLVED_BY_MEMBER
+                ..Default::default()
+            };
+            let mut frames = vec![serialize_frame(&resp_header, None)?];
+            for member in channel.member {
+                if let Some(acct) = member.account_id {
+                    frames.extend(channel_membership_notify(
+                        state,
+                        &session.id,
+                        acct,
+                        method_id::channel_membership_listener::ON_CHANNEL_REMOVED,
+                        &note,
+                    )?);
+                }
+            }
+            Ok(frames)
+        }
         method_id::channel::GET_CHANNEL => {
-            let resp = GetChannelResponse::default();
+            let req = if let Some(b) = body {
+                GetChannelRequest::decode(b)?
+            } else {
+                GetChannelRequest::default()
+            };
+            let resp = if let Some(key) = channel_id_key(&req.channel_id) {
+                if let Some(ch) = state.channels.get(&key) {
+                    GetChannelResponse {
+                        channel: Some(channel_view(state, key, ch.value())),
+                    }
+                } else {
+                    GetChannelResponse::default()
+                }
+            } else {
+                GetChannelResponse::default()
+            };
             Ok(vec![serialize_frame(
                 &resp_header,
                 Some(&resp.encode_to_vec()),
             )?])
         }
         method_id::channel::GET_PUBLIC_CHANNEL_TYPES => {
-            let resp = GetPublicChannelTypesResponse::default();
+            let mut seen = std::collections::HashSet::new();
+            let mut channel = Vec::new();
+            for entry in state.channels.iter() {
+                let ch = entry.value();
+                let ktype = ch.r#type.clone();
+                let key = (
+                    ktype.as_ref().and_then(|t| t.program),
+                    ktype.as_ref().and_then(|t| t.channel_type.clone()),
+                );
+                if seen.insert(key) {
+                    channel.push(PublicChannelType {
+                        r#type: ktype,
+                        name: ch.name.clone(),
+                        identity: None,
+                    });
+                }
+            }
+            let resp = GetPublicChannelTypesResponse {
+                channel,
+                continuation: None,
+            };
             Ok(vec![serialize_frame(
                 &resp_header,
                 Some(&resp.encode_to_vec()),
             )?])
         }
         method_id::channel::SUBSCRIBE => {
-            let resp = SubscribeResponseV7::default();
+            let req = if let Some(b) = body {
+                SubscribeRequestV6::decode(b)?
+            } else {
+                SubscribeRequestV6::default()
+            };
+            let mut response = SubscribeResponseV7::default();
+            if let Some(key) = channel_id_key(&req.channel_id)
+                && let Some(ch) = state.channels.get(&key)
+            {
+                let mut entry = state
+                    .channel_subscriptions
+                    .entry(session.id.clone())
+                    .or_default();
+                if !entry.contains(&key) {
+                    entry.push(key);
+                }
+                response.channel = Some(channel_view(state, key, ch.value()));
+            }
             Ok(vec![serialize_frame(
                 &resp_header,
-                Some(&resp.encode_to_vec()),
+                Some(&response.encode_to_vec()),
             )?])
         }
+        method_id::channel::UNSUBSCRIBE => {
+            let req = if let Some(b) = body {
+                UnsubscribeRequestV6::decode(b)?
+            } else {
+                UnsubscribeRequestV6::default()
+            };
+            if let Some(key) = channel_id_key(&req.channel_id)
+                && let Some(mut entry) = state.channel_subscriptions.get_mut(&session.id)
+            {
+                entry.retain(|k| *k != key);
+            }
+            Ok(vec![serialize_frame(&resp_header, None)?])
+        }
+        method_id::channel::SEND_MESSAGE => {
+            let req = if let Some(b) = body {
+                SendMessageRequest::decode(b)?
+            } else {
+                SendMessageRequest::default()
+            };
+            let Some(key) = channel_id_key(&req.channel_id) else {
+                return Ok(vec![serialize_frame(&resp_header, None)?]);
+            };
+            if !state.channels.contains_key(&key) {
+                return Ok(vec![serialize_frame(&resp_header, None)?]);
+            }
+            let opts = req.options.unwrap_or_default();
+            let message = ChannelMessage {
+                content: opts.content,
+                attribute: opts.attribute,
+                creation_time: Some(now_secs()),
+                ..Default::default()
+            };
+            state
+                .channel_messages
+                .entry(key)
+                .or_default()
+                .push(message.clone());
+            let note = SendMessageNotification {
+                channel_id: req.channel_id,
+                message: Some(message),
+                message_origin: Some(0),
+                ..Default::default()
+            };
+            let mut frames = vec![serialize_frame(&resp_header, None)?];
+            frames.extend(channel_broadcast(
+                state,
+                &session.id,
+                key,
+                method_id::channel_listener::ON_SEND_MESSAGE,
+                &note,
+            )?);
+            Ok(frames)
+        }
+        method_id::channel::SET_TYPING_INDICATOR => {
+            let req = if let Some(b) = body {
+                SetTypingIndicatorRequestV2::decode(b)?
+            } else {
+                SetTypingIndicatorRequestV2::default()
+            };
+            let Some(key) = channel_id_key(&req.channel_id) else {
+                return Ok(vec![serialize_frame(&resp_header, None)?]);
+            };
+            let note = TypingIndicatorNotificationV2 {
+                channel_id: req.channel_id,
+                epoch: Some(now_secs()),
+                action: req.action,
+                ..Default::default()
+            };
+            let mut frames = vec![serialize_frame(&resp_header, None)?];
+            frames.extend(channel_broadcast(
+                state,
+                &session.id,
+                key,
+                method_id::channel_listener::ON_TYPING_INDICATOR,
+                &note,
+            )?);
+            Ok(frames)
+        }
+        method_id::channel::JOIN => {
+            let req = if let Some(b) = body {
+                JoinRequest::decode(b)?
+            } else {
+                JoinRequest::default()
+            };
+            let Some(key) = channel_id_key(&req.channel_id) else {
+                return Ok(vec![serialize_frame(&resp_header, None)?]);
+            };
+            let member_opts = req.member.clone().unwrap_or_default();
+            let mut added = None;
+            let mut desc = None;
+            if let Some(mut ch) = state.channels.get_mut(&key)
+                && channel_member_by_account(ch.value(), account_id).is_none()
+            {
+                let member = Member {
+                    battle_tag: session.battle_tag.clone(),
+                    attribute: member_opts.attribute,
+                    account_id: Some(account_id),
+                    game_account: member_opts.member_game_account,
+                    ..Default::default()
+                };
+                ch.member.push(member.clone());
+                added = Some(member);
+                desc = Some(channel_description_from(ch.value()));
+            }
+            let mut frames = vec![serialize_frame(&resp_header, None)?];
+            if let Some(member) = added {
+                let note = MemberAddedNotification {
+                    channel_id: req.channel_id,
+                    member: Some(member),
+                    ..Default::default()
+                };
+                frames.extend(channel_broadcast(
+                    state,
+                    &session.id,
+                    key,
+                    method_id::channel_listener::ON_MEMBER_ADDED,
+                    &note,
+                )?);
+                if let Some(desc) = desc {
+                    let added_note = ChannelAddedNotification {
+                        membership: Some(desc),
+                        ..Default::default()
+                    };
+                    frames.extend(channel_membership_notify(
+                        state,
+                        &session.id,
+                        account_id,
+                        method_id::channel_membership_listener::ON_CHANNEL_ADDED,
+                        &added_note,
+                    )?);
+                }
+            }
+            Ok(frames)
+        }
+        method_id::channel::LEAVE => {
+            let req = if let Some(b) = body {
+                LeaveRequest::decode(b)?
+            } else {
+                LeaveRequest::default()
+            };
+            let Some(key) = channel_id_key(&req.channel_id) else {
+                return Ok(vec![serialize_frame(&resp_header, None)?]);
+            };
+            let mut removed = false;
+            if let Some(mut ch) = state.channels.get_mut(&key) {
+                if let Some(idx) = channel_member_by_account(ch.value(), account_id) {
+                    ch.member.remove(idx);
+                    removed = true;
+                }
+                let note = ChannelRemovedNotification {
+                    channel_id: ch.id,
+                    reason: Some(0), // CHANNEL_REMOVED_REASON_MEMBER_LEFT
+                    ..Default::default()
+                };
+                let mut frames = vec![serialize_frame(&resp_header, None)?];
+                if removed {
+                    let member_note = MemberRemovedNotification {
+                        channel_id: req.channel_id,
+                        reason: Some(0),
+                        member_account_id: Some(account_id),
+                        ..Default::default()
+                    };
+                    drop(ch);
+                    frames.extend(channel_broadcast(
+                        state,
+                        &session.id,
+                        key,
+                        method_id::channel_listener::ON_MEMBER_REMOVED,
+                        &member_note,
+                    )?);
+                } else {
+                    drop(ch);
+                }
+                frames.extend(channel_membership_notify(
+                    state,
+                    &session.id,
+                    account_id,
+                    method_id::channel_membership_listener::ON_CHANNEL_REMOVED,
+                    &note,
+                )?);
+                return Ok(frames);
+            }
+            Ok(vec![serialize_frame(&resp_header, None)?])
+        }
+        method_id::channel::KICK => {
+            let req = if let Some(b) = body {
+                KickRequest::decode(b)?
+            } else {
+                KickRequest::default()
+            };
+            let Some(key) = channel_id_key(&req.channel_id) else {
+                return Ok(vec![serialize_frame(&resp_header, None)?]);
+            };
+            let target_ga = req
+                .target_game_account
+                .and_then(|g| g.id.map(|id| id as u32));
+            let mut removed_account = None;
+            if let Some(mut ch) = state.channels.get_mut(&key)
+                && let Some(idx) = channel_member_by_game_account(ch.value(), target_ga)
+            {
+                let m = ch.member.remove(idx);
+                removed_account = m.account_id;
+            }
+            let mut frames = vec![serialize_frame(&resp_header, None)?];
+            if let Some(target) = removed_account {
+                let note = MemberRemovedNotification {
+                    channel_id: req.channel_id,
+                    reason: Some(1), // CHANNEL_REMOVED_REASON_MEMBER_KICKED
+                    member_account_id: Some(target),
+                    ..Default::default()
+                };
+                frames.extend(channel_broadcast(
+                    state,
+                    &session.id,
+                    key,
+                    method_id::channel_listener::ON_MEMBER_REMOVED,
+                    &note,
+                )?);
+            }
+            Ok(frames)
+        }
+        method_id::channel::SET_ATTRIBUTE => {
+            let req = if let Some(b) = body {
+                SetAttributeRequest::decode(b)?
+            } else {
+                SetAttributeRequest::default()
+            };
+            let Some(key) = channel_id_key(&req.channel_id) else {
+                return Ok(vec![serialize_frame(&resp_header, None)?]);
+            };
+            if let Some(mut ch) = state.channels.get_mut(&key) {
+                ch.attribute = req.attribute.clone();
+            }
+            let note = AttributeChangedNotification {
+                channel_id: req.channel_id,
+                attribute: req.attribute,
+                ..Default::default()
+            };
+            let mut frames = vec![serialize_frame(&resp_header, None)?];
+            frames.extend(channel_broadcast(
+                state,
+                &session.id,
+                key,
+                method_id::channel_listener::ON_ATTRIBUTE_CHANGED,
+                &note,
+            )?);
+            Ok(frames)
+        }
+        method_id::channel::SET_PRIVACY_LEVEL => {
+            let req = if let Some(b) = body {
+                SetPrivacyLevelRequest::decode(b)?
+            } else {
+                SetPrivacyLevelRequest::default()
+            };
+            let Some(key) = channel_id_key(&req.channel_id) else {
+                return Ok(vec![serialize_frame(&resp_header, None)?]);
+            };
+            if let Some(mut ch) = state.channels.get_mut(&key) {
+                ch.privacy_level = req.privacy_level;
+            }
+            let note = PrivacyLevelChangedNotification {
+                channel_id: req.channel_id,
+                privacy_level: req.privacy_level,
+                ..Default::default()
+            };
+            let mut frames = vec![serialize_frame(&resp_header, None)?];
+            frames.extend(channel_broadcast(
+                state,
+                &session.id,
+                key,
+                method_id::channel_listener::ON_PRIVACY_LEVEL_CHANGED,
+                &note,
+            )?);
+            Ok(frames)
+        }
+        method_id::channel::SET_MEMBER_ATTRIBUTE => {
+            let req = if let Some(b) = body {
+                SetMemberAttributeRequest::decode(b)?
+            } else {
+                SetMemberAttributeRequest::default()
+            };
+            let Some(key) = channel_id_key(&req.channel_id) else {
+                return Ok(vec![serialize_frame(&resp_header, None)?]);
+            };
+            let assignment = req.assignment.unwrap_or_default();
+            let target_ga = assignment
+                .member_game_account
+                .as_ref()
+                .and_then(|g| g.id.map(|id| id as u32));
+            if let Some(mut ch) = state.channels.get_mut(&key) {
+                let idx = channel_member_by_game_account(ch.value(), target_ga)
+                    .or_else(|| channel_member_by_account(ch.value(), account_id));
+                if let Some(idx) = idx {
+                    ch.member[idx].attribute = assignment.attribute.clone();
+                }
+            }
+            let note = MemberAttributeChangedNotification {
+                channel_id: req.channel_id,
+                assignment: Some(assignment),
+                ..Default::default()
+            };
+            let mut frames = vec![serialize_frame(&resp_header, None)?];
+            frames.extend(channel_broadcast(
+                state,
+                &session.id,
+                key,
+                method_id::channel_listener::ON_MEMBER_ATTRIBUTE_CHANGED,
+                &note,
+            )?);
+            Ok(frames)
+        }
+        method_id::channel::ASSIGN_ROLE | method_id::channel::UNASSIGN_ROLE => {
+            let (channel_id, assignment) = if method_id == method_id::channel::ASSIGN_ROLE {
+                let req = if let Some(b) = body {
+                    AssignRoleRequest::decode(b)?
+                } else {
+                    AssignRoleRequest::default()
+                };
+                (req.channel_id, req.assignment)
+            } else {
+                let req = if let Some(b) = body {
+                    UnassignRoleRequest::decode(b)?
+                } else {
+                    UnassignRoleRequest::default()
+                };
+                (req.channel_id, req.assignment)
+            };
+            let Some(key) = channel_id_key(&channel_id) else {
+                return Ok(vec![serialize_frame(&resp_header, None)?]);
+            };
+            let assignment = assignment.unwrap_or_default();
+            let target_ga = assignment
+                .member_game_account
+                .as_ref()
+                .and_then(|g| g.id.map(|id| id as u32));
+            if let Some(mut ch) = state.channels.get_mut(&key) {
+                let idx = channel_member_by_game_account(ch.value(), target_ga)
+                    .or_else(|| channel_member_by_account(ch.value(), account_id));
+                if let Some(idx) = idx {
+                    if method_id == method_id::channel::ASSIGN_ROLE {
+                        for r in &assignment.role {
+                            if !ch.member[idx].role.contains(r) {
+                                ch.member[idx].role.push(*r);
+                            }
+                        }
+                    } else {
+                        ch.member[idx].role.retain(|r| !assignment.role.contains(r));
+                    }
+                }
+            }
+            let note = MemberRoleChangedNotification {
+                channel_id,
+                assignment: vec![assignment],
+                ..Default::default()
+            };
+            let mut frames = vec![serialize_frame(&resp_header, None)?];
+            frames.extend(channel_broadcast(
+                state,
+                &session.id,
+                key,
+                method_id::channel_listener::ON_MEMBER_ROLE_CHANGED,
+                &note,
+            )?);
+            Ok(frames)
+        }
+        method_id::channel::SEND_INVITATION => {
+            let req = if let Some(b) = body {
+                SendInvitationRequestV3::decode(b)?
+            } else {
+                SendInvitationRequestV3::default()
+            };
+            let opts = req.options.unwrap_or_default();
+            let Some(key) = channel_id_key(&opts.channel_id) else {
+                return Ok(vec![serialize_frame(&resp_header, None)?]);
+            };
+            let Some(game_account_id) = opts.target_game_account.as_ref().and_then(|g| g.id) else {
+                return Ok(vec![serialize_frame(&resp_header, None)?]);
+            };
+            let target_account: Option<i64> =
+                sqlx::query_scalar("SELECT account_id FROM game_accounts WHERE id = $1")
+                    .bind(game_account_id as i64)
+                    .fetch_optional(&state.db)
+                    .await?;
+            let Some(target_account) = target_account.map(|id| id as u64) else {
+                return Ok(vec![serialize_frame(&resp_header, None)?]);
+            };
+            let Some(ch) = state.channels.get(&key) else {
+                return Ok(vec![serialize_frame(&resp_header, None)?]);
+            };
+            let channel_desc = channel_description_from(ch.value());
+            drop(ch);
+            let id = state
+                .next_channel_invitation_id
+                .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+            let invitation = ChannelInvitation {
+                id: Some(id),
+                inviter: Some(channel_member_description(
+                    account_id,
+                    session.battle_tag.as_deref(),
+                )),
+                invitee: Some(channel_member_description(target_account, None)),
+                channel: Some(channel_desc),
+                slot: opts.slot,
+                creation_time: Some(now_secs()),
+                expiration_time: None,
+            };
+            state.channel_invitations.insert(
+                id,
+                ChannelInvitationRecord {
+                    from: account_id,
+                    to: target_account,
+                    invitation: invitation.clone(),
+                },
+            );
+            let channel_note = InvitationAddedNotification {
+                channel_id: opts.channel_id,
+                invitation: Some(invitation.clone()),
+                ..Default::default()
+            };
+            let target_note = ReceivedInvitationAddedNotificationV3 {
+                invitation: Some(invitation),
+                ..Default::default()
+            };
+            let mut frames = vec![serialize_frame(&resp_header, None)?];
+            frames.extend(channel_broadcast(
+                state,
+                &session.id,
+                key,
+                method_id::channel_listener::ON_INVITATION_ADDED,
+                &channel_note,
+            )?);
+            frames.extend(channel_membership_notify(
+                state,
+                &session.id,
+                target_account,
+                method_id::channel_membership_listener::ON_RECEIVED_INVITATION_ADDED,
+                &target_note,
+            )?);
+            Ok(frames)
+        }
+        method_id::channel::ACCEPT_INVITATION
+        | method_id::channel::DECLINE_INVITATION
+        | method_id::channel::REVOKE_INVITATION => {
+            let (channel_id, inv_id) = match method_id {
+                method_id::channel::ACCEPT_INVITATION => {
+                    let req = if let Some(b) = body {
+                        AcceptInvitationRequestV3::decode(b)?
+                    } else {
+                        AcceptInvitationRequestV3::default()
+                    };
+                    (req.channel_id, req.invitation_id.unwrap_or(0))
+                }
+                method_id::channel::DECLINE_INVITATION => {
+                    let req = if let Some(b) = body {
+                        DeclineInvitationRequestV2::decode(b)?
+                    } else {
+                        DeclineInvitationRequestV2::default()
+                    };
+                    (req.channel_id, req.invitation_id.unwrap_or(0))
+                }
+                _ => {
+                    let req = if let Some(b) = body {
+                        RevokeInvitationRequestV3::decode(b)?
+                    } else {
+                        RevokeInvitationRequestV3::default()
+                    };
+                    (req.channel_id, req.invitation_id.unwrap_or(0))
+                }
+            };
+            let Some(rec) = state
+                .channel_invitations
+                .get(&inv_id)
+                .map(|r| r.value().clone())
+            else {
+                return Ok(vec![serialize_frame(&resp_header, None)?]);
+            };
+            let authorized = match method_id {
+                method_id::channel::ACCEPT_INVITATION | method_id::channel::DECLINE_INVITATION => {
+                    rec.to == account_id
+                }
+                _ => rec.from == account_id,
+            };
+            if !authorized {
+                return Ok(vec![serialize_frame(&resp_header, None)?]);
+            }
+            state.channel_invitations.remove(&inv_id);
+            let key = rec
+                .invitation
+                .channel
+                .as_ref()
+                .and_then(|d| d.id.as_ref())
+                .and_then(|i| i.id);
+            let reason = match method_id {
+                method_id::channel::ACCEPT_INVITATION => 0,
+                method_id::channel::DECLINE_INVITATION => 1,
+                _ => 2,
+            };
+            let mut frames = vec![serialize_frame(&resp_header, None)?];
+            if method_id == method_id::channel::ACCEPT_INVITATION
+                && let Some(key) = key
+            {
+                let mut added = None;
+                if let Some(mut ch) = state.channels.get_mut(&key)
+                    && channel_member_by_account(ch.value(), rec.to).is_none()
+                {
+                    let member = Member {
+                        battle_tag: rec
+                            .invitation
+                            .invitee
+                            .as_ref()
+                            .and_then(|i| i.battle_tag.clone()),
+                        account_id: Some(rec.to),
+                        ..Default::default()
+                    };
+                    ch.member.push(member.clone());
+                    added = Some(member);
+                }
+                if let Some(member) = added {
+                    let note = MemberAddedNotification {
+                        channel_id,
+                        member: Some(member),
+                        ..Default::default()
+                    };
+                    frames.extend(channel_broadcast(
+                        state,
+                        &session.id,
+                        key,
+                        method_id::channel_listener::ON_MEMBER_ADDED,
+                        &note,
+                    )?);
+                }
+            }
+            if let Some(key) = key {
+                let note = InvitationRemovedNotification {
+                    channel_id,
+                    invitation_id: Some(inv_id),
+                    reason: Some(reason),
+                    ..Default::default()
+                };
+                frames.extend(channel_broadcast(
+                    state,
+                    &session.id,
+                    key,
+                    method_id::channel_listener::ON_INVITATION_REMOVED,
+                    &note,
+                )?);
+            }
+            let target_note = ReceivedInvitationRemovedNotificationV3 {
+                invitation_id: Some(inv_id),
+                reason: Some(reason),
+                ..Default::default()
+            };
+            frames.extend(channel_membership_notify(
+                state,
+                &session.id,
+                rec.to,
+                method_id::channel_membership_listener::ON_RECEIVED_INVITATION_REMOVED,
+                &target_note,
+            )?);
+            Ok(frames)
+        }
+        method_id::channel::SEND_SUGGESTION => {
+            let req = if let Some(b) = body {
+                SendSuggestionRequest::decode(b)?
+            } else {
+                SendSuggestionRequest::default()
+            };
+            let opts = req.options.unwrap_or_default();
+            let Some(key) = channel_id_key(&opts.channel_id) else {
+                return Ok(vec![serialize_frame(&resp_header, None)?]);
+            };
+            let target_account = if let Some(ga_id) =
+                opts.target_game_account.as_ref().and_then(|g| g.id)
+            {
+                sqlx::query_scalar::<_, i64>("SELECT account_id FROM game_accounts WHERE id = $1")
+                    .bind(ga_id as i64)
+                    .fetch_optional(&state.db)
+                    .await?
+                    .map(|id| id as u64)
+            } else {
+                None
+            };
+            let suggestion = Suggestion {
+                channel_id: opts.channel_id,
+                suggester: Some(channel_member_description(
+                    account_id,
+                    session.battle_tag.as_deref(),
+                )),
+                suggestee: target_account.map(|a| channel_member_description(a, None)),
+                creation_time: Some(now_secs()),
+            };
+            let note = SuggestionAddedNotification {
+                suggestion: Some(suggestion),
+                ..Default::default()
+            };
+            let mut frames = vec![serialize_frame(&resp_header, None)?];
+            frames.extend(channel_broadcast(
+                state,
+                &session.id,
+                key,
+                method_id::channel_listener::ON_SUGGESTION_ADDED,
+                &note,
+            )?);
+            Ok(frames)
+        }
+        method_id::channel::FIND_CHANNEL => Ok(vec![serialize_frame(&resp_header, None)?]),
         method_id::channel::GET_JOIN_VOICE_TOKEN => {
             let resp = GetJoinVoiceTokenResponse::default();
             Ok(vec![serialize_frame(
@@ -5005,25 +5967,6 @@ async fn handle_channel_service(
                 Some(&resp.encode_to_vec()),
             )?])
         }
-        method_id::channel::CREATE_CHANNEL
-        | method_id::channel::DISSOLVE_CHANNEL
-        | method_id::channel::FIND_CHANNEL
-        | method_id::channel::UNSUBSCRIBE
-        | method_id::channel::SET_ATTRIBUTE
-        | method_id::channel::SET_PRIVACY_LEVEL
-        | method_id::channel::SEND_MESSAGE
-        | method_id::channel::SET_TYPING_INDICATOR
-        | method_id::channel::JOIN
-        | method_id::channel::LEAVE
-        | method_id::channel::KICK
-        | method_id::channel::SET_MEMBER_ATTRIBUTE
-        | method_id::channel::ASSIGN_ROLE
-        | method_id::channel::UNASSIGN_ROLE
-        | method_id::channel::SEND_INVITATION
-        | method_id::channel::ACCEPT_INVITATION
-        | method_id::channel::DECLINE_INVITATION
-        | method_id::channel::REVOKE_INVITATION
-        | method_id::channel::SEND_SUGGESTION => Ok(vec![serialize_frame(&resp_header, None)?]),
         _ => {
             info!(
                 session_id = %session.id,
@@ -5035,11 +5978,8 @@ async fn handle_channel_service(
 }
 
 /// ChannelMembershipService v2 dispatch (`0x7E525E99`, G6).
-///
-/// No channel backend: Subscribe and GetState return an empty
-/// ChannelMembershipState; Unsubscribe acknowledges with NoData.
 async fn handle_channel_membership_service(
-    _state: &Arc<BgsState>,
+    state: &Arc<BgsState>,
     session: &mut BgsSession,
     header: &Header,
     method_id: u32,
@@ -5057,11 +5997,18 @@ async fn handle_channel_membership_service(
         status: Some(0),
         ..Default::default()
     };
+    let Some(account_id) = session._account_id else {
+        warn!(session_id = %session.id, "ChannelMembership request before authentication");
+        return Ok(Vec::new());
+    };
     let _ = body;
     match method_id {
         method_id::channel_membership::SUBSCRIBE => {
+            state
+                .channel_membership_subscriptions
+                .insert(session.id.clone(), ());
             let resp = SubscribeResponseV8 {
-                state: Some(ChannelMembershipState::default()),
+                state: Some(channel_membership_state(state, account_id)),
             };
             Ok(vec![serialize_frame(
                 &resp_header,
@@ -5069,8 +6016,13 @@ async fn handle_channel_membership_service(
             )?])
         }
         method_id::channel_membership::GET_STATE => {
+            let _req = if let Some(b) = body {
+                GetStateRequestV4::decode(b)?
+            } else {
+                GetStateRequestV4::default()
+            };
             let resp = GetStateResponseV4 {
-                state: Some(ChannelMembershipState::default()),
+                state: Some(channel_membership_state(state, account_id)),
             };
             Ok(vec![serialize_frame(
                 &resp_header,
@@ -5078,6 +6030,7 @@ async fn handle_channel_membership_service(
             )?])
         }
         method_id::channel_membership::UNSUBSCRIBE => {
+            state.channel_membership_subscriptions.remove(&session.id);
             Ok(vec![serialize_frame(&resp_header, None)?])
         }
         _ => {
@@ -6985,9 +7938,11 @@ mod tests {
     use prost::bytes::BytesMut;
     use tavern_bgs::{
         AcceptInvitationOptions, AcceptInvitationOptionsV2, AddRecentPlayersOptions, Attribute,
-        BlockPlayerOptions, ClearRecentPlayersOptions, InvitationParams, PresenceFieldUpdate,
-        RecentPlayerOptions, Report, SendInvitationOptionsV2, SendNotificationOptions,
-        SendWhisperOptions, SubscribeRequest, UnblockPlayerOptions, Variant, VariantV2, variant_v2,
+        AttributeAssignment, BlockPlayerOptions, ClearRecentPlayersOptions, CreateChannelOptions,
+        CreateMemberOptions, InvitationParams, PresenceFieldUpdate, RecentPlayerOptions, Report,
+        RoleAssignment, SendInvitationOptionsV2, SendMessageOptions, SendNotificationOptions,
+        SendSuggestionOptions, SendWhisperOptions, SubscribeRequest, UnblockPlayerOptions,
+        UniqueChannelType, Variant, VariantV2, variant_v2,
     };
 
     /// v2 queue update: AUTHENTICATION_LISTENER_V2 / method 2, body is
@@ -7108,6 +8063,13 @@ mod tests {
             diag_vars: dashmap::DashMap::new(),
             recent_players: dashmap::DashMap::new(),
             recent_players_subscriptions: dashmap::DashMap::new(),
+            channels: dashmap::DashMap::new(),
+            channel_messages: dashmap::DashMap::new(),
+            channel_subscriptions: dashmap::DashMap::new(),
+            channel_membership_subscriptions: dashmap::DashMap::new(),
+            channel_invitations: dashmap::DashMap::new(),
+            next_channel_id: std::sync::atomic::AtomicU32::new(1),
+            next_channel_invitation_id: std::sync::atomic::AtomicU64::new(1),
             realm_ip: "127.0.0.1".to_string(),
             realm_port: 8085,
             web_login_base_url: "http://127.0.0.1:8080".to_string(),
@@ -9534,13 +10496,12 @@ mod tests {
             .unwrap();
         assert!(frames.is_empty());
     }
-    /// Channel v2 and ChannelMembership v2 acknowledgements plus listener
-    /// hashes ignored on inbound frames.
+    /// Channel v2 + ChannelMembership v2: create channel, subscribe, join,
+    /// send message, typing/attribute/privacy/member/role/suggestion
+    /// notifications, leave, dissolve, membership state.
     #[tokio::test]
     async fn channel_and_channel_membership_flow() {
-        let state = session_test_state();
-        let mut session = BgsSession::new("sess-chan".to_string(), Transport::WebSocket);
-        session._account_id = Some(42);
+        let (state, mut a, mut b, _b_rx) = friends_state_with_sessions();
         let chan_header = |method: u32| Header {
             service_id: 1,
             method_id: Some(method),
@@ -9549,24 +10510,98 @@ mod tests {
             is_response: Some(false),
             ..Default::default()
         };
+        let membership_header = |method: u32| Header {
+            service_id: 1,
+            method_id: Some(method),
+            token: 0,
+            service_hash: Some(service_hash::CHANNEL_MEMBERSHIP_SERVICE_V2),
+            is_response: Some(false),
+            ..Default::default()
+        };
 
+        // Both subscribe to ChannelMembershipListener.
+        for s in [&mut a, &mut b] {
+            let frames = handle_channel_membership_service(
+                &state,
+                s,
+                &membership_header(method_id::channel_membership::SUBSCRIBE),
+                method_id::channel_membership::SUBSCRIBE,
+                None,
+            )
+            .await
+            .unwrap();
+            let mut buf = BytesMut::from(frames[0].as_ref());
+            let parsed = parse_frame(&mut buf).unwrap().unwrap();
+            let resp =
+                SubscribeResponseV8::decode(parsed.body.unwrap_or_default()).unwrap_or_default();
+            assert!(resp.state.unwrap().description.is_empty());
+        }
+
+        // A creates a channel; A (subscribed) gets OnChannelAdded.
+        let create = CreateChannelRequest {
+            options: Some(CreateChannelOptions {
+                r#type: Some(UniqueChannelType {
+                    program: Some(0x576f57),
+                    channel_type: Some("chat".to_string()),
+                }),
+                name: Some("Test".to_string()),
+                privacy_level: Some(3),
+                attribute: vec![],
+                member: Some(CreateMemberOptions::default()),
+            }),
+            ..Default::default()
+        };
         let frames = handle_channel_service(
             &state,
-            &mut session,
+            &mut a,
+            &chan_header(method_id::channel::CREATE_CHANNEL),
+            method_id::channel::CREATE_CHANNEL,
+            Some(&create.encode_to_vec()),
+        )
+        .await
+        .unwrap();
+        assert_eq!(frames.len(), 2, "NoData response + OnChannelAdded");
+        let mut buf = BytesMut::from(frames[1].as_ref());
+        let parsed = parse_frame(&mut buf).unwrap().unwrap();
+        assert_eq!(
+            parsed.header.service_hash,
+            Some(service_hash::CHANNEL_MEMBERSHIP_LISTENER_V2)
+        );
+        assert_eq!(
+            parsed.header.method_id,
+            Some(method_id::channel_membership_listener::ON_CHANNEL_ADDED)
+        );
+        let note = ChannelAddedNotification::decode(parsed.body.unwrap()).unwrap();
+        let membership = note.membership.unwrap();
+        assert_eq!(membership.name.as_deref(), Some("Test"));
+        let channel_id = membership.id.unwrap();
+        let channel_key = channel_id.id.unwrap();
+
+        // GetChannel returns the created channel with A as member.
+        let req = GetChannelRequest {
+            channel_id: Some(channel_id),
+            ..Default::default()
+        };
+        let frames = handle_channel_service(
+            &state,
+            &mut a,
             &chan_header(method_id::channel::GET_CHANNEL),
             method_id::channel::GET_CHANNEL,
-            None,
+            Some(&req.encode_to_vec()),
         )
         .await
         .unwrap();
         let mut buf = BytesMut::from(frames[0].as_ref());
         let parsed = parse_frame(&mut buf).unwrap().unwrap();
-        let resp = GetChannelResponse::decode(parsed.body.unwrap_or_default()).unwrap_or_default();
-        assert!(resp.channel.is_none());
+        let resp = GetChannelResponse::decode(parsed.body.unwrap()).unwrap();
+        let channel = resp.channel.unwrap();
+        assert_eq!(channel.member.len(), 1);
+        assert_eq!(channel.member[0].account_id, Some(42));
 
+        // GetPublicChannelTypes lists the unique channel type.
         let frames = handle_channel_service(
             &state,
-            &mut session,
+            &mut a,
             &chan_header(method_id::channel::GET_PUBLIC_CHANNEL_TYPES),
             method_id::channel::GET_PUBLIC_CHANNEL_TYPES,
             None,
@@ -9575,27 +10610,321 @@ mod tests {
         .unwrap();
         let mut buf = BytesMut::from(frames[0].as_ref());
         let parsed = parse_frame(&mut buf).unwrap().unwrap();
-        let resp = GetPublicChannelTypesResponse::decode(parsed.body.unwrap_or_default())
-            .unwrap_or_default();
-        assert!(resp.channel.is_empty());
+        let resp = GetPublicChannelTypesResponse::decode(parsed.body.unwrap()).unwrap();
+        assert_eq!(resp.channel.len(), 1);
 
+        // A subscribes to the channel.
+        let req = SubscribeRequestV6 {
+            channel_id: Some(channel_id),
+            ..Default::default()
+        };
         let frames = handle_channel_service(
             &state,
-            &mut session,
+            &mut a,
             &chan_header(method_id::channel::SUBSCRIBE),
             method_id::channel::SUBSCRIBE,
+            Some(&req.encode_to_vec()),
+        )
+        .await
+        .unwrap();
+        let mut buf = BytesMut::from(frames[0].as_ref());
+        let parsed = parse_frame(&mut buf).unwrap().unwrap();
+        let resp = SubscribeResponseV7::decode(parsed.body.unwrap()).unwrap();
+        assert!(resp.channel.is_some());
+
+        // B joins; membership state now lists the channel for B.
+        let join = JoinRequest {
+            channel_id: Some(channel_id),
+            member: Some(CreateMemberOptions::default()),
+            ..Default::default()
+        };
+        handle_channel_service(
+            &state,
+            &mut b,
+            &chan_header(method_id::channel::JOIN),
+            method_id::channel::JOIN,
+            Some(&join.encode_to_vec()),
+        )
+        .await
+        .unwrap();
+        let frames = handle_channel_membership_service(
+            &state,
+            &mut b,
+            &membership_header(method_id::channel_membership::GET_STATE),
+            method_id::channel_membership::GET_STATE,
+            Some(&GetStateRequestV4::default().encode_to_vec()),
+        )
+        .await
+        .unwrap();
+        let mut buf = BytesMut::from(frames[0].as_ref());
+        let parsed = parse_frame(&mut buf).unwrap().unwrap();
+        let resp = GetStateResponseV4::decode(parsed.body.unwrap()).unwrap();
+        let st = resp.state.unwrap();
+        assert_eq!(st.description.len(), 1);
+        assert_eq!(st.description[0].member_count, Some(2));
+
+        // A sends a message; A's subscription returns OnSendMessage.
+        let send = SendMessageRequest {
+            channel_id: Some(channel_id),
+            options: Some(SendMessageOptions {
+                content: Some("hello".to_string()),
+                attribute: vec![],
+            }),
+            ..Default::default()
+        };
+        let frames = handle_channel_service(
+            &state,
+            &mut a,
+            &chan_header(method_id::channel::SEND_MESSAGE),
+            method_id::channel::SEND_MESSAGE,
+            Some(&send.encode_to_vec()),
+        )
+        .await
+        .unwrap();
+        assert_eq!(frames.len(), 2);
+        let mut buf = BytesMut::from(frames[1].as_ref());
+        let parsed = parse_frame(&mut buf).unwrap().unwrap();
+        assert_eq!(
+            parsed.header.service_hash,
+            Some(service_hash::CHANNEL_LISTENER_V2)
+        );
+        assert_eq!(
+            parsed.header.method_id,
+            Some(method_id::channel_listener::ON_SEND_MESSAGE)
+        );
+        let note = SendMessageNotification::decode(parsed.body.unwrap()).unwrap();
+        assert_eq!(note.message.unwrap().content.as_deref(), Some("hello"));
+        assert_eq!(state.channel_messages.get(&channel_key).unwrap().len(), 1);
+
+        // Typing indicator push.
+        let typing = SetTypingIndicatorRequestV2 {
+            channel_id: Some(channel_id),
+            action: Some(0),
+            ..Default::default()
+        };
+        let frames = handle_channel_service(
+            &state,
+            &mut a,
+            &chan_header(method_id::channel::SET_TYPING_INDICATOR),
+            method_id::channel::SET_TYPING_INDICATOR,
+            Some(&typing.encode_to_vec()),
+        )
+        .await
+        .unwrap();
+        assert!(
+            frame_methods(&frames)
+                .contains(&Some(method_id::channel_listener::ON_TYPING_INDICATOR))
+        );
+
+        // SetAttribute + SetPrivacyLevel mutate the channel and push.
+        let attr = SetAttributeRequest {
+            channel_id: Some(channel_id),
+            attribute: vec![AttributeV2 {
+                name: Some("k".to_string()),
+                value: None,
+            }],
+            ..Default::default()
+        };
+        let frames = handle_channel_service(
+            &state,
+            &mut a,
+            &chan_header(method_id::channel::SET_ATTRIBUTE),
+            method_id::channel::SET_ATTRIBUTE,
+            Some(&attr.encode_to_vec()),
+        )
+        .await
+        .unwrap();
+        assert!(
+            frame_methods(&frames)
+                .contains(&Some(method_id::channel_listener::ON_ATTRIBUTE_CHANGED))
+        );
+        let privacy = SetPrivacyLevelRequest {
+            channel_id: Some(channel_id),
+            privacy_level: Some(4),
+            ..Default::default()
+        };
+        let frames = handle_channel_service(
+            &state,
+            &mut a,
+            &chan_header(method_id::channel::SET_PRIVACY_LEVEL),
+            method_id::channel::SET_PRIVACY_LEVEL,
+            Some(&privacy.encode_to_vec()),
+        )
+        .await
+        .unwrap();
+        assert!(
+            frame_methods(&frames)
+                .contains(&Some(method_id::channel_listener::ON_PRIVACY_LEVEL_CHANGED))
+        );
+        let req = GetChannelRequest {
+            channel_id: Some(channel_id),
+            ..Default::default()
+        };
+        let frames = handle_channel_service(
+            &state,
+            &mut a,
+            &chan_header(method_id::channel::GET_CHANNEL),
+            method_id::channel::GET_CHANNEL,
+            Some(&req.encode_to_vec()),
+        )
+        .await
+        .unwrap();
+        let mut buf = BytesMut::from(frames[0].as_ref());
+        let parsed = parse_frame(&mut buf).unwrap().unwrap();
+        let resp = GetChannelResponse::decode(parsed.body.unwrap()).unwrap();
+        let channel = resp.channel.unwrap();
+        assert_eq!(channel.privacy_level, Some(4));
+        assert_eq!(channel.attribute.len(), 1);
+
+        // Member attribute + role changes.
+        let ma = SetMemberAttributeRequest {
+            channel_id: Some(channel_id),
+            assignment: Some(AttributeAssignment {
+                attribute: vec![AttributeV2 {
+                    name: Some("rank".to_string()),
+                    value: None,
+                }],
+                ..Default::default()
+            }),
+            ..Default::default()
+        };
+        let frames = handle_channel_service(
+            &state,
+            &mut a,
+            &chan_header(method_id::channel::SET_MEMBER_ATTRIBUTE),
+            method_id::channel::SET_MEMBER_ATTRIBUTE,
+            Some(&ma.encode_to_vec()),
+        )
+        .await
+        .unwrap();
+        assert!(frame_methods(&frames).contains(&Some(
+            method_id::channel_listener::ON_MEMBER_ATTRIBUTE_CHANGED
+        )));
+        let assign = AssignRoleRequest {
+            channel_id: Some(channel_id),
+            assignment: Some(RoleAssignment {
+                role: vec![5],
+                ..Default::default()
+            }),
+            ..Default::default()
+        };
+        let frames = handle_channel_service(
+            &state,
+            &mut a,
+            &chan_header(method_id::channel::ASSIGN_ROLE),
+            method_id::channel::ASSIGN_ROLE,
+            Some(&assign.encode_to_vec()),
+        )
+        .await
+        .unwrap();
+        assert!(
+            frame_methods(&frames)
+                .contains(&Some(method_id::channel_listener::ON_MEMBER_ROLE_CHANGED))
+        );
+        let unassign = UnassignRoleRequest {
+            channel_id: Some(channel_id),
+            assignment: Some(RoleAssignment {
+                role: vec![5],
+                ..Default::default()
+            }),
+            ..Default::default()
+        };
+        handle_channel_service(
+            &state,
+            &mut a,
+            &chan_header(method_id::channel::UNASSIGN_ROLE),
+            method_id::channel::UNASSIGN_ROLE,
+            Some(&unassign.encode_to_vec()),
+        )
+        .await
+        .unwrap();
+
+        // Suggestion notification.
+        let suggestion = SendSuggestionRequest {
+            options: Some(SendSuggestionOptions {
+                channel_id: Some(channel_id),
+                ..Default::default()
+            }),
+            ..Default::default()
+        };
+        let frames = handle_channel_service(
+            &state,
+            &mut a,
+            &chan_header(method_id::channel::SEND_SUGGESTION),
+            method_id::channel::SEND_SUGGESTION,
+            Some(&suggestion.encode_to_vec()),
+        )
+        .await
+        .unwrap();
+        assert!(
+            frame_methods(&frames)
+                .contains(&Some(method_id::channel_listener::ON_SUGGESTION_ADDED))
+        );
+
+        // B leaves; membership state is empty for B, channel still has A.
+        let leave = LeaveRequest {
+            channel_id: Some(channel_id),
+            ..Default::default()
+        };
+        handle_channel_service(
+            &state,
+            &mut b,
+            &chan_header(method_id::channel::LEAVE),
+            method_id::channel::LEAVE,
+            Some(&leave.encode_to_vec()),
+        )
+        .await
+        .unwrap();
+        let frames = handle_channel_membership_service(
+            &state,
+            &mut b,
+            &membership_header(method_id::channel_membership::GET_STATE),
+            method_id::channel_membership::GET_STATE,
             None,
         )
         .await
         .unwrap();
         let mut buf = BytesMut::from(frames[0].as_ref());
         let parsed = parse_frame(&mut buf).unwrap().unwrap();
-        let resp = SubscribeResponseV7::decode(parsed.body.unwrap_or_default()).unwrap_or_default();
-        assert!(resp.channel.is_none());
+        let resp = GetStateResponseV4::decode(parsed.body.unwrap()).unwrap();
+        assert!(resp.state.unwrap().description.is_empty());
 
+        // A dissolves the channel; A's membership state empties.
+        let dissolve = DissolveChannelRequest {
+            channel_id: Some(channel_id),
+            ..Default::default()
+        };
         let frames = handle_channel_service(
             &state,
-            &mut session,
+            &mut a,
+            &chan_header(method_id::channel::DISSOLVE_CHANNEL),
+            method_id::channel::DISSOLVE_CHANNEL,
+            Some(&dissolve.encode_to_vec()),
+        )
+        .await
+        .unwrap();
+        assert!(frame_methods(&frames).contains(&Some(
+            method_id::channel_membership_listener::ON_CHANNEL_REMOVED
+        )));
+        let frames = handle_channel_membership_service(
+            &state,
+            &mut a,
+            &membership_header(method_id::channel_membership::GET_STATE),
+            method_id::channel_membership::GET_STATE,
+            None,
+        )
+        .await
+        .unwrap();
+        let mut buf = BytesMut::from(frames[0].as_ref());
+        let parsed = parse_frame(&mut buf).unwrap().unwrap();
+        let resp = GetStateResponseV4::decode(parsed.body.unwrap()).unwrap();
+        assert!(resp.state.unwrap().description.is_empty());
+
+        // GetJoinVoiceToken still returns an empty response; listener hashes
+        // ignore inbound frames.
+        let frames = handle_channel_service(
+            &state,
+            &mut a,
             &chan_header(method_id::channel::GET_JOIN_VOICE_TOKEN),
             method_id::channel::GET_JOIN_VOICE_TOKEN,
             None,
@@ -9608,76 +10937,9 @@ mod tests {
             GetJoinVoiceTokenResponse::decode(parsed.body.unwrap_or_default()).unwrap_or_default();
         assert!(resp.credentials.is_none());
 
-        for method in [
-            method_id::channel::CREATE_CHANNEL,
-            method_id::channel::DISSOLVE_CHANNEL,
-            method_id::channel::FIND_CHANNEL,
-            method_id::channel::UNSUBSCRIBE,
-            method_id::channel::SET_ATTRIBUTE,
-            method_id::channel::SET_PRIVACY_LEVEL,
-            method_id::channel::SEND_MESSAGE,
-            method_id::channel::SET_TYPING_INDICATOR,
-            method_id::channel::JOIN,
-            method_id::channel::LEAVE,
-            method_id::channel::KICK,
-            method_id::channel::SET_MEMBER_ATTRIBUTE,
-            method_id::channel::ASSIGN_ROLE,
-            method_id::channel::UNASSIGN_ROLE,
-            method_id::channel::SEND_INVITATION,
-            method_id::channel::ACCEPT_INVITATION,
-            method_id::channel::DECLINE_INVITATION,
-            method_id::channel::REVOKE_INVITATION,
-            method_id::channel::SEND_SUGGESTION,
-        ] {
-            let frames =
-                handle_channel_service(&state, &mut session, &chan_header(method), method, None)
-                    .await
-                    .unwrap();
-            assert_eq!(frames.len(), 1);
-            let mut buf = BytesMut::from(frames[0].as_ref());
-            let parsed = parse_frame(&mut buf).unwrap().unwrap();
-            assert!(parsed.body.is_none());
-        }
-
-        let membership_header = |method: u32| Header {
-            service_id: 1,
-            method_id: Some(method),
-            token: 0,
-            service_hash: Some(service_hash::CHANNEL_MEMBERSHIP_SERVICE_V2),
-            is_response: Some(false),
-            ..Default::default()
-        };
         let frames = handle_channel_membership_service(
             &state,
-            &mut session,
-            &membership_header(method_id::channel_membership::SUBSCRIBE),
-            method_id::channel_membership::SUBSCRIBE,
-            None,
-        )
-        .await
-        .unwrap();
-        let mut buf = BytesMut::from(frames[0].as_ref());
-        let parsed = parse_frame(&mut buf).unwrap().unwrap();
-        let resp = SubscribeResponseV8::decode(parsed.body.unwrap_or_default()).unwrap_or_default();
-        assert!(resp.state.unwrap().description.is_empty());
-
-        let frames = handle_channel_membership_service(
-            &state,
-            &mut session,
-            &membership_header(method_id::channel_membership::GET_STATE),
-            method_id::channel_membership::GET_STATE,
-            None,
-        )
-        .await
-        .unwrap();
-        let mut buf = BytesMut::from(frames[0].as_ref());
-        let parsed = parse_frame(&mut buf).unwrap().unwrap();
-        let resp = GetStateResponseV4::decode(parsed.body.unwrap_or_default()).unwrap_or_default();
-        assert!(resp.state.unwrap().invitation.is_empty());
-
-        let frames = handle_channel_membership_service(
-            &state,
-            &mut session,
+            &mut a,
             &membership_header(method_id::channel_membership::UNSUBSCRIBE),
             method_id::channel_membership::UNSUBSCRIBE,
             None,
@@ -9706,12 +10968,11 @@ mod tests {
                 is_response: Some(false),
                 ..Default::default()
             };
-            let frames = dispatch_frame(&state, &mut session, &header, None)
-                .await
-                .unwrap();
+            let frames = dispatch_frame(&state, &mut a, &header, None).await.unwrap();
             assert!(frames.is_empty());
         }
     }
+
     /// Connection Bind (2) returns an empty BindResponse; Encrypt (6)
     /// returns NoData.
     #[tokio::test]

@@ -188,7 +188,8 @@ table (only code references to `.proto` names).
   (no Facebook integration), RecentPlayersService + RecentPlayersListener,
   ClubMembershipService + ClubMembershipListener (empty state, no club
   backend), ChannelService/ChannelListener + ChannelMembershipService/
-  ChannelMembershipListener (empty responses, no channel backend),
+  ChannelMembershipListener (in-memory channels, members, messages,
+  invitations, roles/suggestions, listener pushes),
   Resources (`GetTitleIcons` empty list and `GetContentHandle` empty
   `ContentHandle`),
   ChallengeNotify/AccountNotify (logged/ignored).

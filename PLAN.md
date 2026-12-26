@@ -111,7 +111,7 @@ as the items below land.
 | GameUtilities other methods | 1.14+: Register/UnregisterUtilities keyed to v1 hash with 1.14.0 shapes (`UnregisterUtilities` is NO_RESPONSE); `GetAllValuesForAttribute` (10) handled, empty list | `GetAllValuesForAttribute` (2) handled, empty list | same |
 | Session service | n/a | n/a | create/restore/destroy + methods 4-6 implemented on bna 2.50.6 schemas; `OnSessionCreated`/`OnSessionDestroyed` pushes on `0xBCA72135`; clean destroy (D2 step 5) capture-pending |
 | Queue pushes | done (methods 12/13) | v2 shapes implemented (`LogonQueueUpdateNotification` on method 2, NoData end on method 3, dialect listener hash); admission policy undecided (no opt-in bit in `LogonRequestV2`), capture-unverified | same shared path |
-| BGS services (all 46) | Presence/Friends/Report v1/v2-legacy/UserManager/ClubMembership v1 implemented (in-memory or empty-state) | Presence/Friends/Whisper/Notification/BlockList/Report v3/ClubMembership implemented | all 32 G6 BGS services have handlers or push senders (channel v2, club membership, voice, sns, recent players, diag, publication, session); behavioral depth remains in E4 |
+| BGS services (all 46) | Presence/Friends/Report v1/v2-legacy/UserManager/ClubMembership v1 implemented (in-memory or empty-state) | Presence/Friends/Whisper/Notification/BlockList/Report v3/ClubMembership implemented | all 32 G6 BGS services have handlers or push senders; channel v2 has an in-memory backend + listener pushes; other desktop-only services remain empty-state/acknowledgements |
 
 ## A. v2 game client: remaining work (P0)
 
@@ -858,9 +858,10 @@ in `docs/bgs-service-map.md`. Suggested order:
    for mutations, `ChannelListener` (`0x1AE52686`) inbound ignored;
    `ChannelMembershipService` (`0x7E525E99`) 1-3 return empty
    ChannelMembershipState/NoData, `ChannelMembershipListener` (`0x018007BE`)
-   inbound ignored (no channel backend or outgoing pushes). Full
-   club/channel message coverage beyond the service closures remains part
-   of E2.
+   initial handlers returned empty responses; in-memory channel/member/
+   message/invitation/role/suggestion state and listener pushes landed in
+   the E4 behavioral-depth slice. Full club/channel message coverage
+   beyond the service closures landed in E2.
 5. ~~Close method-level gaps in implemented services~~ **landed
    2026-12-26**: ConnectionService Bind (2) returns an empty BindResponse
    and Encrypt (6) returns NoData (`EncryptRequest` added); Resources
@@ -876,11 +877,15 @@ and storage per service before implementing.
 ### E4. Desktop app (bna) service parity
 
 - All 32 G6 BGS services: every service now has a Tavern handler or
-  push sender (E1-E3); the desktop-only services return empty/default
-  state where no desktop backend exists (channel v2 x4, club membership,
-  voice, social network, recent players, diag, publication). Session
-  game-time/queue listener pushes (methods 4/5/6) are already defined.
-  Remaining desktop work is behavioral depth, not service coverage.
+  push sender (E1-E3); **Channel v2 behavioral depth landed 2026-12-26**:
+  in-memory channels keyed by ChannelId.id, members, messages, channel
+  and membership subscriptions, invitations, roles, member attributes,
+  suggestions; ChannelListener/ChannelMembershipListener pushes; disconnect
+  cleanup extended. Other desktop-only services still return empty/default
+  state where no backend/provider exists (club membership, voice, social
+  network, recent players, diag, publication). Session game-time/queue
+  listener pushes (methods 4/5/6) are already defined. Remaining desktop
+  work is behavioral depth, not service coverage.
 - `bna.rpc` internal services (18 services, integer service ids /
   `RpcMessage` envelope; management `bna-rpc-internal-services.md`) are
   local UI/core IPC — **out of scope** per the scope rule above.
