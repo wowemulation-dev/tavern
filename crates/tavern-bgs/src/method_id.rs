@@ -90,6 +90,14 @@ pub mod game_utilities {
     pub const PROCESS_TASK: u32 = 1;
     pub const GET_PLAYER_VARIABLES: u32 = 3;
     pub const GET_ACHIEVEMENTS_FILE: u32 = 9;
+    /// v1 only, 1.14.0+ (40618 descriptor).
+    pub const GET_ALL_VALUES_FOR_ATTRIBUTE: u32 = 10;
+    /// v1 only, 1.14.0+ (40618 descriptor).
     pub const REGISTER_UTILITIES: u32 = 11;
+    /// v1 only, 1.14.0+ (40618 descriptor); returns NO_RESPONSE.
     pub const UNREGISTER_UTILITIES: u32 = 12;
+    /// v2 GameUtilities (0x5DBB51C2) has exactly ProcessTask (1) and
+    /// GetAllValuesForAttribute (2) — verified in the 1.15.9.69722
+    /// game_utilities_service.proto.
+    pub const GET_ALL_VALUES_FOR_ATTRIBUTE_V2: u32 = 2;
 }

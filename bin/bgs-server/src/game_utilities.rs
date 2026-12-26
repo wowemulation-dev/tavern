@@ -43,6 +43,7 @@ use tavern_bgs::{
 };
 use tracing::{info, warn};
 
+use super::Dialect;
 use prost::bytes::Bytes;
 
 /// The single realm tavern advertises. Encoded as
@@ -94,7 +95,8 @@ pub async fn handle_process_task(
     let sid = &session.id;
     let request = ProcessTaskRequest::decode(body)?;
 
-    let (command_name, realm_address) = extract_command_v2(&request.attribute, sid);
+    let (command_name, realm_address) =
+        extract_command_v2(&request.attribute, &request.payload, sid);
     let attrs = handle_command(command_name.as_deref(), realm_address, session, state)?;
 
     let response = ProcessTaskResponse {
@@ -125,14 +127,21 @@ fn extract_command_v1(attributes: &[Attribute], sid: &str) -> (Option<String>, O
 }
 
 /// Find the first `Command_*_v1` attribute in a v2 `ProcessTaskRequest`
-/// and the `Param_RealmAddress` value (if present).
-fn extract_command_v2(attributes: &[AttributeV2], sid: &str) -> (Option<String>, Option<u64>) {
-    let command = attributes
-        .iter()
+/// and the `Param_RealmAddress` value (if present). The 1.15.9 descriptor
+/// carries two attribute lists (`attribute` = 1, `payload` = 2); whether
+/// realm commands arrive in one or the other is capture-unverified, so
+/// both are searched (`attribute` first).
+fn extract_command_v2(
+    attributes: &[AttributeV2],
+    payload: &[AttributeV2],
+    sid: &str,
+) -> (Option<String>, Option<u64>) {
+    let mut all = attributes.iter().chain(payload.iter());
+    let command = all
+        .clone()
         .find(|a| a.name.as_deref().is_some_and(|n| n.starts_with("Command_")))
         .and_then(|a| a.name.clone());
-    let realm_address = attributes
-        .iter()
+    let realm_address = all
         .find(|a| a.name.as_deref() == Some("Param_RealmAddress"))
         .and_then(|a| a.value.as_ref().and_then(|v| v.uint_value));
     log_command(command.as_deref(), sid);
@@ -192,13 +201,14 @@ fn handle_command(
 /// (`wowRealmAddress`, `cfgTimezonesID`, `version.versionBuild`, `name`, …)
 /// — the client deserializes with protoc-gen-json field-name matching
 /// (realmlist-flow.md; reference RealmList.proto). The realm version is
-/// served per client build: 1.14.0/40618 clients get the 1.14.0 version
-/// tuple, 1.15.9 and 1.60.1 get their own, everything else the 1.13.2 one,
-/// so the realm never shows a version mismatch.
+/// served per client build from the verified tuple table in
+/// `realm_version`; unknown builds warn and fall back (never a 1.13.2
+/// tuple for a v2 client), so the realm never shows a version mismatch.
 fn handle_realm_list(session: &super::BgsSession) -> anyhow::Result<Vec<(String, AttrValue)>> {
     info!(session_id = %session.id, "RealmListRequest");
 
-    let (major, minor, revision, build) = realm_version(session.build);
+    let (major, minor, revision, build) =
+        realm_version(session.build, session.dialect.unwrap_or(Dialect::V1Game));
 
     let realm_list_json = serde_json::json!({
         "updates": [{
@@ -356,17 +366,52 @@ fn to_variant_v2(value: AttrValue) -> VariantV2 {
 
 /// Version tuple for the advertised realm, per client build.
 ///
-/// 1.14.0/40618 is a Shadowlands rebase (1/14/0/40618); 1.15.9/69722 and
-/// 1.60.1/70245 get their own tuples; every other build gets the 1.13.2
-/// tuple with the client's own build number so the realm never shows a
-/// version mismatch.
-fn realm_version(build: Option<i32>) -> (u32, u32, u32, u32) {
+/// Exact tuples for descriptor-verified builds: the build map
+/// (`management/.../build-map/classic-build-map.csv`) and the
+/// protobuf-decompiler output directory names. Unknown builds log a warning
+/// and fall back: v1 keeps the 1.13.2 tuple (the v1 wire dialect is
+/// identical across 1.13.0-1.15.8); v2 never receives a 1.13.2 tuple — an
+/// unknown v2 build is assumed to be the current Forever line (1.60.1).
+fn realm_version(build: Option<i32>, dialect: Dialect) -> (u32, u32, u32, u32) {
+    let Some(build) = build else {
+        warn!("realm list without client build — serving the 1.13.2 tuple");
+        return (1, 13, 2, 31650);
+    };
+    let b = build as u32;
     match build {
-        Some(40618) => (1, 14, 0, 40618),
-        Some(69722) => (1, 15, 9, 69722),
-        Some(70245) => (1, 60, 1, 70245),
-        Some(b) => (1, 13, 2, b as u32),
-        None => (1, 13, 2, 31650),
+        // v1 game client line (1.13.0-1.15.8, 2.5.3, 3.4.3, 4.4.2, 5.5.3).
+        31650 | 32600 => (1, 13, 2, b),
+        33526 => (1, 13, 3, b),
+        34835 => (1, 13, 4, b),
+        36325 => (1, 13, 5, b),
+        37497 => (1, 13, 6, b),
+        39692 => (1, 13, 7, b),
+        40618 => (1, 14, 0, b),
+        41794 | 42032 => (1, 14, 1, b),
+        42597 => (1, 14, 2, b),
+        49821 => (1, 14, 3, b),
+        51829 => (1, 14, 4, b),
+        52186 => (1, 15, 0, b),
+        53181 => (1, 15, 1, b),
+        55140 => (1, 15, 2, b),
+        55515 => (1, 15, 3, b),
+        64272 => (1, 15, 8, b),
+        42328 => (2, 5, 3, b),
+        53788 => (3, 4, 3, b),
+        60895 => (4, 4, 2, b),
+        66290 => (5, 5, 3, b),
+        // v2 game client line (1.15.9+, 1.60.1.x, 5.5.4+).
+        69722 => (1, 15, 9, b),
+        70009 | 70170 | 70245 | 70707 => (1, 60, 1, b),
+        70032 => (5, 5, 4, b),
+        _ => {
+            warn!(build, "unknown client build — deriving realm tuple");
+            if dialect.is_v2() {
+                (1, 60, 1, b)
+            } else {
+                (1, 13, 2, b)
+            }
+        }
     }
 }
 
@@ -473,12 +518,73 @@ mod tests {
 
     #[test]
     fn realm_version_maps_builds() {
-        assert_eq!(realm_version(Some(31650)), (1, 13, 2, 31650));
-        assert_eq!(realm_version(Some(40618)), (1, 14, 0, 40618));
-        assert_eq!(realm_version(Some(69722)), (1, 15, 9, 69722));
-        assert_eq!(realm_version(Some(70245)), (1, 60, 1, 70245));
-        assert_eq!(realm_version(Some(12345)), (1, 13, 2, 12345));
-        assert_eq!(realm_version(None), (1, 13, 2, 31650));
+        // Descriptor-verified tuples (build map + decompiler outputs).
+        assert_eq!(
+            realm_version(Some(31650), Dialect::V1Game),
+            (1, 13, 2, 31650)
+        );
+        assert_eq!(
+            realm_version(Some(40618), Dialect::V1Game),
+            (1, 14, 0, 40618)
+        );
+        assert_eq!(
+            realm_version(Some(51829), Dialect::V1Game),
+            (1, 14, 4, 51829)
+        );
+        assert_eq!(
+            realm_version(Some(64272), Dialect::V1Game),
+            (1, 15, 8, 64272)
+        );
+        assert_eq!(
+            realm_version(Some(42328), Dialect::V1Game),
+            (2, 5, 3, 42328)
+        );
+        assert_eq!(
+            realm_version(Some(66290), Dialect::V1Game),
+            (5, 5, 3, 66290)
+        );
+        assert_eq!(
+            realm_version(Some(69722), Dialect::V2Game),
+            (1, 15, 9, 69722)
+        );
+        assert_eq!(
+            realm_version(Some(70245), Dialect::V2Game),
+            (1, 60, 1, 70245)
+        );
+        assert_eq!(
+            realm_version(Some(70032), Dialect::V2Game),
+            (5, 5, 4, 70032)
+        );
+        // Unknown builds warn and fall back; v2 never gets the 1.13.2 tuple.
+        assert_eq!(
+            realm_version(Some(12345), Dialect::V1Game),
+            (1, 13, 2, 12345)
+        );
+        assert_eq!(
+            realm_version(Some(12345), Dialect::V2Game),
+            (1, 60, 1, 12345)
+        );
+        assert_eq!(realm_version(None, Dialect::V1Game), (1, 13, 2, 31650));
+    }
+
+    #[test]
+    fn extract_command_v2_searches_both_lists() {
+        // The 1.15.9 descriptor carries `attribute` = 1 and `payload` = 2;
+        // realm commands may arrive in either, so both are searched.
+        let command = AttributeV2 {
+            name: Some("Command_RealmListRequest_v1".to_string()),
+            value: None,
+        };
+        let address = AttributeV2 {
+            name: Some("Param_RealmAddress".to_string()),
+            value: Some(VariantV2 {
+                uint_value: Some(u64::from(REALM_ID)),
+                ..Default::default()
+            }),
+        };
+        let (name, addr) = extract_command_v2(&[command], &[address], "test");
+        assert_eq!(name.as_deref(), Some("Command_RealmListRequest_v1"));
+        assert_eq!(addr, Some(u64::from(REALM_ID)));
     }
 
     #[test]

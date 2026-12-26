@@ -139,9 +139,12 @@ message LogonRequest {
   optional bytes cached_web_credentials = 12;
   optional string user_agent = 14;
   optional string device_id = 15;
+  // phone_number starts in 1.14.0, auth_platform in 1.14.4.
   optional string phone_number = 16;
   optional string auth_platform = 17;
-  optional uint64 compatibility = 18;  // v2: LogonRequest3 Compatibility field
+  // No field 18: no descriptor 1.13.2 through 1.15.8 (or any v2 build)
+  // carries one; an earlier "LogonRequest3 Compatibility" note was not
+  // backed by a descriptor.
 }
 
 // VerifyWebCredentialsRequest carries the login ticket / WEB_TOKEN bytes
@@ -199,8 +202,9 @@ message GameAccountSelectedRequest {
 // sso_id and sso_secret are NOT in LogonResult — they are in
 // GenerateSSOTokenResponse (method 5).
 //
-// For newer Classic generations (2.5+/3.4/4.4) that use BGS v2,
-// a separate LogonResultV2 message should be defined.
+// The later Classic generations (2.5.3, 3.4.3, 4.4.2, 5.5.3) still speak
+// BGS v1. Only 1.15.9+, 1.60.1.x, and 5.5.4+ speak BGS v2, where logon
+// completion is LogonCompleteNotification/LogonRecord (v2 section below).
 message LogonResult {
   required uint32 error_code = 1;
   optional EntityId account_id = 2;
@@ -282,6 +286,21 @@ message ExternalChallengeNotification {
   optional bytes payload = 3;
 }
 
+// --- v2 logon queue (1.15.9.69722 authentication_types/listener.proto) ---
+// OnLogonQueueUpdate (listener method 2) carries this notification;
+// OnLogonQueueEnd (method 3) takes bgs.protocol.NoData (empty body), not
+// the v1 LogonQueueUpdateRequest.
+
+message LogonQueueState {
+  optional uint32 position = 1;
+  optional uint64 estimated_queue_exit_time_s = 2;
+  optional uint64 exit_time_deviation_s = 3;
+}
+
+message LogonQueueUpdateNotification {
+  optional LogonQueueState state = 1;
+}
+
 // --- v2 Attribute/Variant (bgs.protocol.v2.*) ---
 //
 // VariantV2 uses field numbers 1-6; the v1 Variant above uses 2-10.
@@ -309,6 +328,17 @@ message ProcessTaskRequest {
 
 message ProcessTaskResponse {
   repeated AttributeV2 result = 1;
+}
+
+// v2 GameUtilities has exactly two methods: ProcessTask (1) and
+// GetAllValuesForAttribute (2). An empty attribute_value list is a valid
+// response.
+message GetAllValuesForAttributeRequestV2 {
+  optional string attribute_key = 1;
+}
+
+message GetAllValuesForAttributeResponseV2 {
+  repeated VariantV2 attribute_value = 1;
 }
 
 // --- v2 AccountService (bgs.protocol.account.v2.client) ---
@@ -350,6 +380,13 @@ message GetAccountInfoResponse {
 message GameAccountInfo {
   optional uint64 account_id = 1;
   optional string name = 2;
+}
+
+// GetGameAccountInfoRequest.game_account is required in the 1.15.9
+// descriptor (account.v2.GameAccountHandle: varint id/title_id); the
+// handler must resolve the requested handle, not the first game account.
+message GetGameAccountInfoRequest {
+  optional GameAccountHandleV2 game_account = 1;
 }
 
 message GetGameAccountInfoResponse {
@@ -609,6 +646,31 @@ message ClientInfo {
 message ClientResponse {
   repeated Attribute attribute = 1;
 }
+
+// --- v1 GameUtilities methods added in 1.14.0 (40618 descriptor) ---
+// Method ids: GetAllValuesForAttribute = 10, RegisterUtilities = 11,
+// UnregisterUtilities = 12. These belong to the v1 GameUtilities hash
+// (0x3FC1274D); the v2 GameUtilities service has only ProcessTask (1)
+// and GetAllValuesForAttribute (2).
+
+message GetAllValuesForAttributeRequest {
+  optional string attribute_key = 1;
+}
+
+message GetAllValuesForAttributeResponse {
+  repeated Variant attribute_value = 1;
+}
+
+message RegisterUtilitiesRequest {
+  repeated Attribute attribute = 1;
+  optional fixed32 program = 2;
+}
+
+message RegisterUtilitiesResponse {
+  optional string client_id = 1;
+}
+
+message UnregisterUtilitiesRequest {}
 
 message Attribute {
   required string name = 1;

@@ -2,9 +2,10 @@
 
 //! FNV-1a 32-bit service hashing for BGS service routing.
 //!
-//! Contains pre-computed hashes for both BGS v1 (WoW Classic 1.13.2 game
-//! client) and BGS v2 (Battle.net desktop app / Phoenix). Service hashes
-//! are computed over the `descriptor_name` field in the proto service
+//! Contains pre-computed hashes for BGS v1 (WoW Classic 1.13.0–1.15.8,
+//! 2.5.3, 3.4.3, 4.4.2, 5.5.3 game clients) and BGS v2 (1.15.9+, 1.60.1.x,
+//! 5.5.4+ game clients and the bna 2.50.6 desktop app). Service hashes are
+//! computed over the `descriptor_name` field in the proto service
 //! definition, which can differ from the service block name.
 
 /// Compute the FNV-1a 32-bit hash of a service descriptor name.
@@ -75,15 +76,12 @@ pub const CLUB_MEMBERSHIP_SERVICE_V1: u32 = 0x94B94786;
 /// `bnet.protocol.club.v1.ClubMembershipListener`.
 pub const CLUB_MEMBERSHIP_LISTENER_V1: u32 = 0x2B34597B;
 
-// ---- BGS v2 (Battle.net desktop app / Phoenix) ----
+// Shared aliases (identical descriptors in v1 and v2).
 
 pub const CONNECTION_SERVICE: u32 = 0x65446991;
-pub const AUTHENTICATION_SERVICE: u32 = 0x7F55071D;
-pub const AUTHENTICATION_LISTENER: u32 = 0x55776BBA;
 pub const ACCOUNT_SERVICE: u32 = 0x62DA0891;
-pub const ACCOUNT_LISTENER: u32 = 0x98F9BD46;
 
-// ---- BGS v2 (v2 game client: 1.15.9+, 1.60.1.x, 5.5.4+) ----
+// ---- BGS v2 (v2 game client: 1.15.9+, 1.60.1.x, 5.5.4+; desktop app) ----
 
 /// `bnet.protocol.authentication.v2.client.AuthenticationService`
 pub const AUTHENTICATION_SERVICE_V2: u32 = 0xC02F8216;
@@ -97,6 +95,30 @@ pub const SESSION_LISTENER_V2: u32 = 0xBCA72135;
 pub const ACCOUNT_SERVICE_V2: u32 = 0x22DC2464;
 /// `bnet.protocol.game_utilities.v2.client.GameUtilities`
 pub const GAME_UTILITIES_V2: u32 = 0x5DBB51C2;
+
+// v2 social services (bgs-dialects.md §social). Known but not implemented:
+// the dispatcher logs them instead of reporting "unknown service".
+
+/// `bnet.protocol.friends.v2.client.FriendsService`
+pub const FRIENDS_SERVICE_V2: u32 = 0x5869BE8C;
+/// `bnet.protocol.friends.v2.client.FriendsListener`
+pub const FRIENDS_LISTENER_V2: u32 = 0xDBC01A89;
+/// `bnet.protocol.presence.v2.client.PresenceService`
+pub const PRESENCE_SERVICE_V2: u32 = 0x138D200C;
+/// `bnet.protocol.presence.v2.client.PresenceListener`
+pub const PRESENCE_LISTENER_V2: u32 = 0xF4729709;
+/// `bnet.protocol.whisper.v2.client.WhisperService`
+pub const WHISPER_SERVICE_V2: u32 = 0xFEE1AA14;
+/// `bnet.protocol.whisper.v2.client.WhisperListener`
+pub const WHISPER_LISTENER_V2: u32 = 0x62615E21;
+/// `bnet.protocol.notification.v2.client.NotificationService`
+pub const NOTIFICATION_SERVICE_V2: u32 = 0xF8E1EB98;
+/// `bnet.protocol.block_list.v1.client.BlockListService`
+pub const BLOCK_LIST_SERVICE_V2: u32 = 0x8E8F5FB0;
+/// `bnet.protocol.block_list.v1.client.BlockListListener`
+pub const BLOCK_LIST_LISTENER_V2: u32 = 0xB5DD8A75;
+/// `bnet.protocol.report.v3.client.ReportService`
+pub const REPORT_SERVICE_V2: u32 = 0xC341E463;
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -143,14 +165,6 @@ mod tests {
         assert_eq!(
             fnv1a_32("bnet.protocol.challenge.ChallengeNotify"),
             0xBBDA171F
-        );
-    }
-
-    #[test]
-    fn authentication_service_v2_hash() {
-        assert_eq!(
-            fnv1a_32("bnet.protocol.authentication.AuthenticationService"),
-            0x7F55071D
         );
     }
 
@@ -258,6 +272,51 @@ mod tests {
         assert_eq!(
             fnv1a_32("bnet.protocol.authentication.v2.client.AuthenticationListener"),
             0x9DA8116B
+        );
+    }
+
+    #[test]
+    fn social_service_v2_hashes() {
+        // Descriptor names and hashes from bgs-dialects.md §social.
+        assert_eq!(
+            fnv1a_32("bnet.protocol.friends.v2.client.FriendsService"),
+            FRIENDS_SERVICE_V2
+        );
+        assert_eq!(
+            fnv1a_32("bnet.protocol.friends.v2.client.FriendsListener"),
+            FRIENDS_LISTENER_V2
+        );
+        assert_eq!(
+            fnv1a_32("bnet.protocol.presence.v2.client.PresenceService"),
+            PRESENCE_SERVICE_V2
+        );
+        assert_eq!(
+            fnv1a_32("bnet.protocol.presence.v2.client.PresenceListener"),
+            PRESENCE_LISTENER_V2
+        );
+        assert_eq!(
+            fnv1a_32("bnet.protocol.whisper.v2.client.WhisperService"),
+            WHISPER_SERVICE_V2
+        );
+        assert_eq!(
+            fnv1a_32("bnet.protocol.whisper.v2.client.WhisperListener"),
+            WHISPER_LISTENER_V2
+        );
+        assert_eq!(
+            fnv1a_32("bnet.protocol.notification.v2.client.NotificationService"),
+            NOTIFICATION_SERVICE_V2
+        );
+        assert_eq!(
+            fnv1a_32("bnet.protocol.block_list.v1.client.BlockListService"),
+            BLOCK_LIST_SERVICE_V2
+        );
+        assert_eq!(
+            fnv1a_32("bnet.protocol.block_list.v1.client.BlockListListener"),
+            BLOCK_LIST_LISTENER_V2
+        );
+        assert_eq!(
+            fnv1a_32("bnet.protocol.report.v3.client.ReportService"),
+            REPORT_SERVICE_V2
         );
     }
 }
