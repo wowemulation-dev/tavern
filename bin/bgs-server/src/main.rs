@@ -41,15 +41,16 @@ use tavern_bgs::{
     IgnoreInvitationRequestV2, InvitationNotification, IsFriendRequest, IsFriendResponse, Label,
     LabelAssignment, LabelCreatedNotification, LabelRemovedNotification, LabelUpdatedNotification,
     LogonCompleteNotification, LogonQueueUpdateRequest, LogonRecord, LogonRequest, LogonRequestV2,
-    LogonResult, MessageId, MessageOrigin, PresenceField, PresenceFieldKey, PresenceFieldState,
-    PresenceStateUpdatedNotification, ProcessId, QueryRequest, QueryResponse, ReceivedInvitation,
+    LogonResult, MessageId, MessageOrigin, Notification, NotificationReceivedNotification,
+    PresenceField, PresenceFieldKey, PresenceFieldState, PresenceStateUpdatedNotification,
+    ProcessId, QueryRequest, QueryResponse, ReceivedInvitation,
     ReceivedInvitationAddedNotificationV2, ReceivedInvitationRemovedNotificationV2,
     ReceivedInvitationV2, RemoveFriendRequest, RemoveFriendRequestV2, RemoveLabelRequest,
     RemovedFriendAssignment, RemovedInvitationAssignment, RenameLabelRequest,
     ResolveAccountResponse, RestoreSessionRequest, RestoreSessionResponse, RevokeInvitationRequest,
     RevokeInvitationRequestV2, SendInvitationRequest, SendInvitationRequestV2,
-    SendInvitationTarget, SendWhisperRequest, SendWhisperResponse, SentInvitation,
-    SentInvitationAddedNotification, SentInvitationAddedNotificationV2,
+    SendInvitationTarget, SendNotificationRequest, SendWhisperRequest, SendWhisperResponse,
+    SentInvitation, SentInvitationAddedNotification, SentInvitationAddedNotificationV2,
     SentInvitationRemovedNotification, SentInvitationRemovedNotificationV2, SentInvitationV2,
     SessionCreatedNotification, SessionDestroyedNotification, SessionId, SessionKey,
     SessionVariables, SetTypingIndicatorRequest, SubscribeResponse, SubscribeResponseV2, TitleTag,
@@ -523,6 +524,18 @@ pub async fn dispatch_frame(
         service_hash::PRESENCE_SERVICE_V2 => {
             handle_presence_service(state, session, header, method_id, body).await
         }
+        // Notification — v2 game client and desktop (G4-G6).
+        service_hash::NOTIFICATION_SERVICE_V2 => {
+            handle_notification_service(state, session, header, method_id, body).await
+        }
+        // NotificationListener — v2 push service (S→C only).
+        service_hash::NOTIFICATION_LISTENER_V2 => {
+            info!(
+                session_id = %session.id,
+                method_id, "NotificationListener (S→C, ignoring)"
+            );
+            Ok(Vec::new())
+        }
         // Whisper — v2 game client and desktop (G4-G6).
         service_hash::WHISPER_SERVICE_V2 => {
             handle_whisper_service(state, session, header, method_id, body).await
@@ -567,7 +580,6 @@ pub async fn dispatch_frame(
         // handlers not implemented. Log instead of "unknown service".
         service_hash::FRIENDS_LISTENER_V2
         | service_hash::PRESENCE_LISTENER_V2
-        | service_hash::NOTIFICATION_SERVICE_V2
         | service_hash::BLOCK_LIST_SERVICE_V2
         | service_hash::BLOCK_LIST_LISTENER_V2
         | service_hash::REPORT_SERVICE_V2 => {
@@ -590,8 +602,7 @@ pub async fn dispatch_frame(
         | service_hash::RECENT_PLAYERS_SERVICE_V2
         | service_hash::RECENT_PLAYERS_LISTENER_V2
         | service_hash::DIAG_SERVICE_V2
-        | service_hash::PUBLICATION_LISTENER_V2
-        | service_hash::NOTIFICATION_LISTENER_V2 => {
+        | service_hash::PUBLICATION_LISTENER_V2 => {
             info!(
                 session_id = %session.id,
                 method_id, service_hash, "known v2 desktop service (not implemented)"
@@ -4711,6 +4722,113 @@ async fn handle_friends_v1_service(
     }
 }
 
+// --- Notification v2 (v2 game client + desktop) ---
+
+/// NotificationListener push frame (`0x2362BECD`, S→C).
+fn notification_listener_frame(method: u32, body: &impl prost::Message) -> anyhow::Result<Bytes> {
+    let hdr = Header {
+        service_id: 1,
+        method_id: Some(method),
+        token: 0,
+        service_hash: Some(service_hash::NOTIFICATION_LISTENER_V2),
+        is_response: Some(false),
+        ..Default::default()
+    };
+    serialize_frame(&hdr, Some(&body.encode_to_vec())).map_err(Into::into)
+}
+
+/// NotificationService v2 dispatch (`0xF8E1EB98`, G4-G6).
+///
+/// SendNotification builds the Notification from the authenticated
+/// session identity and delivers it to the target account's active
+/// session on NotificationListener (`0x2362BECD`). There is no
+/// subscribe method on NotificationListener, so delivery does not gate on
+/// a subscription.
+async fn handle_notification_service(
+    state: &Arc<BgsState>,
+    session: &mut BgsSession,
+    header: &Header,
+    method_id: u32,
+    body: Option<&[u8]>,
+) -> anyhow::Result<Vec<Bytes>> {
+    if header.is_response.unwrap_or(false) {
+        return Ok(Vec::new());
+    }
+    let resp_header = Header {
+        service_id: header.service_id,
+        method_id: header.method_id,
+        token: header.token,
+        service_hash: header.service_hash,
+        is_response: Some(true),
+        status: Some(0),
+        ..Default::default()
+    };
+    let Some(account_id) = session._account_id else {
+        warn!(session_id = %session.id, "Notification request before authentication");
+        return Ok(Vec::new());
+    };
+    match method_id {
+        method_id::notification::SEND_NOTIFICATION => {
+            let req = if let Some(b) = body {
+                SendNotificationRequest::decode(b)?
+            } else {
+                SendNotificationRequest::default()
+            };
+            let Some(opts) = req.options else {
+                return Ok(vec![serialize_frame(&resp_header, None)?]);
+            };
+            let target = opts.target_account_id.unwrap_or(0);
+            let now_ms = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap_or_default()
+                .as_millis() as u64;
+            let notification = Notification {
+                r#type: opts.r#type.clone(),
+                sender: Some(UserDescriptionV2 {
+                    account_id: Some(account_id),
+                    battle_tag: session.battle_tag.clone(),
+                    full_name: None,
+                }),
+                target: Some(UserDescriptionV2 {
+                    account_id: Some(target),
+                    battle_tag: None,
+                    full_name: None,
+                }),
+                attribute: opts.attribute.clone(),
+                creation_time_ms: Some(now_ms),
+            };
+            let note = NotificationReceivedNotification {
+                notifications: vec![notification],
+            };
+            let mut frames = vec![serialize_frame(&resp_header, None)?];
+            if target != 0
+                && let Some(session_id) = state
+                    .active_accounts
+                    .get(&target)
+                    .map(|r| r.value().clone())
+            {
+                let frame = notification_listener_frame(
+                    method_id::notification_listener::ON_NOTIFICATION_RECEIVED,
+                    &note,
+                )?;
+                if session_id == session.id {
+                    frames.push(frame);
+                } else if let Some(tx) = state.push_channels.get(session_id.as_str()) {
+                    let _ = tx.send(frame);
+                }
+            }
+            Ok(frames)
+        }
+        _ => {
+            info!(
+                session_id = %session.id,
+                method_id, "unknown notification method"
+            );
+            Ok(Vec::new())
+        }
+    }
+}
+
 // --- Whisper v2 (v2 game client + desktop) ---
 
 /// WhisperListener push frame (`0x62615E21`, S→C).
@@ -5011,8 +5129,8 @@ mod tests {
     use prost::bytes::BytesMut;
     use tavern_bgs::{
         AcceptInvitationOptions, AcceptInvitationOptionsV2, Attribute, InvitationParams,
-        PresenceFieldUpdate, SendInvitationOptionsV2, SendWhisperOptions, SubscribeRequest,
-        Variant, VariantV2, variant_v2,
+        PresenceFieldUpdate, SendInvitationOptionsV2, SendNotificationOptions, SendWhisperOptions,
+        SubscribeRequest, Variant, VariantV2, variant_v2,
     };
 
     /// v2 queue update: AUTHENTICATION_LISTENER_V2 / method 2, body is
@@ -6357,5 +6475,92 @@ mod tests {
         .unwrap();
         assert_eq!(frames.len(), 1);
         assert!(b_rx.try_recv().is_err());
+    }
+    fn notification_header(method: u32) -> Header {
+        Header {
+            service_id: 1,
+            method_id: Some(method),
+            token: 0,
+            service_hash: Some(service_hash::NOTIFICATION_SERVICE_V2),
+            is_response: Some(false),
+            ..Default::default()
+        }
+    }
+
+    /// Notification v2: SendNotification reaches the target session on
+    /// NotificationListener; a self-target push returns in the caller
+    /// frame list.
+    #[tokio::test]
+    async fn notification_send_reaches_target_listener() {
+        let (state, mut a, _b, mut b_rx) = friends_state_with_sessions();
+        let req = SendNotificationRequest {
+            options: Some(SendNotificationOptions {
+                r#type: Some("FriendRequestId".to_string()),
+                target_account_id: Some(7),
+                filter: None,
+                attribute: vec![AttributeV2 {
+                    name: Some("k".to_string()),
+                    value: Some(VariantV2 {
+                        r#type: Some(variant_v2::Type::StringValue("v".to_string())),
+                    }),
+                }],
+            }),
+        };
+        let frames = handle_notification_service(
+            &state,
+            &mut a,
+            &notification_header(method_id::notification::SEND_NOTIFICATION),
+            method_id::notification::SEND_NOTIFICATION,
+            Some(&req.encode_to_vec()),
+        )
+        .await
+        .unwrap();
+        assert_eq!(frames.len(), 1, "NoData response; B gets push via channel");
+
+        let pushed = b_rx.try_recv().expect("B got OnNotificationReceived");
+        let mut buf = BytesMut::from(pushed.as_ref());
+        let parsed = parse_frame(&mut buf).unwrap().unwrap();
+        assert_eq!(
+            parsed.header.service_hash,
+            Some(service_hash::NOTIFICATION_LISTENER_V2)
+        );
+        assert_eq!(
+            parsed.header.method_id,
+            Some(method_id::notification_listener::ON_NOTIFICATION_RECEIVED)
+        );
+        let note = NotificationReceivedNotification::decode(parsed.body.unwrap()).unwrap();
+        assert_eq!(note.notifications.len(), 1);
+        let n = &note.notifications[0];
+        assert_eq!(n.r#type.as_deref(), Some("FriendRequestId"));
+        assert_eq!(n.sender.as_ref().unwrap().account_id, Some(42));
+        assert_eq!(n.target.as_ref().unwrap().account_id, Some(7));
+        assert_eq!(n.attribute.len(), 1);
+        assert!(n.creation_time_ms.unwrap() > 0);
+
+        // Self-target: the listener frame comes back with the response.
+        let req = SendNotificationRequest {
+            options: Some(SendNotificationOptions {
+                r#type: Some("SelfPing".to_string()),
+                target_account_id: Some(42),
+                filter: None,
+                attribute: vec![],
+            }),
+        };
+        let frames = handle_notification_service(
+            &state,
+            &mut a,
+            &notification_header(method_id::notification::SEND_NOTIFICATION),
+            method_id::notification::SEND_NOTIFICATION,
+            Some(&req.encode_to_vec()),
+        )
+        .await
+        .unwrap();
+        assert_eq!(frames.len(), 2);
+        let mut buf = BytesMut::from(frames[1].as_ref());
+        let parsed = parse_frame(&mut buf).unwrap().unwrap();
+        assert_eq!(
+            parsed.header.method_id,
+            Some(method_id::notification_listener::ON_NOTIFICATION_RECEIVED)
+        );
     }
 }

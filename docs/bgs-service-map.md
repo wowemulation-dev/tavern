@@ -40,7 +40,7 @@ constant (falls to the "unknown service" warn).
 | `presence.v2.client.PresenceService` | `138D200C` | – | – | – | – | 4 | 4 | 4 | impl |
 | `channel.v2.ChannelListener` | `1AE52686` | – | – | – | – | – | – | 11 | known |
 | `account.v2.client.AccountService` | `22DC2464` | – | – | – | – | 10 | 11 | – | impl |
-| `notification.v2.client.NotificationListener` | `2362BECD` | – | – | – | – | – | – | 1 | known |
+| `notification.v2.client.NotificationListener` | `2362BECD` | – | – | – | – | – | – | 1 | impl |
 | `club.v1.ClubMembershipListener` | `2B34597B` | 8 | 8 | 8 | 8 | 8 | 8 | 8 | known |
 | `report.v2.ReportService` | `3A4218FB` | 1 | 1 | 1 | 1 | – | – | – | known |
 | `user_manager.UserManagerService` | `3E19268A` | 7 | 7 | 7 | – | – | – | – | known |
@@ -78,7 +78,7 @@ constant (falls to the "unknown service" warn).
 | `recent_players.v1.client.RecentPlayersService` | `DD1CE7C2` | – | – | – | – | – | – | 5 | known |
 | `resources.Resources` | `ECBE75BA` | 1 | 1 | 2 | 2 | 2 | 2 | 2 | impl |
 | `presence.v2.client.PresenceListener` | `F4729709` | – | – | – | – | 2 | 2 | 2 | impl |
-| `notification.v2.client.NotificationService` | `F8E1EB98` | – | – | – | 1 | 1 | 1 | 1 | known |
+| `notification.v2.client.NotificationService` | `F8E1EB98` | – | – | – | 1 | 1 | 1 | 1 | impl |
 | `presence.PresenceService` | `FA0796FF` | 8 | 6 | 6 | 6 | – | – | – | known |
 | `whisper.v2.client.WhisperService` | `FEE1AA14` | – | – | – | 7 | 7 | 7 | 7 | impl |
 
@@ -173,17 +173,18 @@ table (only code references to `.proto` names).
 
 ## Tavern coverage summary
 
-- **Implemented:** 22 services — ConnectionService, v1 AuthenticationServer +
+- **Implemented:** 24 services — ConnectionService, v1 AuthenticationServer +
   AuthenticationClient (push), v2 AuthenticationService + AuthenticationListener
   (push), v1/v2 GameUtilities, v1/v2 AccountService, SessionService +
   SessionListener (desktop), PresenceService v2 + PresenceListener v2 (push),
   FriendsService v1 + FriendsNotify v1 (push), FriendsService v2 +
   FriendsListener v2 (push, labels included), WhisperService v2 +
-  WhisperListener v2 (push),
+  WhisperListener v2 (push), NotificationService v2 + NotificationListener v2
+  (push),
   Resources (`GetTitleIcons` only; `GetContentHandle` unimplemented),
   ChallengeNotify/AccountNotify (logged/ignored).
-- **Known, not implemented:** 24 services — user_manager, presence v1,
-  report v1/v2-legacy/v3, club, notification, block_list,
+- **Known, not implemented:** 22 services — user_manager, presence v1,
+  report v1/v2-legacy/v3, club, block_list,
   and the 12 desktop-only services (channel v2 x4, sns x2, voice,
   recent_players x2, diag, publication_listener, notification_listener).
 - **No constant:** none since E1 (all 46 BGS service hashes have constants;

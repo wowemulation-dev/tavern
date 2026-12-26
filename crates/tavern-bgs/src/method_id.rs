@@ -158,6 +158,16 @@ pub mod whisper_listener {
     pub const ON_TYPING_INDICATOR: u32 = 6;
 }
 
+/// NotificationService v2 (0xF8E1EB98) — v2 game client and desktop (G4-G6).
+pub mod notification {
+    pub const SEND_NOTIFICATION: u32 = 1;
+}
+
+/// NotificationListener v2 (0x2362BECD) — server push (S→C), G4-G6.
+pub mod notification_listener {
+    pub const ON_NOTIFICATION_RECEIVED: u32 = 1;
+}
+
 /// PresenceService v2 (0x138D200C) — presence field updates/queries,
 /// v2 game client and desktop (G4-G6). Method ids are non-contiguous
 /// (presence_service.proto, 1.15.9.69722 .. 1.60.1.71619).

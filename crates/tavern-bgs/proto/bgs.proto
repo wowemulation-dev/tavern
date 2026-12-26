@@ -1950,3 +1950,42 @@ message AdvanceClearTimeNotification {
   optional uint64 target_account_id = 2;
   optional uint64 clear_time_us = 3;
 }
+
+// --- Notification v2 (v2 game client + desktop, G4-G6) ---
+//
+// NotificationService v2 (0xF8E1EB98) and NotificationListener v2
+// (0x2362BECD). `Filter` has title_id (1) and game_account (3) in its
+// oneof; bna 2.50.6 adds deprecated_handle = 2 (deprecated 32-bit
+// handle), omitted here because the live bna 2.54.2 and all v2 game
+// builds lack it. The sender/target use the friends `UserDescriptionV2`
+// (only account_id is populated here; the notification descriptor
+// defines only field 1).
+message Filter {
+  oneof type {
+    uint32 title_id = 1;
+    GameAccountHandleV2 game_account = 3;
+  }
+}
+
+message SendNotificationOptions {
+  optional string type = 1;
+  optional uint64 target_account_id = 2;
+  optional Filter filter = 3;
+  repeated AttributeV2 attribute = 4;
+}
+
+message SendNotificationRequest {
+  optional SendNotificationOptions options = 2;
+}
+
+message Notification {
+  optional string type = 1;
+  optional UserDescriptionV2 sender = 2;
+  optional UserDescriptionV2 target = 3;
+  repeated AttributeV2 attribute = 4;
+  optional uint64 creation_time_ms = 5;
+}
+
+message NotificationReceivedNotification {
+  repeated Notification notifications = 1;
+}
