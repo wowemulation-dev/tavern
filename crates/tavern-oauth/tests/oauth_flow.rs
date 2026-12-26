@@ -490,3 +490,29 @@ async fn resp_json(resp: axum::response::Response) -> serde_json::Value {
     let bytes = resp.into_body().collect().await.unwrap().to_bytes();
     serde_json::from_slice(&bytes).unwrap_or(serde_json::Value::Null)
 }
+
+#[tokio::test]
+async fn discovery_cn_issuer_uses_configured_host() {
+    let pool = sqlx::PgPool::connect_lazy("postgres://localhost/test").unwrap();
+    let issuer = "https://oauth.battlenet.com.cn";
+    let state = tavern_oauth::oauth_state_with_region(pool, issuer.to_string(), TEST_KEY_PEM, "CN")
+        .expect("oauth_state");
+    let app = router(state);
+    let resp = send(
+        app,
+        Method::GET,
+        "/.well-known/openid-configuration",
+        None,
+        None,
+    )
+    .await;
+    assert_eq!(resp.status(), StatusCode::OK);
+    let body: serde_json::Value = resp_json(resp).await;
+    assert_eq!(body["issuer"], issuer);
+    assert_eq!(body["token_endpoint"], format!("{issuer}/token"));
+    assert_eq!(
+        body["authorization_endpoint"],
+        format!("{issuer}/authorize")
+    );
+    assert_eq!(body["jwks_uri"], format!("{issuer}/jwks/certs"));
+}

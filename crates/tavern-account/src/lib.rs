@@ -18,6 +18,7 @@ pub mod callback;
 pub mod client_login;
 pub mod creation;
 pub mod email;
+pub mod endpoints;
 pub mod locale;
 pub mod login;
 pub mod registration;
@@ -77,6 +78,12 @@ pub struct AppState {
     /// next_url). Defaults to the local dev URL; override with ACCOUNT_BASE_URL
     /// in deployments.
     pub base_url: String,
+    /// OAuth issuer URL used to verify Bearer access tokens on the
+    /// entitlement endpoint (env `ISSUER_URL`).
+    pub issuer_url: String,
+    /// Optional path to the signed BGS certificate bundle served at the
+    /// Nydus `bgs-key-fingerprint` endpoint (env `BGS_KEY_FINGERPRINT_PATH`).
+    pub bgs_key_fingerprint_path: Option<String>,
 }
 
 /// A pending SRP challenge awaiting the client's proof.
@@ -224,8 +231,51 @@ pub fn router(state: std::sync::Arc<AppState>) -> Router {
             get(creation::battletag_suggestion),
         )
         // Email verification via the /overview?ticket= link (email.rs).
-        // GeoIP and SSO (M16).
+        // Nydus web API + telemetry + Blizzard API entitlement (E5).
         .route("/geoip", get(geoip))
+        .route("/App/{product}/setup/app", get(endpoints::nydus_setup_app))
+        .route(
+            "/App/{product}/setup/error/{code}",
+            get(endpoints::nydus_error).post(endpoints::nydus_error),
+        )
+        .route(
+            "/Bnet/{locale}/client/bgs-key-fingerprint",
+            get(endpoints::bgs_key_fingerprint),
+        )
+        .route("/Bnet/{locale}/client/checkout", get(endpoints::nydus_page))
+        .route(
+            "/Bnet/{locale}/client/checkoutnav",
+            get(endpoints::nydus_page),
+        )
+        .route(
+            "/WoW/{locale}/client/login/external",
+            get(login::external_login),
+        )
+        .route("/WoW/{locale}/client/gametime", get(endpoints::nydus_json))
+        .route(
+            "/WoW/{locale}/client/product-requirements-complete",
+            get(endpoints::nydus_json).post(endpoints::nydus_json),
+        )
+        .route(
+            "/WoW/{locale}/client/transactions",
+            get(endpoints::nydus_json),
+        )
+        .route(
+            "/WoW/{locale}/client/support/gvas",
+            get(endpoints::nydus_page),
+        )
+        .route(
+            "/WoW/{locale}/client/support/gvas-cannot-start",
+            get(endpoints::nydus_page),
+        )
+        .route("/WoW/{locale}/client/buy/bfa", get(endpoints::nydus_page))
+        .route("/data", post(endpoints::telemetry_ingest))
+        .route("/collect", post(endpoints::telemetry_ingest))
+        .route(
+            "/Client/EntitlementService/v1/GetOwnedLicenseIds",
+            post(endpoints::get_owned_license_ids),
+        )
+        // GeoIP and SSO (M16).
         .route("/login/sso", get(sso_redirect))
         .route("/device", get(ui::device_page))
         // Static assets (M20).
@@ -271,6 +321,9 @@ pub fn app_state(pool: sqlx::PgPool, signing_key_pem: String) -> std::sync::Arc<
         cookie_domain: String::new(),
         base_url: std::env::var("ACCOUNT_BASE_URL")
             .unwrap_or_else(|_| "http://localhost:8080".to_string()),
+        issuer_url: std::env::var("ISSUER_URL")
+            .unwrap_or_else(|_| "http://localhost:8080".to_string()),
+        bgs_key_fingerprint_path: std::env::var("BGS_KEY_FINGERPRINT_PATH").ok(),
     })
 }
 
@@ -303,6 +356,9 @@ pub fn app_state_with_region(
         cookie_domain: String::new(),
         base_url: std::env::var("ACCOUNT_BASE_URL")
             .unwrap_or_else(|_| "http://localhost:8080".to_string()),
+        issuer_url: std::env::var("ISSUER_URL")
+            .unwrap_or_else(|_| "http://localhost:8080".to_string()),
+        bgs_key_fingerprint_path: std::env::var("BGS_KEY_FINGERPRINT_PATH").ok(),
     })
 }
 
@@ -385,10 +441,28 @@ async fn geoip(State(state): State<Arc<AppState>>) -> impl IntoResponse {
         "CN" => "CN",
         _ => "US",
     };
-    Json(serde_json::json!({
+    let mut resp = Json(serde_json::json!({
         "datacenter_region": region,
         "country_alpha2": country,
     }))
+    .into_response();
+    // The BTS bootstrapper reads X-Geoip-Region / X-Geoip-Country headers;
+    // account.battle.net clients parse the JSON body. Serve both.
+    if let (Ok(region_value), Ok(country_value)) = (
+        axum::http::HeaderValue::from_str(&region),
+        axum::http::HeaderValue::from_str(country),
+    ) {
+        let headers = resp.headers_mut();
+        headers.insert(
+            axum::http::HeaderName::from_static("x-geoip-region"),
+            region_value,
+        );
+        headers.insert(
+            axum::http::HeaderName::from_static("x-geoip-country"),
+            country_value,
+        );
+    }
+    resp
 }
 
 /// `GET /login/sso` — cross-site SSO redirector with encrypted ticket.

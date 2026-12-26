@@ -659,7 +659,8 @@ the capture checklist live in `docs/client-testing.md` §9.
 ## E. Full service coverage (all clients and desktop tools)
 
 **Status (2026-12-26): E1 landed; E3 all 46 BGS services and item 5
-method-level gaps landed.** E2, E5, E6 open (E4 behavioral depth remains).
+method-level gaps landed; E5 remote endpoint stubs landed.** E2 and the E6
+full-message coverage gate remain open (E4 behavioral depth remains).
 Source of truth: [`docs/bgs-service-map.md`](../docs/bgs-service-map.md) —
 7 generations (35 descriptor trees), 46 BGS services, 992 distinct BGS
 messages in the union (Tavern's `bgs.proto` has 515; 258 client simple
@@ -687,8 +688,8 @@ to:
   Nydus/telemetry (TACT/CDN is out of scope, cascette-rs).
 
 Coverage today: 46 BGS services implemented, 0 known-not-implemented, 0
-missing constants; remote endpoints E5 not yet implemented except the
-BGS/OAuth/account logins.
+missing constants; E5 remote endpoint stubs (Nydus, entitlement, telemetry,
+CN hosts) landed — see §E5; store/shop remains optional.
 
 ### E1. Service registry — all 46 BGS service hashes — landed 2026-12-26
 
@@ -886,15 +887,15 @@ services the tools connect to are in scope. Inventory from management
 
 | Surface | International hosts | Chinese variant(s) | Tavern status |
 | --- | --- | --- | --- |
-| In-client login portal | `{region}.actual.battle.net` (`/client/login/external`); `{region}.bgs.battle.net` is internal/staging only — see note | `*.battlenet.com.cn` | account-server `/client/login/external` exists; hostnames client-side |
-| Account web | `account.battle.net`, `account.blizzard.com` (`/geoip`, `/login/{locale}/`, `/login/sso`) | `www.battlenet.com.cn`, `account.blzstatic.cn` | account-server web login + `/api/location/geoip` exist |
-| OAuth / token exchange | `oauth.battle.net` (`/token` RFC 8693, `/authorize`) | `oauth.battlenet.com.cn` | oauth-server OIDC exists; verify token-exchange + CN issuer |
+| In-client login portal | `{region}.actual.battle.net` (`/client/login/external`); `{region}.bgs.battle.net` is internal/staging only — see note | `*.battlenet.com.cn` | account-server `/client/login/external` and Nydus `/WoW/{locale}/client/login/external` |
+| Account web | `account.battle.net`, `account.blizzard.com` (`/geoip`, `/login/{locale}/`, `/login/sso`) | `www.battlenet.com.cn`, `account.blzstatic.cn` | account-server web login + `/geoip` (JSON + `X-Geoip-Region`/`X-Geoip-Country`) exist |
+| OAuth / token exchange | `oauth.battle.net` (`/token` RFC 8693, `/authorize`) | `oauth.battlenet.com.cn` | oauth-server OIDC + RFC 8693 token-exchange implemented; issuer/endpoints derive from `ISSUER_URL`, CN issuer discovery tested |
 | TACT/CDN discovery (Ribbit) | `{region}.patch.battle.net:1119` (`/{product}/versions`, `/{product}/cdns`, `/{product}/bgdl`), `{region}.version.battle.net` (`/v2/products/...`), `tact-metadata.battle.net:80/bnet/metadata` | `cn.version.battlenet.com.cn:1119`, `cn.patch.battlenet.com.cn`, `{region}.version.battlenet.com.cn` | **out of scope** — Ribbit API already in cascette-rs (`cascette-ribbit`) |
 | CDN depot files | `{region}.depot.battle.net:1119` (`/{hash}.{usage}`) | `{region}.depot.battlenet.com.cn:1119` | **out of scope** — TACT/CDN content delivery is cascette-rs (`cascette-formats`, `cascette-protocol`) |
-| Nydus web API | `nydus.battle.net` (`/geoip`, `/App/{product}/setup/app`, `/WoW/{locale}/client/...`, `/Bnet/zxx/client/bgs-key-fingerprint`, checkout) | `nydus.battlenet.com.cn` | **not implemented** |
-| Blizzard API | `us.api.blizzard.com/Client/EntitlementService/v1` | — | **not implemented** |
+| Nydus web API | `nydus.battle.net` (`/geoip`, `/App/{product}/setup/app`, `/WoW/{locale}/client/...`, `/Bnet/zxx/client/bgs-key-fingerprint`, checkout) | `nydus.battlenet.com.cn` | **implemented** (minimal JSON/HTML responses; key-fingerprint bundle from `BGS_KEY_FINGERPRINT_PATH`) |
+| Blizzard API | `us.api.blizzard.com/Client/EntitlementService/v1` | — | **implemented** (Bearer JWT + `commerce.entitlements.basic`; ownership from `account_licenses`; response key unproven — see below) |
 | Shop / store | `shop.battle.net`, `{region}.shop.battle.net` | `www.battlenet.com.cn` | not implemented (store pages; optional) |
-| Telemetry | `telemetry-in.battle.net/data`, `rum.battle.net` | `telemetry-in.battlenet.com.cn`, `rum.battlenet.com.cn` | not implemented; lowest priority (clients tolerate failure) |
+| Telemetry | `telemetry-in.battle.net/data`, `rum.battle.net/collect` | `telemetry-in.battlenet.com.cn`, `rum.battlenet.com.cn` | **implemented** (`POST /data`, `POST /collect` accept and discard with 204) |
 
 `.bgs.battle.net` is an internal/staging-only portal (Blizzard employees):
 `os::sockaddr::ResolveBattleNetAddress` (1.13.2.31650 `0x1412fa290`) compares
@@ -906,21 +907,44 @@ the portal name against a 13-entry staging allowlist at `0x141cc3610` (`st1`,
 `.actual.battle.net`. The same staging list exists in 1.60.1.71619. Not a
 Tavern target.
 
-Work: implement Nydus endpoints, API gateway entitlement, and CN domain
-variants (same hosts under `.com.cn`); check oauth-server token exchange and
-issuer under the CN domains. Ribbit/TACT/CDN stays in cascette-rs — this
-plan does not duplicate it.
+**Landed 2026-12-26 (E5 stubs):** `tavern-account` now serves the Nydus
+paths (`/App/{product}/setup/app`, `/App/{product}/setup/error/{code}`,
+`/Bnet/{locale}/client/bgs-key-fingerprint`, `/Bnet/{locale}/client/
+checkout{,nav}`, `/WoW/{locale}/client/{login/external,gametime,
+product-requirements-complete,transactions,support/gvas,support/
+gvas-cannot-start,buy/bfa}`), telemetry `POST /data` and `POST /collect`,
+and `POST /Client/EntitlementService/v1/GetOwnedLicenseIds` (Bearer JWT
+verified against `ISSUER_URL`; requires `commerce.entitlements.basic`;
+returns requested IDs present in `account_licenses` as
+`{"ownedLicenseIds":[...]}`). The router is host-agnostic, so the
+`.com.cn` variants resolve to the same handlers when DNS points at Tavern;
+`geoip` now also emits `X-Geoip-Region`/`X-Geoip-Country` for the
+bootstrapper. `oauth-server` derives discovery/issuer/token-exchange
+issuer from `ISSUER_URL` (CN issuer discovery test added; token exchange
+covered by the existing DB-backed flow). Open questions: Nydus
+`setup/app` and page endpoints return minimal `{}`/HTML placeholders
+because exact production payloads are not specified; the
+`GetOwnedLicenseIds` response field name is unproven (capture required) and
+`BGS_KEY_FINGERPRINT_PATH` must point at the signed cert bundle.
+Ribbit/TACT/CDN stays in cascette-rs — this plan does not duplicate it.
 
 ### E6. Verification
 
 - Extend `dev/verify_bgs_protos.py` with a coverage gate: every client BGS
   service has a constant and a dispatch arm; every client BGS message has a
   Tavern counterpart per generation; report per-service implemented/known
-  counts.
+  counts. **Status:** service hashes + method ids + message-shape checks
+  already run (515 tavern messages, 0 failures; 258 client simple names
+  still without a tavern counterpart); the per-message coverage gate waits
+  on E2.
 - Unit tests per handler; synthetic client flows for each new service;
   descriptor-shape tests matching this plan's generation matrix.
 - Endpoint inventory tests: every host in the E5 table resolves to a
-  Tavern handler or is documented as out of scope.
+  Tavern handler or is documented as out of scope. **Status:** tests in
+  `crates/tavern-account/tests/infra_endpoints.rs` cover Nydus paths, CN
+  hosts, telemetry, GeoIP headers, key-fingerprint bundle, and entitlement
+  auth/scope/issuer; `crates/tavern-oauth/tests/oauth_flow.rs` covers CN
+  issuer discovery.
 
 ## Out of scope
 

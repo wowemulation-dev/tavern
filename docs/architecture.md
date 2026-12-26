@@ -449,7 +449,7 @@ management. The full API-group inventory, with the scope decision for each:
 
 | Group | Surface | Tavern scope |
 | --- | --- | --- |
-| Entitlements | `POST /Client/EntitlementService/v1/GetOwnedLicenseIds` (Bearer DPLT, scope `commerce.entitlements.basic`) — the game-ownership gate | Stubbed (always-owned); see below |
+| Entitlements | `POST /Client/EntitlementService/v1/GetOwnedLicenseIds` (Bearer DPLT, scope `commerce.entitlements.basic`) — the game-ownership gate | Implemented on `account-server` (Bearer JWT verified against `ISSUER_URL`, IDs filtered against `account_licenses`, response `{"ownedLicenseIds":[...]}`; response key awaits capture) |
 | Product catalog | BGS `entitlement_configuration` catalog fragments | post-MVP |
 | Shop / storefront | `ShopService` (desktop-app UI bridge) | post-MVP |
 | Virtual currency / wallet | balance, spend, history | post-MVP (shape not in the RE specs) |
@@ -462,6 +462,6 @@ management. The full API-group inventory, with the scope decision for each:
 The entitlement check is the only commerce surface that gates play, and only
 when a client launches through the desktop app. A retired WoW Classic build
 launched directly against a private realm bypasses it — the realm server gates
-on the game account, not the desktop license API. Tavern stubs it
-(always-owned via `account_licenses`) for the MVP; a faithful storefront,
-wallet, catalog, and social surface are out of scope.
+on the game account, not the desktop license API. Tavern answers it from
+`account_licenses`; a faithful storefront, wallet, catalog, and social
+surface are out of scope.
