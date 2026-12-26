@@ -43,6 +43,13 @@ Live-install hashes (SHA-256, read 2026-12-26):
 | `_classic_` | 5.5.4.71317 | `WowClassic.exe` | `007a9762356bee003cf08568be4cc90cba7c3c38272c0cd3eb26ee5a439d41ac` |
 | `_forever_` | 1.60.1.71619 | `Wow.exe` | `5cda28855d7bed2f5668f3b40e2c201aa4a725b764b2f3f16189a2316c9fcb59` |
 
+## Coverage limits
+
+The checks cover the 32 game builds with a decompiler output tree plus bna
+2.50.6. Builds without extracted descriptors are not covered; examples:
+1.13.0/1.13.1, 1.15.4-1.15.7, 2.5.4/2.5.5, 3.4.4/3.4.5, 4.4.0/4.4.1, and
+1.60.1 builds other than 70009/70170/70245/70707/71619.
+
 ## 1. Service hashes
 
 All **33** named constants in `crates/tavern-bgs/src/service_hash.rs` verify:
