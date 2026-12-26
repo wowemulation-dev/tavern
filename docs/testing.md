@@ -104,6 +104,10 @@ curl -sf http://127.0.0.1:1080/api/messages | python3 -c \
   "import sys,json; d=json.load(sys.stdin); print(len(d), 'emails')"
 ```
 
+The web UI renders each message body in a sandboxed iframe, so clicking a
+link inside a caught email does nothing — copy the link out or open it in
+a tab (the API above and `/api/message/<id>/body` give the raw body).
+
 ## 2. Reference Accounts
 
 | Email | Password | Account ID | Country | Notes |
