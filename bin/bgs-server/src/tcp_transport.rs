@@ -191,5 +191,10 @@ where
     }
 
     state.presence_subscriptions.remove(&session_id);
+    state.friends_subscriptions.remove(&session_id);
+    state.friends_v1_subscriptions.remove(&session_id);
+    state.whisper_subscriptions.remove(&session_id);
+    state.block_list_subscriptions.remove(&session_id);
+    state.session_blocked_players.remove(&session_id);
     Ok(())
 }

@@ -27,9 +27,10 @@ use tavern_bgs::{
     AcceptInvitationRequest, AcceptInvitationRequestV2, AccountLevelInfo, AccountState,
     AdvanceClearTimeNotification, AdvanceClearTimeRequest, AdvanceViewTimeNotification,
     AdvanceViewTimeRequest, AttributeV2, BatchSubscribeRequest, BatchUnsubscribeRequest,
-    ConnectRequest, ConnectResponse, CreateFriendshipRequest, CreateLabelRequest,
-    CreateLabelResponse, CreateSessionRequest, CreateSessionResponse, DeclineInvitationRequest,
-    DestroySessionRequest, DisconnectNotification, EntityId, EventOrder,
+    BlockListState, BlockPlayerRequest, BlockedPlayer, BlockedPlayerAddedNotification,
+    BlockedPlayerRemovedNotification, ConnectRequest, ConnectResponse, CreateFriendshipRequest,
+    CreateLabelRequest, CreateLabelResponse, CreateSessionRequest, CreateSessionResponse,
+    DeclineInvitationRequest, DestroySessionRequest, DisconnectNotification, EntityId, EventOrder,
     ExternalChallengeNotification, Friend, FriendAddedNotification, FriendNotification,
     FriendOfFriend, FriendOfFriendV2, FriendRemovedNotification, FriendStateAssignment, FriendV2,
     GameAccountHandle, GameAccountHandleV2, GameAccountList, GameAccountState, GameLevelInfo,
@@ -37,11 +38,12 @@ use tavern_bgs::{
     GetFriendListRequest, GetFriendListResponse, GetFriendsResponse, GetGameAccountStateResponse,
     GetGameSessionInfoResponse, GetGameTimeRemainingInfoResponse, GetLabelsResponse,
     GetLicensesResponse, GetReceivedInvitationsResponse, GetSentInvitationsResponse,
-    GetWhisperHistoryRequest, GetWhisperHistoryResponse, Header, Identity, IgnoreInvitationRequest,
-    IgnoreInvitationRequestV2, InvitationNotification, IsFriendRequest, IsFriendResponse, Label,
-    LabelAssignment, LabelCreatedNotification, LabelRemovedNotification, LabelUpdatedNotification,
-    LogonCompleteNotification, LogonQueueUpdateRequest, LogonRecord, LogonRequest, LogonRequestV2,
-    LogonResult, MessageId, MessageOrigin, Notification, NotificationReceivedNotification,
+    GetStateRequest, GetStateResponse, GetWhisperHistoryRequest, GetWhisperHistoryResponse, Header,
+    Identity, IgnoreInvitationRequest, IgnoreInvitationRequestV2, InvitationNotification,
+    IsFriendRequest, IsFriendResponse, Label, LabelAssignment, LabelCreatedNotification,
+    LabelRemovedNotification, LabelUpdatedNotification, LogonCompleteNotification,
+    LogonQueueUpdateRequest, LogonRecord, LogonRequest, LogonRequestV2, LogonResult, MessageId,
+    MessageOrigin, Notification, NotificationReceivedNotification, PassExternalBlockListRequest,
     PresenceField, PresenceFieldKey, PresenceFieldState, PresenceStateUpdatedNotification,
     ProcessId, QueryRequest, QueryResponse, ReceivedInvitation,
     ReceivedInvitationAddedNotificationV2, ReceivedInvitationRemovedNotificationV2,
@@ -53,8 +55,9 @@ use tavern_bgs::{
     SentInvitation, SentInvitationAddedNotification, SentInvitationAddedNotificationV2,
     SentInvitationRemovedNotification, SentInvitationRemovedNotificationV2, SentInvitationV2,
     SessionCreatedNotification, SessionDestroyedNotification, SessionId, SessionKey,
-    SessionVariables, SetTypingIndicatorRequest, SubscribeResponse, SubscribeResponseV2, TitleTag,
-    TypingIndicatorNotification, UpdateFriendStateNotification, UpdateFriendStateNotificationV2,
+    SessionVariables, SetTypingIndicatorRequest, SubscribeResponse, SubscribeResponseV2,
+    SubscribeResponseV3, TitleTag, TypingIndicatorNotification, UnblockPlayerAssignment,
+    UnblockPlayerRequest, UpdateFriendStateNotification, UpdateFriendStateNotificationV2,
     UpdateFriendStateRequest, UpdateFriendStateRequestV2, UpdateRequest, UserDescriptionV2,
     VerifyAuthTokenRequest, VerifyWebCredentialsRequest, ViewFriendsRequest, ViewFriendsRequestV2,
     ViewFriendsResponse, ViewFriendsResponseV2, ViewMarker, Whisper, WhisperNotification,
@@ -272,6 +275,13 @@ pub struct BgsState {
     pub next_whisper_id: std::sync::atomic::AtomicU64,
     /// Whisper v2 view markers: (reader account, peer account) -> view time us.
     pub whisper_view_markers: dashmap::DashMap<(u64, u64), u64>,
+    /// BlockList: account id → blocked account id → BlockedPlayer.
+    pub blocked_players: dashmap::DashMap<u64, dashmap::DashMap<u64, BlockedPlayer>>,
+    /// BlockList session-scoped blocks (`BlockPlayerForSession`):
+    /// session id → blocked account id → BlockedPlayer.
+    pub session_blocked_players: dashmap::DashMap<String, dashmap::DashMap<u64, BlockedPlayer>>,
+    /// Sessions subscribed to BlockListListener notifications.
+    pub block_list_subscriptions: dashmap::DashMap<String, ()>,
     /// World-server address handed to clients via `Param_ServerAddresses`
     /// in the `Command_RealmJoinRequest_v1` response (env `REALM_ADDRESS`,
     /// `REALM_PORT`). The realm server itself is an external integration;
@@ -410,6 +420,11 @@ async fn handle_connection(ws: WebSocket, state: Arc<BgsState>) {
 
     state.push_channels.remove(&session_id);
     state.presence_subscriptions.remove(&session_id);
+    state.friends_subscriptions.remove(&session_id);
+    state.friends_v1_subscriptions.remove(&session_id);
+    state.whisper_subscriptions.remove(&session_id);
+    state.block_list_subscriptions.remove(&session_id);
+    state.session_blocked_players.remove(&session_id);
     // Remove from active_accounts if this was the active session for an account.
     if let Some(aid) = session._account_id {
         state
@@ -524,6 +539,18 @@ pub async fn dispatch_frame(
         service_hash::PRESENCE_SERVICE_V2 => {
             handle_presence_service(state, session, header, method_id, body).await
         }
+        // BlockList — v2 game client and desktop (G3-G6).
+        service_hash::BLOCK_LIST_SERVICE_V2 => {
+            handle_block_list_service(state, session, header, method_id, body).await
+        }
+        // BlockListListener — server push service (S→C only).
+        service_hash::BLOCK_LIST_LISTENER_V2 => {
+            info!(
+                session_id = %session.id,
+                method_id, "BlockListListener (S→C, ignoring)"
+            );
+            Ok(Vec::new())
+        }
         // Notification — v2 game client and desktop (G4-G6).
         service_hash::NOTIFICATION_SERVICE_V2 => {
             handle_notification_service(state, session, header, method_id, body).await
@@ -580,8 +607,6 @@ pub async fn dispatch_frame(
         // handlers not implemented. Log instead of "unknown service".
         service_hash::FRIENDS_LISTENER_V2
         | service_hash::PRESENCE_LISTENER_V2
-        | service_hash::BLOCK_LIST_SERVICE_V2
-        | service_hash::BLOCK_LIST_LISTENER_V2
         | service_hash::REPORT_SERVICE_V2 => {
             info!(
                 session_id = %session.id,
@@ -2973,6 +2998,9 @@ fn main() -> anyhow::Result<()> {
                 whisper_subscriptions: dashmap::DashMap::new(),
                 next_whisper_id: std::sync::atomic::AtomicU64::new(1),
                 whisper_view_markers: dashmap::DashMap::new(),
+                blocked_players: dashmap::DashMap::new(),
+                session_blocked_players: dashmap::DashMap::new(),
+                block_list_subscriptions: dashmap::DashMap::new(),
                 realm_ip: std::env::var("REALM_ADDRESS")
                     .unwrap_or_else(|_| "127.0.0.1".to_string()),
                 realm_port: std::env::var("REALM_PORT")
@@ -4722,6 +4750,258 @@ async fn handle_friends_v1_service(
     }
 }
 
+// --- BlockList v1 (v2 game client + desktop) ---
+
+/// BlockListListener push frame (`0xB5DD8A75`, S→C).
+fn block_list_listener_frame(method: u32, body: &impl prost::Message) -> anyhow::Result<Bytes> {
+    let hdr = Header {
+        service_id: 1,
+        method_id: Some(method),
+        token: 0,
+        service_hash: Some(service_hash::BLOCK_LIST_LISTENER_V2),
+        is_response: Some(false),
+        ..Default::default()
+    };
+    serialize_frame(&hdr, Some(&body.encode_to_vec())).map_err(Into::into)
+}
+
+/// Deliver a BlockListListener notification to `target_account`'s active
+/// session when it subscribed (Subscribe, method 1).
+fn block_list_notify(
+    state: &BgsState,
+    caller_session_id: &str,
+    target_account: u64,
+    method: u32,
+    body: &impl prost::Message,
+) -> anyhow::Result<Vec<Bytes>> {
+    let mut frames = Vec::new();
+    let Some(session_id) = state
+        .active_accounts
+        .get(&target_account)
+        .map(|r| r.value().clone())
+    else {
+        return Ok(frames);
+    };
+    if !state
+        .block_list_subscriptions
+        .contains_key(session_id.as_str())
+    {
+        return Ok(frames);
+    }
+    let frame = block_list_listener_frame(method, body)?;
+    if session_id == caller_session_id {
+        frames.push(frame);
+    } else if let Some(tx) = state.push_channels.get(session_id.as_str()) {
+        let _ = tx.send(frame);
+    }
+    Ok(frames)
+}
+
+/// Merge persistent and session-scoped blocks for `session_id`, sorted by
+/// blocked account id.
+fn block_list_players(state: &BgsState, session_id: &str, account_id: u64) -> Vec<BlockedPlayer> {
+    let mut players = std::collections::BTreeMap::new();
+    if let Some(m) = state.blocked_players.get(&account_id) {
+        for entry in m.iter() {
+            players.insert(*entry.key(), entry.value().clone());
+        }
+    }
+    if let Some(m) = state.session_blocked_players.get(session_id) {
+        for entry in m.iter() {
+            players.insert(*entry.key(), entry.value().clone());
+        }
+    }
+    players.into_values().collect()
+}
+
+/// BlockListService dispatch (`0x8E8F5FB0`, G3-G6).
+///
+/// In-memory per-account persistent block list plus per-session temporary
+/// blocks (`BlockPlayerForSession`, cleared on disconnect). Listener
+/// pushes go to subscribed sessions of the acting account.
+async fn handle_block_list_service(
+    state: &Arc<BgsState>,
+    session: &mut BgsSession,
+    header: &Header,
+    method_id: u32,
+    body: Option<&[u8]>,
+) -> anyhow::Result<Vec<Bytes>> {
+    if header.is_response.unwrap_or(false) {
+        return Ok(Vec::new());
+    }
+    let resp_header = Header {
+        service_id: header.service_id,
+        method_id: header.method_id,
+        token: header.token,
+        service_hash: header.service_hash,
+        is_response: Some(true),
+        status: Some(0),
+        ..Default::default()
+    };
+    let Some(account_id) = session._account_id else {
+        warn!(session_id = %session.id, "BlockList request before authentication");
+        return Ok(Vec::new());
+    };
+    match method_id {
+        method_id::block_list::SUBSCRIBE => {
+            state
+                .block_list_subscriptions
+                .insert(session.id.clone(), ());
+            let resp = SubscribeResponseV3 {
+                state: Some(BlockListState {
+                    player: block_list_players(state, &session.id, account_id),
+                }),
+            };
+            Ok(vec![serialize_frame(
+                &resp_header,
+                Some(&resp.encode_to_vec()),
+            )?])
+        }
+        method_id::block_list::UNSUBSCRIBE => {
+            state.block_list_subscriptions.remove(&session.id);
+            Ok(vec![serialize_frame(&resp_header, None)?])
+        }
+        method_id::block_list::GET_STATE => {
+            let _req = if let Some(b) = body {
+                GetStateRequest::decode(b)?
+            } else {
+                GetStateRequest::default()
+            };
+            let resp = GetStateResponse {
+                state: Some(BlockListState {
+                    player: block_list_players(state, &session.id, account_id),
+                }),
+            };
+            Ok(vec![serialize_frame(
+                &resp_header,
+                Some(&resp.encode_to_vec()),
+            )?])
+        }
+        method_id::block_list::BLOCK_PLAYER => {
+            let req = if let Some(b) = body {
+                BlockPlayerRequest::decode(b)?
+            } else {
+                BlockPlayerRequest::default()
+            };
+            let target = req.options.as_ref().and_then(|o| o.account_id).unwrap_or(0);
+            if target == 0 {
+                return Ok(vec![serialize_frame(&resp_header, None)?]);
+            }
+            let now = now_micros();
+            let player = BlockedPlayer {
+                id: Some(target),
+                battle_tag: None,
+                creation_time_us: Some(now),
+                modified_time_us: Some(now),
+            };
+            state
+                .blocked_players
+                .entry(account_id)
+                .or_default()
+                .insert(target, player.clone());
+            let note = BlockedPlayerAddedNotification {
+                agent_account_id: Some(account_id),
+                player: vec![player],
+            };
+            let mut frames = vec![serialize_frame(&resp_header, None)?];
+            frames.extend(block_list_notify(
+                state,
+                &session.id,
+                account_id,
+                method_id::block_list_listener::ON_BLOCKED_PLAYER_ADDED,
+                &note,
+            )?);
+            Ok(frames)
+        }
+        method_id::block_list::BLOCK_PLAYER_FOR_SESSION => {
+            let req = if let Some(b) = body {
+                BlockPlayerRequest::decode(b)?
+            } else {
+                BlockPlayerRequest::default()
+            };
+            let target = req.options.as_ref().and_then(|o| o.account_id).unwrap_or(0);
+            if target == 0 {
+                return Ok(vec![serialize_frame(&resp_header, None)?]);
+            }
+            let now = now_micros();
+            let player = BlockedPlayer {
+                id: Some(target),
+                battle_tag: None,
+                creation_time_us: Some(now),
+                modified_time_us: Some(now),
+            };
+            state
+                .session_blocked_players
+                .entry(session.id.clone())
+                .or_default()
+                .insert(target, player.clone());
+            let note = BlockedPlayerAddedNotification {
+                agent_account_id: Some(account_id),
+                player: vec![player],
+            };
+            let mut frames = vec![serialize_frame(&resp_header, None)?];
+            frames.extend(block_list_notify(
+                state,
+                &session.id,
+                account_id,
+                method_id::block_list_listener::ON_BLOCKED_PLAYER_ADDED,
+                &note,
+            )?);
+            Ok(frames)
+        }
+        method_id::block_list::UNBLOCK_PLAYER => {
+            let req = if let Some(b) = body {
+                UnblockPlayerRequest::decode(b)?
+            } else {
+                UnblockPlayerRequest::default()
+            };
+            let target = req.options.as_ref().and_then(|o| o.account_id).unwrap_or(0);
+            if target == 0 {
+                return Ok(vec![serialize_frame(&resp_header, None)?]);
+            }
+            let mut removed = false;
+            if let Some(m) = state.blocked_players.get(&account_id) {
+                removed |= m.remove(&target).is_some();
+            }
+            if let Some(m) = state.session_blocked_players.get(&session.id) {
+                removed |= m.remove(&target).is_some();
+            }
+            let mut frames = vec![serialize_frame(&resp_header, None)?];
+            if removed {
+                let note = BlockedPlayerRemovedNotification {
+                    agent_account_id: Some(account_id),
+                    player: vec![UnblockPlayerAssignment { id: Some(target) }],
+                };
+                frames.extend(block_list_notify(
+                    state,
+                    &session.id,
+                    account_id,
+                    method_id::block_list_listener::ON_BLOCKED_PLAYER_REMOVED,
+                    &note,
+                )?);
+            }
+            Ok(frames)
+        }
+        method_id::block_list::PASS_EXTERNAL_BLOCK_LIST => {
+            let req = if let Some(b) = body {
+                PassExternalBlockListRequest::decode(b)?
+            } else {
+                PassExternalBlockListRequest::default()
+            };
+            info!(
+                session_id = %session.id,
+                count = req.blocked_external_ids.len(),
+                "PassExternalBlockList (no external provider configured)"
+            );
+            Ok(vec![serialize_frame(&resp_header, None)?])
+        }
+        _ => {
+            info!(session_id = %session.id, method_id, "unknown block_list method");
+            Ok(Vec::new())
+        }
+    }
+}
+
 // --- Notification v2 (v2 game client + desktop) ---
 
 /// NotificationListener push frame (`0x2362BECD`, S→C).
@@ -5128,9 +5408,9 @@ mod tests {
     use super::*;
     use prost::bytes::BytesMut;
     use tavern_bgs::{
-        AcceptInvitationOptions, AcceptInvitationOptionsV2, Attribute, InvitationParams,
-        PresenceFieldUpdate, SendInvitationOptionsV2, SendNotificationOptions, SendWhisperOptions,
-        SubscribeRequest, Variant, VariantV2, variant_v2,
+        AcceptInvitationOptions, AcceptInvitationOptionsV2, Attribute, BlockPlayerOptions,
+        InvitationParams, PresenceFieldUpdate, SendInvitationOptionsV2, SendNotificationOptions,
+        SendWhisperOptions, SubscribeRequest, UnblockPlayerOptions, Variant, VariantV2, variant_v2,
     };
 
     /// v2 queue update: AUTHENTICATION_LISTENER_V2 / method 2, body is
@@ -5239,6 +5519,9 @@ mod tests {
             whisper_subscriptions: dashmap::DashMap::new(),
             next_whisper_id: std::sync::atomic::AtomicU64::new(1),
             whisper_view_markers: dashmap::DashMap::new(),
+            blocked_players: dashmap::DashMap::new(),
+            session_blocked_players: dashmap::DashMap::new(),
+            block_list_subscriptions: dashmap::DashMap::new(),
             realm_ip: "127.0.0.1".to_string(),
             realm_port: 8085,
             web_login_base_url: "http://127.0.0.1:8080".to_string(),
@@ -6562,5 +6845,170 @@ mod tests {
             parsed.header.method_id,
             Some(method_id::notification_listener::ON_NOTIFICATION_RECEIVED)
         );
+    }
+    fn block_list_header(method: u32) -> Header {
+        Header {
+            service_id: 1,
+            method_id: Some(method),
+            token: 0,
+            service_hash: Some(service_hash::BLOCK_LIST_SERVICE_V2),
+            is_response: Some(false),
+            ..Default::default()
+        }
+    }
+
+    /// BlockList: subscribe → block → state → session block → unblock →
+    /// unsubscribe suppresses listener pushes.
+    #[tokio::test]
+    async fn block_list_block_unblock_and_listener_flow() {
+        let (state, mut a, _b, _b_rx) = friends_state_with_sessions();
+        let frames = handle_block_list_service(
+            &state,
+            &mut a,
+            &block_list_header(method_id::block_list::SUBSCRIBE),
+            method_id::block_list::SUBSCRIBE,
+            None,
+        )
+        .await
+        .unwrap();
+        assert_eq!(frames.len(), 1);
+        let mut buf = BytesMut::from(frames[0].as_ref());
+        let parsed = parse_frame(&mut buf).unwrap().unwrap();
+        let resp = SubscribeResponseV3::decode(parsed.body.unwrap_or_default()).unwrap_or_default();
+        assert!(resp.state.unwrap().player.is_empty());
+
+        // Block B: response + own OnBlockedPlayerAdded both returned.
+        let req = BlockPlayerRequest {
+            options: Some(BlockPlayerOptions {
+                account_id: Some(7),
+            }),
+        };
+        let frames = handle_block_list_service(
+            &state,
+            &mut a,
+            &block_list_header(method_id::block_list::BLOCK_PLAYER),
+            method_id::block_list::BLOCK_PLAYER,
+            Some(&req.encode_to_vec()),
+        )
+        .await
+        .unwrap();
+        assert_eq!(frames.len(), 2);
+        let mut buf = BytesMut::from(frames[1].as_ref());
+        let parsed = parse_frame(&mut buf).unwrap().unwrap();
+        assert_eq!(
+            parsed.header.service_hash,
+            Some(service_hash::BLOCK_LIST_LISTENER_V2)
+        );
+        assert_eq!(
+            parsed.header.method_id,
+            Some(method_id::block_list_listener::ON_BLOCKED_PLAYER_ADDED)
+        );
+        let note = BlockedPlayerAddedNotification::decode(parsed.body.unwrap()).unwrap();
+        assert_eq!(note.agent_account_id, Some(42));
+        assert_eq!(note.player.len(), 1);
+        assert_eq!(note.player[0].id, Some(7));
+
+        // Session-scoped block is visible in GetState.
+        let req = BlockPlayerRequest {
+            options: Some(BlockPlayerOptions {
+                account_id: Some(99),
+            }),
+        };
+        handle_block_list_service(
+            &state,
+            &mut a,
+            &block_list_header(method_id::block_list::BLOCK_PLAYER_FOR_SESSION),
+            method_id::block_list::BLOCK_PLAYER_FOR_SESSION,
+            Some(&req.encode_to_vec()),
+        )
+        .await
+        .unwrap();
+        let frames = handle_block_list_service(
+            &state,
+            &mut a,
+            &block_list_header(method_id::block_list::GET_STATE),
+            method_id::block_list::GET_STATE,
+            None,
+        )
+        .await
+        .unwrap();
+        let mut buf = BytesMut::from(frames[0].as_ref());
+        let parsed = parse_frame(&mut buf).unwrap().unwrap();
+        let resp = GetStateResponse::decode(parsed.body.unwrap()).unwrap();
+        let players = resp.state.unwrap().player;
+        assert_eq!(players.len(), 2);
+        assert_eq!(players[0].id, Some(7));
+        assert_eq!(players[1].id, Some(99));
+        assert!(state.session_blocked_players.contains_key("sess-a"));
+
+        // Unblock B removes it and pushes OnBlockedPlayerRemoved.
+        let req = UnblockPlayerRequest {
+            options: Some(UnblockPlayerOptions {
+                account_id: Some(7),
+            }),
+        };
+        let frames = handle_block_list_service(
+            &state,
+            &mut a,
+            &block_list_header(method_id::block_list::UNBLOCK_PLAYER),
+            method_id::block_list::UNBLOCK_PLAYER,
+            Some(&req.encode_to_vec()),
+        )
+        .await
+        .unwrap();
+        assert_eq!(frames.len(), 2);
+        let mut buf = BytesMut::from(frames[1].as_ref());
+        let parsed = parse_frame(&mut buf).unwrap().unwrap();
+        assert_eq!(
+            parsed.header.method_id,
+            Some(method_id::block_list_listener::ON_BLOCKED_PLAYER_REMOVED)
+        );
+        let note = BlockedPlayerRemovedNotification::decode(parsed.body.unwrap()).unwrap();
+        assert_eq!(note.agent_account_id, Some(42));
+        assert_eq!(note.player[0].id, Some(7));
+
+        // PassExternalBlockList (G4/G5 method 7) acknowledges with NoData.
+        let req = PassExternalBlockListRequest {
+            blocked_external_ids: vec!["ext-1".to_string()],
+        };
+        let frames = handle_block_list_service(
+            &state,
+            &mut a,
+            &block_list_header(method_id::block_list::PASS_EXTERNAL_BLOCK_LIST),
+            method_id::block_list::PASS_EXTERNAL_BLOCK_LIST,
+            Some(&req.encode_to_vec()),
+        )
+        .await
+        .unwrap();
+        assert_eq!(frames.len(), 1);
+        let mut buf = BytesMut::from(frames[0].as_ref());
+        let parsed = parse_frame(&mut buf).unwrap().unwrap();
+        assert!(parsed.body.is_none());
+
+        // Unsubscribe suppresses listener pushes.
+        handle_block_list_service(
+            &state,
+            &mut a,
+            &block_list_header(method_id::block_list::UNSUBSCRIBE),
+            method_id::block_list::UNSUBSCRIBE,
+            None,
+        )
+        .await
+        .unwrap();
+        let req = BlockPlayerRequest {
+            options: Some(BlockPlayerOptions {
+                account_id: Some(8),
+            }),
+        };
+        let frames = handle_block_list_service(
+            &state,
+            &mut a,
+            &block_list_header(method_id::block_list::BLOCK_PLAYER),
+            method_id::block_list::BLOCK_PLAYER,
+            Some(&req.encode_to_vec()),
+        )
+        .await
+        .unwrap();
+        assert_eq!(frames.len(), 1);
     }
 }

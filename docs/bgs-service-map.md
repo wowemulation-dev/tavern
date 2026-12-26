@@ -61,12 +61,12 @@ constant (falls to the "unknown service" warn).
 | `report.ReportService` | `7CAF61C9` | 2 | 2 | 2 | – | – | – | – | known |
 | `channel.v2.membership.ChannelMembershipService` | `7E525E99` | – | – | – | – | – | – | 3 | known |
 | `presence.v1.PresenceListener` | `890AB85F` | 2 | 2 | 2 | 2 | – | – | – | known |
-| `block_list.v1.client.BlockListService` | `8E8F5FB0` | – | – | – | 6 | 7 | 7 | 6 | known |
+| `block_list.v1.client.BlockListService` | `8E8F5FB0` | – | – | – | 6 | 7 | 7 | 6 | impl |
 | `club.v1.ClubMembershipService` | `94B94786` | 7 | 7 | 7 | 7 | 7 | 7 | 7 | known |
 | `authentication.v2.client.AuthenticationListener` | `9DA8116B` | – | – | – | – | 4 | 4 | 4 | impl |
 | `publication.v2.client.PublicationListener` | `9E8758D9` | – | – | – | – | – | – | 1 | known |
 | `friends.FriendsService` | `A3DDB1BD` | 13 | 13 | 13 | 13 | – | – | – | impl |
-| `block_list.v1.client.BlockListListener` | `B5DD8A75` | – | – | – | 2 | 2 | 2 | 2 | known |
+| `block_list.v1.client.BlockListListener` | `B5DD8A75` | – | – | – | 2 | 2 | 2 | 2 | impl |
 | `diag.DiagService` | `B96F5297` | – | – | – | – | – | – | 3 | known |
 | `challenge.ChallengeNotify` | `BBDA171F` | 2 | 2 | 2 | 2 | – | – | – | impl |
 | `user_manager.UserManagerNotify` | `BC872C22` | 4 | 4 | 4 | – | – | – | – | known |
@@ -173,18 +173,18 @@ table (only code references to `.proto` names).
 
 ## Tavern coverage summary
 
-- **Implemented:** 24 services — ConnectionService, v1 AuthenticationServer +
+- **Implemented:** 26 services — ConnectionService, v1 AuthenticationServer +
   AuthenticationClient (push), v2 AuthenticationService + AuthenticationListener
   (push), v1/v2 GameUtilities, v1/v2 AccountService, SessionService +
   SessionListener (desktop), PresenceService v2 + PresenceListener v2 (push),
   FriendsService v1 + FriendsNotify v1 (push), FriendsService v2 +
   FriendsListener v2 (push, labels included), WhisperService v2 +
   WhisperListener v2 (push), NotificationService v2 + NotificationListener v2
-  (push),
+  (push), BlockListService + BlockListListener (push),
   Resources (`GetTitleIcons` only; `GetContentHandle` unimplemented),
   ChallengeNotify/AccountNotify (logged/ignored).
-- **Known, not implemented:** 22 services — user_manager, presence v1,
-  report v1/v2-legacy/v3, club, block_list,
+- **Known, not implemented:** 20 services — user_manager, presence v1,
+  report v1/v2-legacy/v3, club,
   and the 12 desktop-only services (channel v2 x4, sns x2, voice,
   recent_players x2, diag, publication_listener, notification_listener).
 - **No constant:** none since E1 (all 46 BGS service hashes have constants;

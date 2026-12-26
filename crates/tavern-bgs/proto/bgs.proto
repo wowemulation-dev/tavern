@@ -1989,3 +1989,67 @@ message Notification {
 message NotificationReceivedNotification {
   repeated Notification notifications = 1;
 }
+
+// --- BlockList v1 (v2 game clients + desktop, G3-G6) ---
+//
+// BlockListService (0x8E8F5FB0) and BlockListListener (0xB5DD8A75).
+// Empty SubscribeRequest/UnsubscribeRequest reuse SubscribeRequestV2/
+// UnsubscribeRequestV2; SubscribeResponse is SubscribeResponseV3 because
+// the friends v1 response keeps the bare name and the whisper v2 response
+// already uses SubscribeResponseV2. PassExternalBlockList (method 7) is
+// present in G4/G5 only.
+message BlockedPlayer {
+  optional uint64 id = 1;
+  optional string battle_tag = 2;
+  optional uint64 creation_time_us = 4;
+  optional uint64 modified_time_us = 5;
+}
+
+message BlockPlayerOptions {
+  optional uint64 account_id = 1;
+}
+
+message UnblockPlayerOptions {
+  optional uint64 account_id = 1;
+}
+
+message UnblockPlayerAssignment {
+  optional uint64 id = 1;
+}
+
+message BlockListState {
+  repeated BlockedPlayer player = 1;
+}
+
+message SubscribeResponseV3 {
+  optional BlockListState state = 1;
+}
+
+message GetStateRequest {
+}
+
+message GetStateResponse {
+  optional BlockListState state = 1;
+}
+
+message BlockPlayerRequest {
+  optional BlockPlayerOptions options = 2;
+}
+
+message UnblockPlayerRequest {
+  optional UnblockPlayerOptions options = 2;
+}
+
+message PassExternalBlockListRequest {
+  repeated string blocked_external_ids = 1;
+}
+
+message BlockedPlayerAddedNotification {
+  optional uint64 agent_account_id = 1;
+  repeated BlockedPlayer player = 2;
+}
+
+message BlockedPlayerRemovedNotification {
+  optional uint64 agent_account_id = 1;
+  repeated UnblockPlayerAssignment player = 2;
+}

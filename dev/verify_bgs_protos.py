@@ -148,8 +148,8 @@ def compile_protos(tree: str, proto_files: list[str], out_pb: str) -> None:
 def norm_type(field):
     if field.type in (11, 14):
         base = field.type_name.split(".")[-1]
-        if base.endswith("V2"):
-            base = base[:-2]
+        if re.match(r"^.*V\d+$", base):
+            base = re.sub(r"V\d+$", "", base)
         kind = "message" if field.type == 11 else "enum"
         return f"{kind}:{base}"
     return SCALARS.get(field.type, f"type{field.type}")
@@ -169,7 +169,11 @@ def sig(msg):
 
 def name_candidates(name):
     names = {name}
-    names.add(name[:-2] if name.endswith("V2") else name + "V2")
+    m = re.match(r"^(.*)V\d+$", name)
+    if m:
+        names.add(m.group(1))
+    else:
+        names.add(name + "V2")
     return names
 
 
@@ -310,6 +314,8 @@ def check_method_ids(builds):
         "whisper_listener": [0x62615E21],
         "notification": [0xF8E1EB98],
         "notification_listener": [0x2362BECD],
+        "block_list": [0x8E8F5FB0],
+        "block_list_listener": [0xB5DD8A75],
     }
     failures = 0
     for mod, consts in mods.items():

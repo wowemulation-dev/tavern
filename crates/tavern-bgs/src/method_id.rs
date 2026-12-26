@@ -158,6 +158,24 @@ pub mod whisper_listener {
     pub const ON_TYPING_INDICATOR: u32 = 6;
 }
 
+/// BlockListService (0x8E8F5FB0) — v2 game client and desktop (G3-G6).
+/// PassExternalBlockList (7) exists in G4/G5 only.
+pub mod block_list {
+    pub const SUBSCRIBE: u32 = 1;
+    pub const UNSUBSCRIBE: u32 = 2;
+    pub const GET_STATE: u32 = 3;
+    pub const BLOCK_PLAYER: u32 = 4;
+    pub const UNBLOCK_PLAYER: u32 = 5;
+    pub const BLOCK_PLAYER_FOR_SESSION: u32 = 6;
+    pub const PASS_EXTERNAL_BLOCK_LIST: u32 = 7;
+}
+
+/// BlockListListener (0xB5DD8A75) — server pushes (S→C), G3-G6.
+pub mod block_list_listener {
+    pub const ON_BLOCKED_PLAYER_ADDED: u32 = 1;
+    pub const ON_BLOCKED_PLAYER_REMOVED: u32 = 2;
+}
+
 /// NotificationService v2 (0xF8E1EB98) — v2 game client and desktop (G4-G6).
 pub mod notification {
     pub const SEND_NOTIFICATION: u32 = 1;
