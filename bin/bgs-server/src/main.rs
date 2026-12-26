@@ -11424,6 +11424,134 @@ mod tests {
         }
     }
 
+    /// Channel invitations: accept adds the member, decline/revoke remove
+    /// the invitation without adding; unknown/wrong-invitee calls no-op.
+    #[tokio::test]
+    async fn channel_invitation_flow() {
+        let (state, mut a, mut b, _b_rx) = friends_state_with_sessions();
+        let chan_header = |method: u32| Header {
+            service_id: 1,
+            method_id: Some(method),
+            token: 0,
+            service_hash: Some(service_hash::CHANNEL_SERVICE_V2),
+            is_response: Some(false),
+            ..Default::default()
+        };
+        let create = CreateChannelRequest {
+            options: Some(CreateChannelOptions {
+                name: Some("Invite".to_string()),
+                ..Default::default()
+            }),
+            ..Default::default()
+        };
+        handle_channel_service(
+            &state,
+            &mut a,
+            &chan_header(method_id::channel::CREATE_CHANNEL),
+            method_id::channel::CREATE_CHANNEL,
+            Some(&create.encode_to_vec()),
+        )
+        .await
+        .unwrap();
+        let (key, channel_id) = state
+            .channels
+            .iter()
+            .find(|e| e.value().name.as_deref() == Some("Invite"))
+            .map(|e| (*e.key(), e.value().id.unwrap()))
+            .unwrap();
+        let seed = |id: u64| {
+            let invitation = ChannelInvitation {
+                id: Some(id),
+                channel: Some(ChannelDescription {
+                    id: Some(channel_id),
+                    ..Default::default()
+                }),
+                ..Default::default()
+            };
+            state.channel_invitations.insert(
+                id,
+                ChannelInvitationRecord {
+                    from: 42,
+                    to: 7,
+                    invitation,
+                },
+            );
+        };
+        seed(10);
+        seed(11);
+        seed(12);
+
+        // Wrong invitee (A) cannot accept B's invitation.
+        let req = AcceptInvitationRequestV3 {
+            channel_id: Some(channel_id),
+            invitation_id: Some(10),
+            ..Default::default()
+        };
+        handle_channel_service(
+            &state,
+            &mut a,
+            &chan_header(method_id::channel::ACCEPT_INVITATION),
+            method_id::channel::ACCEPT_INVITATION,
+            Some(&req.encode_to_vec()),
+        )
+        .await
+        .unwrap();
+        assert!(state.channel_invitations.contains_key(&10));
+
+        // B accepts: member added, invitation consumed.
+        handle_channel_service(
+            &state,
+            &mut b,
+            &chan_header(method_id::channel::ACCEPT_INVITATION),
+            method_id::channel::ACCEPT_INVITATION,
+            Some(&req.encode_to_vec()),
+        )
+        .await
+        .unwrap();
+        assert!(!state.channel_invitations.contains_key(&10));
+        assert!(
+            state
+                .channels
+                .get(&key)
+                .unwrap()
+                .member
+                .iter()
+                .any(|m| m.account_id == Some(7))
+        );
+
+        // B declines 11; A revokes 12.
+        let req = DeclineInvitationRequestV2 {
+            channel_id: Some(channel_id),
+            invitation_id: Some(11),
+            ..Default::default()
+        };
+        handle_channel_service(
+            &state,
+            &mut b,
+            &chan_header(method_id::channel::DECLINE_INVITATION),
+            method_id::channel::DECLINE_INVITATION,
+            Some(&req.encode_to_vec()),
+        )
+        .await
+        .unwrap();
+        assert!(!state.channel_invitations.contains_key(&11));
+        let req = RevokeInvitationRequestV3 {
+            channel_id: Some(channel_id),
+            invitation_id: Some(12),
+            ..Default::default()
+        };
+        handle_channel_service(
+            &state,
+            &mut a,
+            &chan_header(method_id::channel::REVOKE_INVITATION),
+            method_id::channel::REVOKE_INVITATION,
+            Some(&req.encode_to_vec()),
+        )
+        .await
+        .unwrap();
+        assert!(!state.channel_invitations.contains_key(&12));
+    }
+
     /// Connection Bind (2) returns an empty BindResponse; Encrypt (6)
     /// returns NoData.
     #[tokio::test]

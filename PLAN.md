@@ -889,11 +889,13 @@ and storage per service before implementing.
   filtering/order/limit, RemoveStreamMentions and
   AdvanceStreamMentionViewTime pushes, ClubMembershipListener
   notifications for settings/mention changes on subscribed sessions;
-  disconnect cleanup extended. Other desktop-only services still return
-  empty/default state where no backend/provider exists (voice, social
-  network, recent players, diag, publication). Session game-time/queue
-  listener pushes (methods 4/5/6) are already defined. Remaining desktop
-  work is behavioral depth, not service coverage.
+  disconnect cleanup extended. RecentPlayers keeps in-memory per-account
+  lists with program-filtered clear and listener pushes; Diag keeps
+  in-memory variables (Query has no providers). Remaining provider-less
+  surfaces return empty/default state (voice credentials, Facebook
+  settings, publication broadcasts). Session game-time/queue listener
+  pushes (methods 4/5/6) are already defined. Remaining desktop work is
+  behavioral depth, not service coverage.
 - `bna.rpc` internal services (18 services, integer service ids /
   `RpcMessage` envelope; management `bna-rpc-internal-services.md`) are
   local UI/core IPC — **out of scope** per the scope rule above.
@@ -962,7 +964,7 @@ Ribbit/TACT/CDN stays in cascette-rs — this plan does not duplicate it.
   non-exact, 0 failures).
 - Unit tests per handler; synthetic client flows for each new service;
   descriptor-shape tests matching this plan's generation matrix.
-  **Status:** 137 tests pass across the workspace (handler flows for every
+  **Status:** 138 tests pass across the workspace (handler flows for every
   service area, BGS frame/descriptor shape tests, endpoint inventory tests).
 - Endpoint inventory tests: every host in the E5 table resolves to a
   Tavern handler or is documented as out of scope. **Status:** tests in
