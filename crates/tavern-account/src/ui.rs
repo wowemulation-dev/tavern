@@ -118,22 +118,13 @@ pub async fn dashboard(
     headers: axum::http::HeaderMap,
     query: axum::extract::Query<std::collections::HashMap<String, String>>,
 ) -> Result<Response, AccountError> {
-    let _account_id = if let Ok(id) = crate::session::resolve_session(&state, &headers).await {
-        id
-    } else if let Some(id) = headers
-        .get("x-account-id")
-        .and_then(|v| v.to_str().ok())
-        .and_then(|s| s.parse::<i64>().ok())
-    {
-        id
-    } else {
-        return Ok(axum::response::Redirect::to("/login/en/").into_response());
-    };
-
     // The welcome email links to /overview?ticket=<sealed> (matches real
-    // Battle.net). Consume the ticket here: open the sealed account id and
-    // mark the email verified. The SPA reflects the verified state via
-    // /api/overview.
+    // Battle.net). Consume the ticket before the session gate: a recipient
+    // clicking the link from a cold browser has no session yet, and the
+    // sealed ticket is self-authenticating (it carries the account id and
+    // was sealed with the server signing key). Consumption is idempotent;
+    // the redirect to login still follows below. The SPA reflects the
+    // verified state via /api/overview.
     if let Some(ticket) = query
         .get("ticket")
         .and_then(|t| tavern_core::encrypted_ticket::open(t, &state.signing_key_pem).ok())
@@ -146,6 +137,18 @@ pub async fn dashboard(
         .await;
         tracing::info!(account_id = ticket, "email verified via /overview?ticket=");
     }
+
+    let _account_id = if let Ok(id) = crate::session::resolve_session(&state, &headers).await {
+        id
+    } else if let Some(id) = headers
+        .get("x-account-id")
+        .and_then(|v| v.to_str().ok())
+        .and_then(|s| s.parse::<i64>().ok())
+    {
+        id
+    } else {
+        return Ok(axum::response::Redirect::to("/login/en/").into_response());
+    };
 
     let mut resp = Html(DashboardPage.render().unwrap_or_default()).into_response();
     // Set XSRF-TOKEN cookie so the SPA can call /api/* endpoints.
