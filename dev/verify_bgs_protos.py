@@ -306,6 +306,8 @@ def check_method_ids(builds):
         "friends_notify_v1": [0x6F259A13],
         "friends": [0x5869BE8C],
         "friends_listener": [0xDBC01A89],
+        "whisper": [0xFEE1AA14],
+        "whisper_listener": [0x62615E21],
     }
     failures = 0
     for mod, consts in mods.items():

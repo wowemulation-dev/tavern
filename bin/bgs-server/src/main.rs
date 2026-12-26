@@ -25,34 +25,39 @@ use tavern_bgs::method_id;
 use tavern_bgs::service_hash;
 use tavern_bgs::{
     AcceptInvitationRequest, AcceptInvitationRequestV2, AccountLevelInfo, AccountState,
-    AttributeV2, BatchSubscribeRequest, BatchUnsubscribeRequest, ConnectRequest, ConnectResponse,
-    CreateFriendshipRequest, CreateLabelRequest, CreateLabelResponse, CreateSessionRequest,
-    CreateSessionResponse, DeclineInvitationRequest, DestroySessionRequest, DisconnectNotification,
-    EntityId, ExternalChallengeNotification, Friend, FriendAddedNotification, FriendNotification,
+    AdvanceClearTimeNotification, AdvanceClearTimeRequest, AdvanceViewTimeNotification,
+    AdvanceViewTimeRequest, AttributeV2, BatchSubscribeRequest, BatchUnsubscribeRequest,
+    ConnectRequest, ConnectResponse, CreateFriendshipRequest, CreateLabelRequest,
+    CreateLabelResponse, CreateSessionRequest, CreateSessionResponse, DeclineInvitationRequest,
+    DestroySessionRequest, DisconnectNotification, EntityId, EventOrder,
+    ExternalChallengeNotification, Friend, FriendAddedNotification, FriendNotification,
     FriendOfFriend, FriendOfFriendV2, FriendRemovedNotification, FriendStateAssignment, FriendV2,
     GameAccountHandle, GameAccountHandleV2, GameAccountList, GameAccountState, GameLevelInfo,
     GameSessionInfo, GameStatus, GameTimeInfo, GenerateAuthTokenResponse, GetAccountStateResponse,
     GetFriendListRequest, GetFriendListResponse, GetFriendsResponse, GetGameAccountStateResponse,
     GetGameSessionInfoResponse, GetGameTimeRemainingInfoResponse, GetLabelsResponse,
-    GetLicensesResponse, GetReceivedInvitationsResponse, GetSentInvitationsResponse, Header,
-    Identity, IgnoreInvitationRequest, IgnoreInvitationRequestV2, InvitationNotification,
-    IsFriendRequest, IsFriendResponse, Label, LabelAssignment, LabelCreatedNotification,
-    LabelRemovedNotification, LabelUpdatedNotification, LogonCompleteNotification,
-    LogonQueueUpdateRequest, LogonRecord, LogonRequest, LogonRequestV2, LogonResult, PresenceField,
-    PresenceFieldKey, PresenceFieldState, PresenceStateUpdatedNotification, ProcessId,
-    QueryRequest, QueryResponse, ReceivedInvitation, ReceivedInvitationAddedNotificationV2,
-    ReceivedInvitationRemovedNotificationV2, ReceivedInvitationV2, RemoveFriendRequest,
-    RemoveFriendRequestV2, RemoveLabelRequest, RemovedFriendAssignment,
-    RemovedInvitationAssignment, RenameLabelRequest, ResolveAccountResponse, RestoreSessionRequest,
-    RestoreSessionResponse, RevokeInvitationRequest, RevokeInvitationRequestV2,
-    SendInvitationRequest, SendInvitationRequestV2, SendInvitationTarget, SentInvitation,
+    GetLicensesResponse, GetReceivedInvitationsResponse, GetSentInvitationsResponse,
+    GetWhisperHistoryRequest, GetWhisperHistoryResponse, Header, Identity, IgnoreInvitationRequest,
+    IgnoreInvitationRequestV2, InvitationNotification, IsFriendRequest, IsFriendResponse, Label,
+    LabelAssignment, LabelCreatedNotification, LabelRemovedNotification, LabelUpdatedNotification,
+    LogonCompleteNotification, LogonQueueUpdateRequest, LogonRecord, LogonRequest, LogonRequestV2,
+    LogonResult, MessageId, MessageOrigin, PresenceField, PresenceFieldKey, PresenceFieldState,
+    PresenceStateUpdatedNotification, ProcessId, QueryRequest, QueryResponse, ReceivedInvitation,
+    ReceivedInvitationAddedNotificationV2, ReceivedInvitationRemovedNotificationV2,
+    ReceivedInvitationV2, RemoveFriendRequest, RemoveFriendRequestV2, RemoveLabelRequest,
+    RemovedFriendAssignment, RemovedInvitationAssignment, RenameLabelRequest,
+    ResolveAccountResponse, RestoreSessionRequest, RestoreSessionResponse, RevokeInvitationRequest,
+    RevokeInvitationRequestV2, SendInvitationRequest, SendInvitationRequestV2,
+    SendInvitationTarget, SendWhisperRequest, SendWhisperResponse, SentInvitation,
     SentInvitationAddedNotification, SentInvitationAddedNotificationV2,
     SentInvitationRemovedNotification, SentInvitationRemovedNotificationV2, SentInvitationV2,
     SessionCreatedNotification, SessionDestroyedNotification, SessionId, SessionKey,
-    SessionVariables, SubscribeResponse, TitleTag, UpdateFriendStateNotification,
-    UpdateFriendStateNotificationV2, UpdateFriendStateRequest, UpdateFriendStateRequestV2,
-    UpdateRequest, UserDescriptionV2, VerifyAuthTokenRequest, VerifyWebCredentialsRequest,
-    ViewFriendsRequest, ViewFriendsRequestV2, ViewFriendsResponse, ViewFriendsResponseV2,
+    SessionVariables, SetTypingIndicatorRequest, SubscribeResponse, SubscribeResponseV2, TitleTag,
+    TypingIndicatorNotification, UpdateFriendStateNotification, UpdateFriendStateNotificationV2,
+    UpdateFriendStateRequest, UpdateFriendStateRequestV2, UpdateRequest, UserDescriptionV2,
+    VerifyAuthTokenRequest, VerifyWebCredentialsRequest, ViewFriendsRequest, ViewFriendsRequestV2,
+    ViewFriendsResponse, ViewFriendsResponseV2, ViewMarker, Whisper, WhisperNotification,
+    WhisperView,
 };
 use tokio::net::TcpListener;
 use tracing::{info, warn};
@@ -258,6 +263,14 @@ pub struct BgsState {
     pub friends_v1_subscriptions: dashmap::DashMap<String, ()>,
     /// Next Friends v1 invitation id.
     pub next_friend_v1_invitation_id: std::sync::atomic::AtomicU64,
+    /// Whisper v2 messages by generated MessageId.position.
+    pub whispers: dashmap::DashMap<u64, Whisper>,
+    /// Sessions subscribed to WhisperListener notifications.
+    pub whisper_subscriptions: dashmap::DashMap<String, ()>,
+    /// Next Whisper v2 MessageId.position.
+    pub next_whisper_id: std::sync::atomic::AtomicU64,
+    /// Whisper v2 view markers: (reader account, peer account) -> view time us.
+    pub whisper_view_markers: dashmap::DashMap<(u64, u64), u64>,
     /// World-server address handed to clients via `Param_ServerAddresses`
     /// in the `Command_RealmJoinRequest_v1` response (env `REALM_ADDRESS`,
     /// `REALM_PORT`). The realm server itself is an external integration;
@@ -510,6 +523,19 @@ pub async fn dispatch_frame(
         service_hash::PRESENCE_SERVICE_V2 => {
             handle_presence_service(state, session, header, method_id, body).await
         }
+        // Whisper — v2 game client and desktop (G4-G6).
+        service_hash::WHISPER_SERVICE_V2 => {
+            handle_whisper_service(state, session, header, method_id, body).await
+        }
+        // WhisperListener — v2 push service (S→C only). Frames arriving on
+        // it are ignored.
+        service_hash::WHISPER_LISTENER_V2 => {
+            info!(
+                session_id = %session.id,
+                method_id, "WhisperListener (S→C, ignoring)"
+            );
+            Ok(Vec::new())
+        }
         // Friends — v1 game client (G0-G3).
         service_hash::FRIENDS_SERVICE_V1 => {
             handle_friends_v1_service(state, session, header, method_id, body).await
@@ -541,8 +567,6 @@ pub async fn dispatch_frame(
         // handlers not implemented. Log instead of "unknown service".
         service_hash::FRIENDS_LISTENER_V2
         | service_hash::PRESENCE_LISTENER_V2
-        | service_hash::WHISPER_SERVICE_V2
-        | service_hash::WHISPER_LISTENER_V2
         | service_hash::NOTIFICATION_SERVICE_V2
         | service_hash::BLOCK_LIST_SERVICE_V2
         | service_hash::BLOCK_LIST_LISTENER_V2
@@ -2934,6 +2958,10 @@ fn main() -> anyhow::Result<()> {
                 friend_invitations_v1: dashmap::DashMap::new(),
                 friends_v1_subscriptions: dashmap::DashMap::new(),
                 next_friend_v1_invitation_id: std::sync::atomic::AtomicU64::new(1),
+                whispers: dashmap::DashMap::new(),
+                whisper_subscriptions: dashmap::DashMap::new(),
+                next_whisper_id: std::sync::atomic::AtomicU64::new(1),
+                whisper_view_markers: dashmap::DashMap::new(),
                 realm_ip: std::env::var("REALM_ADDRESS")
                     .unwrap_or_else(|_| "127.0.0.1".to_string()),
                 realm_port: std::env::var("REALM_PORT")
@@ -4683,14 +4711,308 @@ async fn handle_friends_v1_service(
     }
 }
 
+// --- Whisper v2 (v2 game client + desktop) ---
+
+/// WhisperListener push frame (`0x62615E21`, S→C).
+fn whisper_listener_frame(method: u32, body: &impl prost::Message) -> anyhow::Result<Bytes> {
+    let hdr = Header {
+        service_id: 1,
+        method_id: Some(method),
+        token: 0,
+        service_hash: Some(service_hash::WHISPER_LISTENER_V2),
+        is_response: Some(false),
+        ..Default::default()
+    };
+    serialize_frame(&hdr, Some(&body.encode_to_vec())).map_err(Into::into)
+}
+
+/// Deliver a WhisperListener notification to `target_account`'s active
+/// session when it subscribed (Subscribe, method 1).
+fn whisper_notify(
+    state: &BgsState,
+    caller_session_id: &str,
+    target_account: u64,
+    method: u32,
+    body: &impl prost::Message,
+) -> anyhow::Result<Vec<Bytes>> {
+    let mut frames = Vec::new();
+    let Some(session_id) = state
+        .active_accounts
+        .get(&target_account)
+        .map(|r| r.value().clone())
+    else {
+        return Ok(frames);
+    };
+    if !state
+        .whisper_subscriptions
+        .contains_key(session_id.as_str())
+    {
+        return Ok(frames);
+    }
+    let frame = whisper_listener_frame(method, body)?;
+    if session_id == caller_session_id {
+        frames.push(frame);
+    } else if let Some(tx) = state.push_channels.get(session_id.as_str()) {
+        let _ = tx.send(frame);
+    }
+    Ok(frames)
+}
+
+/// Conversation peers for `account_id`, sorted (from stored whispers).
+fn whisper_peers(state: &BgsState, account_id: u64) -> Vec<u64> {
+    let mut peers = std::collections::BTreeSet::new();
+    for entry in state.whispers.iter() {
+        let w = entry.value();
+        let sender = w.sender_account_id.unwrap_or(0);
+        let receiver = w.receiver_account_id.unwrap_or(0);
+        if sender == account_id && receiver != 0 && receiver != account_id {
+            peers.insert(receiver);
+        }
+        if receiver == account_id && sender != 0 && sender != account_id {
+            peers.insert(sender);
+        }
+    }
+    peers.into_iter().collect()
+}
+
+/// WhisperService v2 dispatch (`0xFEE1AA14`, G4-G6).
+///
+/// In-memory whisper history keyed by generated MessageId.position and
+/// per-account view markers. Listener pushes notify subscribed sessions;
+/// AdvanceViewTime/AdvanceClearTime/SetTypingIndicator go to the peer's
+/// session as receipt / typing indicator.
+async fn handle_whisper_service(
+    state: &Arc<BgsState>,
+    session: &mut BgsSession,
+    header: &Header,
+    method_id: u32,
+    body: Option<&[u8]>,
+) -> anyhow::Result<Vec<Bytes>> {
+    if header.is_response.unwrap_or(false) {
+        return Ok(Vec::new());
+    }
+    let resp_header = Header {
+        service_id: header.service_id,
+        method_id: header.method_id,
+        token: header.token,
+        service_hash: header.service_hash,
+        is_response: Some(true),
+        status: Some(0),
+        ..Default::default()
+    };
+    let Some(account_id) = session._account_id else {
+        warn!(session_id = %session.id, "Whisper request before authentication");
+        return Ok(Vec::new());
+    };
+    match method_id {
+        method_id::whisper::SUBSCRIBE => {
+            state.whisper_subscriptions.insert(session.id.clone(), ());
+            let view = whisper_peers(state, account_id)
+                .into_iter()
+                .map(|peer| WhisperView {
+                    target_account_id: Some(peer),
+                    view_marker: state
+                        .whisper_view_markers
+                        .get(&(account_id, peer))
+                        .map(|r| ViewMarker {
+                            last_read_time: Some(*r.value()),
+                            last_message_time: None,
+                        }),
+                    target_battle_tag: None,
+                })
+                .collect();
+            let resp = SubscribeResponseV2 { view };
+            Ok(vec![serialize_frame(
+                &resp_header,
+                Some(&resp.encode_to_vec()),
+            )?])
+        }
+        method_id::whisper::UNSUBSCRIBE => {
+            state.whisper_subscriptions.remove(&session.id);
+            Ok(vec![serialize_frame(&resp_header, None)?])
+        }
+        method_id::whisper::SEND_WHISPER => {
+            let req = if let Some(b) = body {
+                SendWhisperRequest::decode(b)?
+            } else {
+                SendWhisperRequest::default()
+            };
+            let target = req.target_account_id.unwrap_or(0);
+            let opts = req.options.clone().unwrap_or_default();
+            let id = state
+                .next_whisper_id
+                .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+            let whisper = Whisper {
+                whisper_id: Some(MessageId {
+                    epoch: Some(now_secs()),
+                    position: Some(id),
+                    origin: Some(MessageOrigin::Player as u32),
+                    external_message_id: None,
+                }),
+                sender_account_id: Some(account_id),
+                receiver_account_id: Some(target),
+                title_id: None,
+                content: opts.content.clone(),
+                embeds: Vec::new(),
+                whisper_type: opts.whisper_type,
+            };
+            state.whispers.insert(id, whisper.clone());
+            let note = WhisperNotification {
+                subscriber_account_id: Some(target),
+                whisper: Some(whisper.clone()),
+                target_battle_tag: session.battle_tag.clone(),
+                target_game_account: None,
+            };
+            let resp = SendWhisperResponse {
+                whisper: Some(whisper),
+            };
+            let mut frames = vec![serialize_frame(&resp_header, Some(&resp.encode_to_vec()))?];
+            frames.extend(whisper_notify(
+                state,
+                &session.id,
+                target,
+                method_id::whisper_listener::ON_WHISPER,
+                &note,
+            )?);
+            Ok(frames)
+        }
+        method_id::whisper::GET_WHISPER_HISTORY => {
+            let req = if let Some(b) = body {
+                GetWhisperHistoryRequest::decode(b)?
+            } else {
+                GetWhisperHistoryRequest::default()
+            };
+            let target = req.target_account_id.unwrap_or(0);
+            let opts = req.options.unwrap_or_default();
+            let mut whispers: Vec<Whisper> = state
+                .whispers
+                .iter()
+                .filter_map(|e| {
+                    let w = e.value();
+                    let sender = w.sender_account_id.unwrap_or(0);
+                    let receiver = w.receiver_account_id.unwrap_or(0);
+                    let pair = (sender == account_id && receiver == target)
+                        || (sender == target && receiver == account_id);
+                    pair.then(|| w.clone())
+                })
+                .collect();
+            if let Some(from) = opts.fetch_from {
+                whispers
+                    .retain(|w| w.whisper_id.as_ref().and_then(|id| id.epoch).unwrap_or(0) >= from);
+            }
+            if let Some(until) = opts.fetch_until {
+                whispers.retain(|w| {
+                    w.whisper_id.as_ref().and_then(|id| id.epoch).unwrap_or(0) <= until
+                });
+            }
+            whispers.sort_by_key(|w| {
+                w.whisper_id
+                    .as_ref()
+                    .and_then(|id| id.position)
+                    .unwrap_or(0)
+            });
+            if opts.order.unwrap_or(0) != EventOrder::EventAscending as i32 {
+                whispers.reverse();
+            }
+            if let Some(max) = opts.max_events {
+                whispers.truncate(max as usize);
+            }
+            let resp = GetWhisperHistoryResponse {
+                whispers,
+                continuation: None,
+            };
+            Ok(vec![serialize_frame(
+                &resp_header,
+                Some(&resp.encode_to_vec()),
+            )?])
+        }
+        method_id::whisper::ADVANCE_VIEW_TIME => {
+            let req = if let Some(b) = body {
+                AdvanceViewTimeRequest::decode(b)?
+            } else {
+                AdvanceViewTimeRequest::default()
+            };
+            let target = req.target_account_id.unwrap_or(0);
+            let view_time_us = now_micros();
+            state
+                .whisper_view_markers
+                .insert((account_id, target), view_time_us);
+            let note = AdvanceViewTimeNotification {
+                subscriber_account_id: Some(target),
+                target_account_id: Some(account_id),
+                view_time_us: Some(view_time_us),
+            };
+            let mut frames = vec![serialize_frame(&resp_header, None)?];
+            frames.extend(whisper_notify(
+                state,
+                &session.id,
+                target,
+                method_id::whisper_listener::ON_ADVANCE_VIEW_TIME,
+                &note,
+            )?);
+            Ok(frames)
+        }
+        method_id::whisper::ADVANCE_CLEAR_TIME => {
+            let req = if let Some(b) = body {
+                AdvanceClearTimeRequest::decode(b)?
+            } else {
+                AdvanceClearTimeRequest::default()
+            };
+            let target = req.target_account_id.unwrap_or(0);
+            let clear_time_us = now_micros();
+            let note = AdvanceClearTimeNotification {
+                subscriber_account_id: Some(target),
+                target_account_id: Some(account_id),
+                clear_time_us: Some(clear_time_us),
+            };
+            let mut frames = vec![serialize_frame(&resp_header, None)?];
+            frames.extend(whisper_notify(
+                state,
+                &session.id,
+                target,
+                method_id::whisper_listener::ON_ADVANCE_CLEAR_TIME,
+                &note,
+            )?);
+            Ok(frames)
+        }
+        method_id::whisper::SET_TYPING_INDICATOR => {
+            let req = if let Some(b) = body {
+                SetTypingIndicatorRequest::decode(b)?
+            } else {
+                SetTypingIndicatorRequest::default()
+            };
+            let target = req.target_account_id.unwrap_or(0);
+            let note = TypingIndicatorNotification {
+                subscriber_account_id: Some(target),
+                target_account_id: Some(account_id),
+                indicator: req.indicator,
+                whisper_type: req.whisper_type,
+            };
+            let mut frames = vec![serialize_frame(&resp_header, None)?];
+            frames.extend(whisper_notify(
+                state,
+                &session.id,
+                target,
+                method_id::whisper_listener::ON_TYPING_INDICATOR,
+                &note,
+            )?);
+            Ok(frames)
+        }
+        _ => {
+            info!(session_id = %session.id, method_id, "unknown whisper method");
+            Ok(Vec::new())
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use prost::bytes::BytesMut;
     use tavern_bgs::{
         AcceptInvitationOptions, AcceptInvitationOptionsV2, Attribute, InvitationParams,
-        PresenceFieldUpdate, SendInvitationOptionsV2, SubscribeRequest, Variant, VariantV2,
-        variant_v2,
+        PresenceFieldUpdate, SendInvitationOptionsV2, SendWhisperOptions, SubscribeRequest,
+        Variant, VariantV2, variant_v2,
     };
 
     /// v2 queue update: AUTHENTICATION_LISTENER_V2 / method 2, body is
@@ -4795,6 +5117,10 @@ mod tests {
             friend_invitations_v1: dashmap::DashMap::new(),
             friends_v1_subscriptions: dashmap::DashMap::new(),
             next_friend_v1_invitation_id: std::sync::atomic::AtomicU64::new(1),
+            whispers: dashmap::DashMap::new(),
+            whisper_subscriptions: dashmap::DashMap::new(),
+            next_whisper_id: std::sync::atomic::AtomicU64::new(1),
+            whisper_view_markers: dashmap::DashMap::new(),
             realm_ip: "127.0.0.1".to_string(),
             realm_port: 8085,
             web_login_base_url: "http://127.0.0.1:8080".to_string(),
@@ -5812,5 +6138,224 @@ mod tests {
             state.friends_v1.get(&42).unwrap().get(&7).unwrap().role,
             vec![2]
         );
+    }
+
+    fn whisper_header(method: u32) -> Header {
+        Header {
+            service_id: 1,
+            method_id: Some(method),
+            token: 0,
+            service_hash: Some(service_hash::WHISPER_SERVICE_V2),
+            is_response: Some(false),
+            ..Default::default()
+        }
+    }
+
+    /// Whisper v2: subscribe → send → listener push → history → views →
+    /// typing/advance notifications → unsubscribe suppresses pushes.
+    #[tokio::test]
+    async fn whisper_send_history_and_listener_flow() {
+        let (state, mut a, mut b, mut b_rx) = friends_state_with_sessions();
+
+        for s in [&mut a, &mut b] {
+            let frames = handle_whisper_service(
+                &state,
+                s,
+                &whisper_header(method_id::whisper::SUBSCRIBE),
+                method_id::whisper::SUBSCRIBE,
+                None,
+            )
+            .await
+            .unwrap();
+            assert_eq!(frames.len(), 1);
+        }
+
+        // A whispers B.
+        let req = SendWhisperRequest {
+            target_account_id: Some(7),
+            options: Some(SendWhisperOptions {
+                content: Some("hello".to_string()),
+                whisper_type: Some(1),
+            }),
+        };
+        let frames = handle_whisper_service(
+            &state,
+            &mut a,
+            &whisper_header(method_id::whisper::SEND_WHISPER),
+            method_id::whisper::SEND_WHISPER,
+            Some(&req.encode_to_vec()),
+        )
+        .await
+        .unwrap();
+        assert_eq!(frames.len(), 1, "response only; B gets push via channel");
+        let mut buf = BytesMut::from(frames[0].as_ref());
+        let parsed = parse_frame(&mut buf).unwrap().unwrap();
+        let resp = SendWhisperResponse::decode(parsed.body.unwrap()).unwrap();
+        let sent = resp.whisper.unwrap();
+        assert_eq!(sent.content.as_deref(), Some("hello"));
+        assert_eq!(sent.sender_account_id, Some(42));
+        assert_eq!(sent.receiver_account_id, Some(7));
+        assert_eq!(sent.whisper_type, Some(1));
+
+        // B got WhisperNotification on WhisperListener.
+        let pushed = b_rx.try_recv().expect("B got OnWhisper");
+        let mut buf = BytesMut::from(pushed.as_ref());
+        let parsed = parse_frame(&mut buf).unwrap().unwrap();
+        assert_eq!(
+            parsed.header.service_hash,
+            Some(service_hash::WHISPER_LISTENER_V2)
+        );
+        assert_eq!(
+            parsed.header.method_id,
+            Some(method_id::whisper_listener::ON_WHISPER)
+        );
+        let note = WhisperNotification::decode(parsed.body.unwrap()).unwrap();
+        assert_eq!(note.subscriber_account_id, Some(7));
+        assert_eq!(note.target_battle_tag.as_deref(), Some("Tester#1001"));
+        assert_eq!(note.whisper.unwrap().content.as_deref(), Some("hello"));
+
+        // B reads the history with A.
+        let req = GetWhisperHistoryRequest {
+            target_account_id: Some(42),
+            ..Default::default()
+        };
+        let frames = handle_whisper_service(
+            &state,
+            &mut b,
+            &whisper_header(method_id::whisper::GET_WHISPER_HISTORY),
+            method_id::whisper::GET_WHISPER_HISTORY,
+            Some(&req.encode_to_vec()),
+        )
+        .await
+        .unwrap();
+        let mut buf = BytesMut::from(frames[0].as_ref());
+        let parsed = parse_frame(&mut buf).unwrap().unwrap();
+        let resp = GetWhisperHistoryResponse::decode(parsed.body.unwrap()).unwrap();
+        assert_eq!(resp.whispers.len(), 1);
+        assert_eq!(resp.whispers[0].content.as_deref(), Some("hello"));
+
+        // A re-subscribes and gets the conversation view for B.
+        let frames = handle_whisper_service(
+            &state,
+            &mut a,
+            &whisper_header(method_id::whisper::SUBSCRIBE),
+            method_id::whisper::SUBSCRIBE,
+            None,
+        )
+        .await
+        .unwrap();
+        let mut buf = BytesMut::from(frames[0].as_ref());
+        let parsed = parse_frame(&mut buf).unwrap().unwrap();
+        let resp = SubscribeResponseV2::decode(parsed.body.unwrap()).unwrap();
+        assert_eq!(resp.view.len(), 1);
+        assert_eq!(resp.view[0].target_account_id, Some(7));
+
+        // Typing indicator reaches B with A as the peer.
+        let req = SetTypingIndicatorRequest {
+            target_account_id: Some(7),
+            indicator: Some(tavern_bgs::TypingIndicator::TypingStart as i32),
+            whisper_type: Some(1),
+        };
+        handle_whisper_service(
+            &state,
+            &mut a,
+            &whisper_header(method_id::whisper::SET_TYPING_INDICATOR),
+            method_id::whisper::SET_TYPING_INDICATOR,
+            Some(&req.encode_to_vec()),
+        )
+        .await
+        .unwrap();
+        let pushed = b_rx.try_recv().expect("B got OnTypingIndicator");
+        let mut buf = BytesMut::from(pushed.as_ref());
+        let parsed = parse_frame(&mut buf).unwrap().unwrap();
+        assert_eq!(
+            parsed.header.method_id,
+            Some(method_id::whisper_listener::ON_TYPING_INDICATOR)
+        );
+        let note = TypingIndicatorNotification::decode(parsed.body.unwrap()).unwrap();
+        assert_eq!(note.subscriber_account_id, Some(7));
+        assert_eq!(note.target_account_id, Some(42));
+        assert_eq!(note.indicator, Some(0));
+        assert_eq!(note.whisper_type, Some(1));
+
+        // Advanced view time is stored and pushed to B.
+        let req = AdvanceViewTimeRequest {
+            target_account_id: Some(7),
+        };
+        handle_whisper_service(
+            &state,
+            &mut a,
+            &whisper_header(method_id::whisper::ADVANCE_VIEW_TIME),
+            method_id::whisper::ADVANCE_VIEW_TIME,
+            Some(&req.encode_to_vec()),
+        )
+        .await
+        .unwrap();
+        assert!(state.whisper_view_markers.contains_key(&(42, 7)));
+        let pushed = b_rx.try_recv().expect("B got OnAdvanceViewTime");
+        let mut buf = BytesMut::from(pushed.as_ref());
+        let parsed = parse_frame(&mut buf).unwrap().unwrap();
+        assert_eq!(
+            parsed.header.method_id,
+            Some(method_id::whisper_listener::ON_ADVANCE_VIEW_TIME)
+        );
+        let note = AdvanceViewTimeNotification::decode(parsed.body.unwrap()).unwrap();
+        assert_eq!(note.subscriber_account_id, Some(7));
+        assert_eq!(note.target_account_id, Some(42));
+        assert!(note.view_time_us.unwrap() > 0);
+
+        // Clear time notification reaches B.
+        let req = AdvanceClearTimeRequest {
+            target_account_id: Some(7),
+        };
+        handle_whisper_service(
+            &state,
+            &mut a,
+            &whisper_header(method_id::whisper::ADVANCE_CLEAR_TIME),
+            method_id::whisper::ADVANCE_CLEAR_TIME,
+            Some(&req.encode_to_vec()),
+        )
+        .await
+        .unwrap();
+        let pushed = b_rx.try_recv().expect("B got OnAdvanceClearTime");
+        let mut buf = BytesMut::from(pushed.as_ref());
+        let parsed = parse_frame(&mut buf).unwrap().unwrap();
+        assert_eq!(
+            parsed.header.method_id,
+            Some(method_id::whisper_listener::ON_ADVANCE_CLEAR_TIME)
+        );
+        let note = AdvanceClearTimeNotification::decode(parsed.body.unwrap()).unwrap();
+        assert_eq!(note.subscriber_account_id, Some(7));
+        assert_eq!(note.target_account_id, Some(42));
+        assert!(note.clear_time_us.unwrap() > 0);
+
+        // Unsubscribe suppresses further pushes.
+        handle_whisper_service(
+            &state,
+            &mut b,
+            &whisper_header(method_id::whisper::UNSUBSCRIBE),
+            method_id::whisper::UNSUBSCRIBE,
+            None,
+        )
+        .await
+        .unwrap();
+        let req = SendWhisperRequest {
+            target_account_id: Some(7),
+            options: Some(SendWhisperOptions {
+                content: Some("again".to_string()),
+                whisper_type: None,
+            }),
+        };
+        let frames = handle_whisper_service(
+            &state,
+            &mut a,
+            &whisper_header(method_id::whisper::SEND_WHISPER),
+            method_id::whisper::SEND_WHISPER,
+            Some(&req.encode_to_vec()),
+        )
+        .await
+        .unwrap();
+        assert_eq!(frames.len(), 1);
+        assert!(b_rx.try_recv().is_err());
     }
 }

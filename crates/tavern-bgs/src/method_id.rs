@@ -137,6 +137,27 @@ pub mod game_utilities {
     pub const GET_ALL_VALUES_FOR_ATTRIBUTE_V2: u32 = 2;
 }
 
+/// WhisperService v2 (0xFEE1AA14) — v2 game client and desktop (G4-G6).
+pub mod whisper {
+    pub const SUBSCRIBE: u32 = 1;
+    pub const UNSUBSCRIBE: u32 = 2;
+    pub const GET_WHISPER_HISTORY: u32 = 3;
+    pub const SEND_WHISPER: u32 = 4;
+    pub const ADVANCE_VIEW_TIME: u32 = 5;
+    pub const ADVANCE_CLEAR_TIME: u32 = 6;
+    pub const SET_TYPING_INDICATOR: u32 = 7;
+}
+
+/// WhisperListener v2 (0x62615E21) — server pushes (S→C), G4-G6.
+pub mod whisper_listener {
+    pub const ON_WHISPER: u32 = 1;
+    pub const ON_WHISPER_ECHO: u32 = 2;
+    pub const ON_WHISPER_UPDATED: u32 = 3;
+    pub const ON_ADVANCE_VIEW_TIME: u32 = 4;
+    pub const ON_ADVANCE_CLEAR_TIME: u32 = 5;
+    pub const ON_TYPING_INDICATOR: u32 = 6;
+}
+
 /// PresenceService v2 (0x138D200C) — presence field updates/queries,
 /// v2 game client and desktop (G4-G6). Method ids are non-contiguous
 /// (presence_service.proto, 1.15.9.69722 .. 1.60.1.71619).

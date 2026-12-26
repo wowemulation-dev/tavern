@@ -1760,3 +1760,193 @@ message ViewFriendsResponseV2 {
   optional uint64 continuation = 2;
 }
 
+
+// --- Shared message/event/embed types (bgs.protocol, api/common/v1) ---
+//
+// Used by Whisper v2 and by later channel/club services. Shapes follow
+// 1.60.1.71619; desktop bna 2.50.6/2.54.2 descriptors carry the same
+// messages minus MessageId fields 3-4 (origin/external_message_id) and
+// MessageOrigin values 2+.
+enum TypingIndicator {
+  TYPING_START = 0;
+  TYPING_STOP = 1;
+}
+
+enum ExternalMessagePlatform {
+  EXTERNAL_MESSAGE_PLATFORM_NONE = 0;
+  EXTERNAL_MESSAGE_PLATFORM_DISCORD = 1;
+}
+
+enum MessageOrigin {
+  MESSAGE_ORIGIN_PLAYER = 0;
+  MESSAGE_ORIGIN_SYSTEM = 1;
+  MESSAGE_ORIGIN_EXTERNAL = 2;
+}
+
+message MessageId {
+  optional uint64 epoch = 1;
+  optional uint64 position = 2;
+  optional uint32 origin = 3;
+  optional ExternalMessageId external_message_id = 4;
+}
+
+message ExternalMessageId {
+  optional uint32 platform = 1;
+  optional string id = 2;
+  optional string creator_id = 3;
+  optional string creator_display_name = 4;
+  repeated AttributeV2 platform_data = 5;
+}
+
+enum EventOrder {
+  EVENT_DESCENDING = 0;
+  EVENT_ASCENDING = 1;
+}
+
+message GetEventOptions {
+  optional uint64 fetch_from = 1;
+  optional uint64 fetch_until = 2;
+  optional uint32 max_events = 3;
+  optional EventOrder order = 4;
+}
+
+message ViewMarker {
+  optional uint64 last_read_time = 1;
+  optional uint64 last_message_time = 2;
+}
+
+message EmbedImage {
+  optional string url = 1;
+  optional uint32 width = 2;
+  optional uint32 height = 3;
+}
+
+message Provider {
+  optional string name = 1;
+}
+
+message EmbedHTML {
+  optional string content = 1;
+  optional uint32 width = 2;
+  optional uint32 height = 3;
+}
+
+message EmbedInfo {
+  optional string title = 1;
+  optional string type = 2;
+  optional string original_url = 3;
+  optional EmbedImage thumbnail = 4;
+  optional Provider provider = 5;
+  optional string description = 6;
+  optional EmbedHTML html = 8;
+}
+
+// --- Whisper v2 (v2 game client + desktop, G4-G6) ---
+//
+// WhisperService v2 (0xFEE1AA14) and WhisperListener v2 (0x62615E21).
+// `SubscribeRequest` / `UnsubscribeRequest` are empty and reuse the
+// existing `SubscribeRequestV2` / `UnsubscribeRequestV2` messages (same
+// shape as the friends v2 empty requests); the response takes the V2
+// suffix because the bare name collides with friends v1.
+// `whisper_type` fields and WhisperType exist in 1.60.1.70245+ only;
+// older builds skip them.
+enum WhisperType {
+  WHISPER_TYPE_PLATFORM = 0;
+  WHISPER_TYPE_TITLE = 1;
+}
+
+message Whisper {
+  optional MessageId whisper_id = 1;
+  optional uint64 sender_account_id = 2;
+  optional uint64 receiver_account_id = 3;
+  optional uint32 title_id = 4;
+  optional string content = 5;
+  repeated EmbedInfo embeds = 6;
+  optional uint32 whisper_type = 7;
+}
+
+message WhisperView {
+  optional uint64 target_account_id = 1;
+  optional ViewMarker view_marker = 2;
+  optional string target_battle_tag = 3;
+}
+
+message SendWhisperOptions {
+  optional string content = 1;
+  optional uint32 whisper_type = 2;
+}
+
+message SubscribeResponseV2 {
+  repeated WhisperView view = 1;
+}
+
+message GetWhisperHistoryRequest {
+  optional uint64 target_account_id = 1;
+  optional GetEventOptions options = 2;
+  optional uint64 continuation = 4;
+}
+
+message GetWhisperHistoryResponse {
+  repeated Whisper whispers = 1;
+  optional uint64 continuation = 2;
+}
+
+message SendWhisperRequest {
+  optional uint64 target_account_id = 1;
+  optional SendWhisperOptions options = 2;
+}
+
+message SendWhisperResponse {
+  optional Whisper whisper = 1;
+}
+
+message SetTypingIndicatorRequest {
+  optional uint64 target_account_id = 1;
+  optional TypingIndicator indicator = 2;
+  optional uint32 whisper_type = 3;
+}
+
+message AdvanceViewTimeRequest {
+  optional uint64 target_account_id = 1;
+}
+
+message AdvanceClearTimeRequest {
+  optional uint64 target_account_id = 1;
+}
+
+message WhisperNotification {
+  optional uint64 subscriber_account_id = 1;
+  optional Whisper whisper = 2;
+  optional string target_battle_tag = 3;
+  optional GameAccountHandleV2 target_game_account = 4;
+}
+
+message WhisperEchoNotification {
+  optional uint64 subscriber_account_id = 1;
+  optional Whisper whisper = 2;
+  optional uint32 message_origin = 3;
+}
+
+message WhisperUpdatedNotification {
+  optional uint64 subscriber_account_id = 1;
+  optional Whisper whisper = 2;
+}
+
+message TypingIndicatorNotification {
+  optional uint64 subscriber_account_id = 1;
+  optional uint64 target_account_id = 2;
+  optional TypingIndicator indicator = 3;
+  optional uint32 whisper_type = 4;
+}
+
+message AdvanceViewTimeNotification {
+  optional uint64 subscriber_account_id = 1;
+  optional uint64 target_account_id = 2;
+  optional uint64 view_time_us = 3;
+}
+
+message AdvanceClearTimeNotification {
+  optional uint64 subscriber_account_id = 1;
+  optional uint64 target_account_id = 2;
+  optional uint64 clear_time_us = 3;
+}
