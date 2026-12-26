@@ -641,11 +641,114 @@ the capture checklist live in `docs/client-testing.md` §9.
   with the v2 queue notification shape, account request fields, and session
   service facts once verified.
 
+## E. Full service coverage (all clients and desktop tools)
+
+**Status (2026-12-26): E1 landed; E2-E6 open.** Source of truth:
+[`docs/bgs-service-map.md`](../docs/bgs-service-map.md) — 7 generations
+(35 descriptor trees), 46 BGS services, 992 distinct BGS messages in the
+union (Tavern's `bgs.proto` has 163; 498 message names not yet covered).
+
+Tavern must serve every service every client and tool speaks:
+
+- game clients, all generations (G0-G5: v1 1.13.2-1.15.8/2.5.3/3.4.3/
+  4.4.2/5.5.3, v2 1.15.9/1.60.1.x/2.5.6/5.5.4) — 18-20 BGS services each;
+- bna desktop app (G6) — 32 BGS services (14 desktop-only) plus its
+  internal `bna.rpc` layer (18 services);
+- agent (2.42.2.9922) — no BGS services; its interface is the local HTTP
+  REST API.
+
+Coverage today: 14 implemented, 32 known-not-implemented (since E1), 0 missing
+constants.
+
+### E1. Service registry — all 46 BGS service hashes — landed 2026-12-26
+
+- Added the 13 missing `service_hash.rs` constants with FNV-1a tests:
+  `REPORT_SERVICE_V2_LEGACY` (`bnet.protocol.report.v2.ReportService`,
+  `0x3A4218FB`, all v1 game builds) and the 12 desktop-only bna services
+  (`CHANNEL_SERVICE_V2` `0x798D39D1`, `CHANNEL_LISTENER_V2` `0x1AE52686`,
+  `CHANNEL_MEMBERSHIP_SERVICE_V2` `0x7E525E99`,
+  `CHANNEL_MEMBERSHIP_LISTENER_V2` `0x018007BE`,
+  `SOCIAL_NETWORK_SERVICE_V2` `0x4D9BC79B`,
+  `SOCIAL_NETWORK_LISTENER_V2` `0x4E04F430`, `VOICE_SERVICE_V2` `0x4FBC6B97`,
+  `RECENT_PLAYERS_SERVICE_V2` `0xDD1CE7C2`,
+  `RECENT_PLAYERS_LISTENER_V2` `0xC20832AF`, `DIAG_SERVICE_V2` `0xB96F5297`,
+  `PUBLICATION_LISTENER_V2` `0x9E8758D9`,
+  `NOTIFICATION_LISTENER_V2` `0x2362BECD`).
+- Dispatch: report.v2 joins the known-v1 arm; the 12 desktop-only services
+  have a "known v2 desktop service (not implemented)" arm. No BGS service
+  reaches the "unknown service" warn any more.
+- Docs updated: `docs/bgs-service-map.md` matrix and
+  `docs/branch-verification.md` §6.
+
+### E2. Full BGS proto message coverage
+
+- Import the missing message definitions per service and generation from the
+  client descriptors (desktop 610 messages; G5 505; G0 435; union 992
+  package-qualified / 650 distinct simple names; 498 names absent from
+  Tavern). Keep the v1/v2 naming convention (`V2` suffix for v2 collisions)
+  and per-build validation via `dev/verify_bgs_protos.py`.
+- Extend the verifier to require a Tavern message for every client BGS
+  message of every generation (currently only checks messages Tavern has).
+
+### E3. Game-client service implementations
+
+Implement the 32 known-not-implemented BGS services across their generations
+(method tables in `docs/bgs-service-map.md`). Suggested order:
+
+1. Presence v2 (`PresenceService`/`PresenceListener`, G4-G6) — required by the
+   desktop/bna login state machine (`management/.../presence-service-stubs.md`).
+2. Friends v1 (G0-G3) and v2 (G4-G6), `FriendsNotify`/`FriendsListener`.
+3. Whisper v2, notification v2, block_list v1, report v1/v2-legacy/v3,
+   user_manager (G0-G3).
+4. Club membership v1 (G0-G6), channel v2, voice v3, recent_players v1, sns
+   v2, diag, publication.
+5. Close method-level gaps in implemented services: ConnectionService Bind
+   (2) / Encrypt (6), Resources GetContentHandle (1), AccountService
+   Subscribe (25) / Unsubscribe (26) stubs.
+
+Stateful backends are needed for friends, presence, whispers, notifications,
+block lists, clubs/channels, reports, and recent players — decide data model
+and storage per service before implementing.
+
+### E4. Desktop app (bna) service parity
+
+- All 32 G6 BGS services: currently 8 implemented, 12 known, 12
+  desktop-only (registered in E1). Implement the desktop-only services
+  (channel v2 x4, sns x2, voice, recent players x2, diag, publication,
+  notification listener) plus the shared v2 social set already listed in
+  E3. Session game-time/queue listener pushes (methods 4/5/6) are already
+  defined.
+- `bna.rpc` internal services (18 services, `bna.rpc` integer service ids /
+  `RpcMessage` envelope; management `bna-rpc-internal-services.md`): local
+  IPC between the desktop app's UI and core — not reachable over TCP/WS.
+  Tavern cannot serve it; treat as an in-app contract and confirm the
+  compatibility boundary (see E5).
+
+### E5. Agent / tool surfaces
+
+- Agent 2.42.2.9922 has **no BGS services** (telemetry protos only). Its
+  service interface is the local HTTP REST API (22 static endpoints plus
+  dynamic per-product routes, management `agent-http-api.md`); the backend
+  it talks to is the TACT/CDN content-delivery chain (currently out of
+  scope).
+- Decide whether Tavern compatibility covers the agent's HTTP API / content
+  delivery (would bring TACT/CDN in scope) or only the BGS/OAuth surfaces
+  the desktop app calls.
+
+### E6. Verification
+
+- Extend `dev/verify_bgs_protos.py` with a coverage gate: every client BGS
+  service has a constant and a dispatch arm; every client BGS message has a
+  Tavern counterpart per generation; report per-service implemented/known
+  counts.
+- Unit tests per handler; synthetic client flows for each new service;
+  descriptor-shape tests matching this plan's generation matrix.
+
 ## Out of scope
 
 - The world/game server (tavern stops at the realm-join handoff).
-- TACT/CDN and patch delivery.
 - Retail 2.4.3/3.3.5a 256-bit realm SRP6.
-- Phoenix app-level RPCs until the desktop app is a first-class target.
 - Real per-account authenticator MFA (the current code accepts any non-empty
   code as a placeholder).
+- TACT/CDN and patch delivery — unless E5 decides the agent's HTTP API and
+  content delivery are in scope.

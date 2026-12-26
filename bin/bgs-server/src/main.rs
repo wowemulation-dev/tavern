@@ -408,6 +408,7 @@ pub async fn dispatch_frame(
         | service_hash::PRESENCE_SERVICE_V1
         | service_hash::PRESENCE_LISTENER_V1
         | service_hash::REPORT_SERVICE_V1
+        | service_hash::REPORT_SERVICE_V2_LEGACY
         | service_hash::CLUB_MEMBERSHIP_SERVICE_V1
         | service_hash::CLUB_MEMBERSHIP_LISTENER_V1 => {
             info!(
@@ -445,6 +446,27 @@ pub async fn dispatch_frame(
             info!(
                 session_id = %session.id,
                 method_id, service_hash, "known v2 service (not implemented)"
+            );
+            Ok(Vec::new())
+        }
+        // Known v2 desktop-only services — present only in the bna desktop
+        // app (channel, sns, voice, recent players, diag, publication,
+        // notification listener). Log instead of "unknown service".
+        service_hash::CHANNEL_SERVICE_V2
+        | service_hash::CHANNEL_LISTENER_V2
+        | service_hash::CHANNEL_MEMBERSHIP_SERVICE_V2
+        | service_hash::CHANNEL_MEMBERSHIP_LISTENER_V2
+        | service_hash::SOCIAL_NETWORK_SERVICE_V2
+        | service_hash::SOCIAL_NETWORK_LISTENER_V2
+        | service_hash::VOICE_SERVICE_V2
+        | service_hash::RECENT_PLAYERS_SERVICE_V2
+        | service_hash::RECENT_PLAYERS_LISTENER_V2
+        | service_hash::DIAG_SERVICE_V2
+        | service_hash::PUBLICATION_LISTENER_V2
+        | service_hash::NOTIFICATION_LISTENER_V2 => {
+            info!(
+                session_id = %session.id,
+                method_id, service_hash, "known v2 desktop service (not implemented)"
             );
             Ok(Vec::new())
         }

@@ -35,19 +35,19 @@ constant (falls to the "unknown service" warn).
 
 | Service | Hash | G0 | G1 | G2 | G3 | G4 | G5 | G6 | Tavern |
 | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | --- |
-| `channel.v2.membership.ChannelMembershipListener` | `018007BE` | – | – | – | – | – | – | 4 | none |
+| `channel.v2.membership.ChannelMembershipListener` | `018007BE` | – | – | – | – | – | – | 4 | known |
 | `authentication.AuthenticationServer` | `0DECFC01` | 8 | 8 | 3 | 3 | – | – | – | impl |
 | `presence.v2.client.PresenceService` | `138D200C` | – | – | – | – | 4 | 4 | 4 | known |
-| `channel.v2.ChannelListener` | `1AE52686` | – | – | – | – | – | – | 11 | none |
+| `channel.v2.ChannelListener` | `1AE52686` | – | – | – | – | – | – | 11 | known |
 | `account.v2.client.AccountService` | `22DC2464` | – | – | – | – | 10 | 11 | – | impl |
-| `notification.v2.client.NotificationListener` | `2362BECD` | – | – | – | – | – | – | 1 | none |
+| `notification.v2.client.NotificationListener` | `2362BECD` | – | – | – | – | – | – | 1 | known |
 | `club.v1.ClubMembershipListener` | `2B34597B` | 8 | 8 | 8 | 8 | 8 | 8 | 8 | known |
-| `report.v2.ReportService` | `3A4218FB` | 1 | 1 | 1 | 1 | – | – | – | none |
+| `report.v2.ReportService` | `3A4218FB` | 1 | 1 | 1 | 1 | – | – | – | known |
 | `user_manager.UserManagerService` | `3E19268A` | 7 | 7 | 7 | – | – | – | – | known |
 | `game_utilities.GameUtilities` | `3FC1274D` | 8 | 8 | 8 | 8 | – | – | – | impl |
-| `sns.v2.client.SocialNetworkService` | `4D9BC79B` | – | – | – | – | – | – | 4 | none |
-| `sns.v2.client.SocialNetworkListener` | `4E04F430` | – | – | – | – | – | – | 1 | none |
-| `voice.v3.client.VoiceService` | `4FBC6B97` | – | – | – | – | – | – | 2 | none |
+| `sns.v2.client.SocialNetworkService` | `4D9BC79B` | – | – | – | – | – | – | 4 | known |
+| `sns.v2.client.SocialNetworkListener` | `4E04F430` | – | – | – | – | – | – | 1 | known |
+| `voice.v3.client.VoiceService` | `4FBC6B97` | – | – | – | – | – | – | 2 | known |
 | `account.AccountNotify` | `54DFDA17` | 4 | 4 | 4 | 4 | – | – | 4 | impl |
 | `friends.v2.client.FriendsService` | `5869BE8C` | – | – | – | – | 14 | 18 | 14 | known |
 | `game_utilities.v2.client.GameUtilities` | `5DBB51C2` | – | – | – | – | 2 | 2 | – | impl |
@@ -56,26 +56,26 @@ constant (falls to the "unknown service" warn).
 | `connection.ConnectionService` | `65446991` | 7 | 7 | 7 | 7 | 7 | 7 | 7 | impl |
 | `friends.FriendsNotify` | `6F259A13` | 7 | 7 | 7 | 7 | – | – | – | known |
 | `authentication.AuthenticationClient` | `71240E35` | 10 | 10 | 6 | 6 | – | – | – | impl |
-| `channel.v2.ChannelService` | `798D39D1` | – | – | – | – | – | – | 23 | none |
+| `channel.v2.ChannelService` | `798D39D1` | – | – | – | – | – | – | 23 | known |
 | `session.v2.client.SessionService` | `7B37D770` | – | – | – | – | – | – | 6 | impl |
 | `report.ReportService` | `7CAF61C9` | 2 | 2 | 2 | – | – | – | – | known |
-| `channel.v2.membership.ChannelMembershipService` | `7E525E99` | – | – | – | – | – | – | 3 | none |
+| `channel.v2.membership.ChannelMembershipService` | `7E525E99` | – | – | – | – | – | – | 3 | known |
 | `presence.v1.PresenceListener` | `890AB85F` | 2 | 2 | 2 | 2 | – | – | – | known |
 | `block_list.v1.client.BlockListService` | `8E8F5FB0` | – | – | – | 6 | 7 | 7 | 6 | known |
 | `club.v1.ClubMembershipService` | `94B94786` | 7 | 7 | 7 | 7 | 7 | 7 | 7 | known |
 | `authentication.v2.client.AuthenticationListener` | `9DA8116B` | – | – | – | – | 4 | 4 | 4 | impl |
-| `publication.v2.client.PublicationListener` | `9E8758D9` | – | – | – | – | – | – | 1 | none |
+| `publication.v2.client.PublicationListener` | `9E8758D9` | – | – | – | – | – | – | 1 | known |
 | `friends.FriendsService` | `A3DDB1BD` | 13 | 13 | 13 | 13 | – | – | – | known |
 | `block_list.v1.client.BlockListListener` | `B5DD8A75` | – | – | – | 2 | 2 | 2 | 2 | known |
-| `diag.DiagService` | `B96F5297` | – | – | – | – | – | – | 3 | none |
+| `diag.DiagService` | `B96F5297` | – | – | – | – | – | – | 3 | known |
 | `challenge.ChallengeNotify` | `BBDA171F` | 2 | 2 | 2 | 2 | – | – | – | impl |
 | `user_manager.UserManagerNotify` | `BC872C22` | 4 | 4 | 4 | – | – | – | – | known |
 | `session.v2.client.SessionListener` | `BCA72135` | – | – | – | – | – | – | 5 | impl |
 | `authentication.v2.client.AuthenticationService` | `C02F8216` | – | – | – | – | 3 | 3 | 3 | impl |
-| `recent_players.v1.client.RecentPlayersListener` | `C20832AF` | – | – | – | – | – | – | 2 | none |
+| `recent_players.v1.client.RecentPlayersListener` | `C20832AF` | – | – | – | – | – | – | 2 | known |
 | `report.v3.client.ReportService` | `C341E463` | – | – | – | – | 1 | 1 | 1 | known |
 | `friends.v2.client.FriendsListener` | `DBC01A89` | – | – | – | – | 7 | 10 | 7 | known |
-| `recent_players.v1.client.RecentPlayersService` | `DD1CE7C2` | – | – | – | – | – | – | 5 | none |
+| `recent_players.v1.client.RecentPlayersService` | `DD1CE7C2` | – | – | – | – | – | – | 5 | known |
 | `resources.Resources` | `ECBE75BA` | 1 | 1 | 2 | 2 | 2 | 2 | 2 | impl |
 | `presence.v2.client.PresenceListener` | `F4729709` | – | – | – | – | 2 | 2 | 2 | known |
 | `notification.v2.client.NotificationService` | `F8E1EB98` | – | – | – | 1 | 1 | 1 | 1 | known |
@@ -173,15 +173,16 @@ table (only code references to `.proto` names).
 
 ## Tavern coverage summary
 
-- **Implemented:** ConnectionService, v1 AuthenticationServer +
+- **Implemented:** 14 services — ConnectionService, v1 AuthenticationServer +
   AuthenticationClient (push), v2 AuthenticationService + AuthenticationListener
   (push), v1/v2 GameUtilities, v1/v2 AccountService, SessionService +
   SessionListener (desktop), Resources (`GetTitleIcons` only; `GetContentHandle`
   unimplemented), ChallengeNotify/AccountNotify (logged/ignored).
-- **Known, not implemented:** 19 services (user_manager, friends v1/v2,
-  presence v1/v2, report v1/v3, club, whisper, notification, block_list).
-- **No constant (falls to unknown-service warn):** 13 services —
-  `report.v2.ReportService` `0x3A4218FB` (all v1 game builds) and the 12
-  desktop-only services (channel v2 x4, sns x2, voice, recent_players x2,
-  diag, publication_listener, notification_listener). Full gap list in
+- **Known, not implemented:** 32 services — user_manager, friends v1/v2,
+  presence v1/v2, report v1/v2-legacy/v3, club, whisper, notification, block_list,
+  and the 12 desktop-only services (channel v2 x4, sns x2, voice,
+  recent_players x2, diag, publication_listener, notification_listener).
+- **No constant:** none since E1 (all 46 BGS service hashes have constants;
+  `report.v2.ReportService` `0x3A4218FB` and the 12 desktop-only ones were
+  added in PLAN §E1). Gap detail in
   [branch-verification.md](branch-verification.md) §6.

@@ -68,6 +68,10 @@ pub const PRESENCE_LISTENER_V1: u32 = 0x890AB85F;
 /// `bnet.protocol.report.ReportService`.
 pub const REPORT_SERVICE_V1: u32 = 0x7CAF61C9;
 
+/// `bnet.protocol.report.v2.ReportService` — the v1-era report.v2 service
+/// (report.v3 replaced it in the v2 game clients; absent from v2 builds).
+pub const REPORT_SERVICE_V2_LEGACY: u32 = 0x3A4218FB;
+
 /// `bnet.protocol.resources.Resources`.
 pub const RESOURCES_V1: u32 = 0xECBE75BA;
 
@@ -119,6 +123,35 @@ pub const BLOCK_LIST_SERVICE_V2: u32 = 0x8E8F5FB0;
 pub const BLOCK_LIST_LISTENER_V2: u32 = 0xB5DD8A75;
 /// `bnet.protocol.report.v3.client.ReportService`
 pub const REPORT_SERVICE_V2: u32 = 0xC341E463;
+
+// Desktop-only (bna) v2 services — present in the desktop app, not in any
+// game client (all 12 verified against bna 2.50.6.16125 and 2.54.2.18141).
+
+/// `bnet.protocol.channel.v2.ChannelService`
+pub const CHANNEL_SERVICE_V2: u32 = 0x798D39D1;
+/// `bnet.protocol.channel.v2.ChannelListener`
+pub const CHANNEL_LISTENER_V2: u32 = 0x1AE52686;
+/// `bnet.protocol.channel.v2.membership.ChannelMembershipService`
+pub const CHANNEL_MEMBERSHIP_SERVICE_V2: u32 = 0x7E525E99;
+/// `bnet.protocol.channel.v2.membership.ChannelMembershipListener`
+pub const CHANNEL_MEMBERSHIP_LISTENER_V2: u32 = 0x018007BE;
+/// `bnet.protocol.sns.v2.client.SocialNetworkService`
+pub const SOCIAL_NETWORK_SERVICE_V2: u32 = 0x4D9BC79B;
+/// `bnet.protocol.sns.v2.client.SocialNetworkListener`
+pub const SOCIAL_NETWORK_LISTENER_V2: u32 = 0x4E04F430;
+/// `bnet.protocol.voice.v3.client.VoiceService`
+pub const VOICE_SERVICE_V2: u32 = 0x4FBC6B97;
+/// `bnet.protocol.recent_players.v1.client.RecentPlayersService`
+pub const RECENT_PLAYERS_SERVICE_V2: u32 = 0xDD1CE7C2;
+/// `bnet.protocol.recent_players.v1.client.RecentPlayersListener`
+pub const RECENT_PLAYERS_LISTENER_V2: u32 = 0xC20832AF;
+/// `bnet.protocol.diag.DiagService`
+pub const DIAG_SERVICE_V2: u32 = 0xB96F5297;
+/// `bnet.protocol.publication.v2.client.PublicationListener`
+pub const PUBLICATION_LISTENER_V2: u32 = 0x9E8758D9;
+/// `bnet.protocol.notification.v2.client.NotificationListener`
+pub const NOTIFICATION_LISTENER_V2: u32 = 0x2362BECD;
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -317,6 +350,65 @@ mod tests {
         assert_eq!(
             fnv1a_32("bnet.protocol.report.v3.client.ReportService"),
             REPORT_SERVICE_V2
+        );
+    }
+
+    #[test]
+    fn report_service_v2_legacy_hash() {
+        assert_eq!(
+            fnv1a_32("bnet.protocol.report.v2.ReportService"),
+            REPORT_SERVICE_V2_LEGACY
+        );
+    }
+
+    #[test]
+    fn desktop_only_service_v2_hashes() {
+        // Present only in the bna desktop app (G6); verified against the
+        // 2.50.6.16125 and 2.54.2.18141 descriptors.
+        assert_eq!(
+            fnv1a_32("bnet.protocol.channel.v2.ChannelService"),
+            CHANNEL_SERVICE_V2
+        );
+        assert_eq!(
+            fnv1a_32("bnet.protocol.channel.v2.ChannelListener"),
+            CHANNEL_LISTENER_V2
+        );
+        assert_eq!(
+            fnv1a_32("bnet.protocol.channel.v2.membership.ChannelMembershipService"),
+            CHANNEL_MEMBERSHIP_SERVICE_V2
+        );
+        assert_eq!(
+            fnv1a_32("bnet.protocol.channel.v2.membership.ChannelMembershipListener"),
+            CHANNEL_MEMBERSHIP_LISTENER_V2
+        );
+        assert_eq!(
+            fnv1a_32("bnet.protocol.sns.v2.client.SocialNetworkService"),
+            SOCIAL_NETWORK_SERVICE_V2
+        );
+        assert_eq!(
+            fnv1a_32("bnet.protocol.sns.v2.client.SocialNetworkListener"),
+            SOCIAL_NETWORK_LISTENER_V2
+        );
+        assert_eq!(
+            fnv1a_32("bnet.protocol.voice.v3.client.VoiceService"),
+            VOICE_SERVICE_V2
+        );
+        assert_eq!(
+            fnv1a_32("bnet.protocol.recent_players.v1.client.RecentPlayersService"),
+            RECENT_PLAYERS_SERVICE_V2
+        );
+        assert_eq!(
+            fnv1a_32("bnet.protocol.recent_players.v1.client.RecentPlayersListener"),
+            RECENT_PLAYERS_LISTENER_V2
+        );
+        assert_eq!(fnv1a_32("bnet.protocol.diag.DiagService"), DIAG_SERVICE_V2);
+        assert_eq!(
+            fnv1a_32("bnet.protocol.publication.v2.client.PublicationListener"),
+            PUBLICATION_LISTENER_V2
+        );
+        assert_eq!(
+            fnv1a_32("bnet.protocol.notification.v2.client.NotificationListener"),
+            NOTIFICATION_LISTENER_V2
         );
     }
 }

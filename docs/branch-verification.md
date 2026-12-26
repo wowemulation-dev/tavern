@@ -203,9 +203,10 @@ extension protos).
 
 - **No missing service constant in the four live branches.**
 - **v1 game builds**: `bnet.protocol.report.v2.ReportService` `0x3A4218FB`
-  (1 method, SubmitReport) exists in all 22 v1 builds and has **no Tavern
-  constant** — it logs as "unknown service" instead of "known v1 service".
-- **Desktop bna 2.50.6**: 12 services have no Tavern constant —
+  (1 method, SubmitReport) exists in all 22 v1 builds. **Fixed in PLAN §E1**:
+  constant `REPORT_SERVICE_V2_LEGACY` added and routed to the known-v1 arm
+  (still not implemented, logged instead of "unknown service").
+- **Desktop bna 2.50.6**: 12 desktop-only services had no Tavern constant —
   `bnet.protocol.channel.v2.ChannelService` `0x798D39D1` (23 methods),
   `ChannelListener` `0x1AE52686` (11), `channel.v2.membership.
   ChannelMembershipService` `0x7E525E99` (3), `ChannelMembershipListener`
@@ -214,7 +215,9 @@ extension protos).
   `0x4FBC6B97` (2), `recent_players.v1.RecentPlayersService` `0xDD1CE7C2`
   (5), `RecentPlayersListener` `0xC20832AF` (2), `diag.DiagService`
   `0xB96F5297` (3), `publication.v2.PublicationListener` `0x9E8758D9` (1),
-  `notification.v2.NotificationListener` `0x2362BECD` (1).
+  `notification.v2.NotificationListener` `0x2362BECD` (1). **Fixed in PLAN
+  §E1**: all 12 constants and the known-desktop arm were added (still not
+  implemented).
 - Method-level gaps inside implemented services: ConnectionService Bind (2)
   and Encrypt (6); Resources GetContentHandle (1); v1 AccountService
   Subscribe (25)/Unsubscribe (26) are stubs (wire-identical to NoData);
