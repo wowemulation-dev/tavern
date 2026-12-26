@@ -58,9 +58,13 @@ def generate_sql(count: int) -> list[str]:
             f"ON CONFLICT (account_id, name) DO NOTHING;\n"
         )
         stmts.append(
+            # Current retail license (The War Within) — license_id 1 was a
+            # placeholder that violates fk_account_licenses_catalog.
             f"INSERT INTO account_licenses (account_id, license_id, level)\n"
-            f"VALUES ({account_id}, 1, 'exact')\n"
-            f"ON CONFLICT (account_id, license_id) DO NOTHING;\n"
+            f"VALUES ({account_id}, 1106089, 'exact')\n"
+            # The unique index is partial (WHERE game_account_id IS NULL);
+            # conflict inference must name the same predicate.
+            f"ON CONFLICT (account_id, license_id) WHERE game_account_id IS NULL DO NOTHING;\n"
         )
         # Enable authenticator on the first load-test account.
         if i == 0:
