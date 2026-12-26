@@ -5,6 +5,39 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2026-12-26] — v2 Auth Token Model (PLAN §A1/§A2)
+
+### Added
+
+- Migration `0027`: `v2_auth_tokens` splits into two kinds. `challenge`
+  tokens are session-bound at mint, account-unassigned until the web
+  login binds them, single-use with a 5-minute TTL refreshed at bind.
+  `cached` tokens are 30-day, revocable, account-bound, multi-use.
+  `account_id` becomes nullable (a challenge token exists before the web
+  login names its account).
+- Cached-token logon: `handle_logon` reads `LogonOptions.auth_token`; a
+  valid cached token completes authentication without an external
+  challenge (NoData response + `OnLogonComplete` push). Invalid,
+  revoked, or expired tokens fall through to the challenge flow.
+- `tavern_db::v2_auth_tokens`: `mint_challenge`, `mint_cached`,
+  `validate_cached`, `revoke`, `revoke_account` (the revoke functions
+  have no caller yet — wiring into password change et al. is open work).
+- The authenticator login gate carries the v2 token:
+  `pending_authenticators` stores `(account_id, Option<token>)` and
+  `post_client_authenticator` binds it at DONE (PLAN §A2).
+
+### Changed
+
+- `GenerateAuthToken` rejects unauthenticated callers and mints a
+  persisted 32-byte cached token for the authenticated account instead
+  of an ephemeral random string (the old comment misread the method as
+  a URL-refresh helper; the bna model is post-logon cached-token issue).
+- `VerifyAuthToken` consumes with a session check: a challenge token
+  minted for another session is rejected. Legacy rows with no session
+  binding stay consumable until the capture settles the real flow.
+- Challenge tokens are persisted at mint (`mint_challenge`) so the
+  session binding survives process restarts.
+
 ## [2026-12-26] — Live-Install Realm Tuples (PLAN §A6)
 
 ### Changed

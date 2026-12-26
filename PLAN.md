@@ -53,6 +53,7 @@ gaps found in the 2026-12-26 review.
 | `cee2d83` | Dependency updates clearing the `cargo deny` pre-push gate (rustls 0.23.49, serde_json 1.0.157, tokio 1.54.2, rustls-webpki 0.103.17, webpki-roots 1.0.12, pin-project-lite 0.2.19), bgs-server/account-server TLS migrated off the deprecated rustls 0.23.49 builder APIs, `deny.toml` ignore list pruned (8 fixed/stale entries removed) and the five lettre 0.11.x advisories ignored with per-advisory justification (SMTP transport only; fixes land only in 0.12), `deny.toml` now tracked |
 | `e7dca46` | Forever pin reconciled: live `_forever_` install confirmed as 1.60.1.71619 (Wow.exe version string, 2026-12-23); realm tuple added (29 builds); `wow-patcher`'s 71427 record flagged stale (separate repo) |
 | `a75e6d1` | Realm tuples for the three remaining live installs (1.15.9.71313, 2.5.6.71321, 5.5.4.71317 — version strings read 2026-12-26); all four wine-prefix installs hit exact tuples (32 builds). `wow-patcher` refreshed in its own repo (`24d3039`) |
+| `66d8fdc` | A1 structural + A2 authenticator carry: migration 0027 splits `v2_auth_tokens` into challenge (session-bound, single-use, 5-min) and cached (30-day, revocable, multi-use) kinds; `handle_logon` reads `logon_options.auth_token` and completes logon from a valid cached token; `GenerateAuthToken` persists a 32-byte cached token for authenticated accounts only; `VerifyAuthToken` consumes with a session check; `pending_authenticators` carries and binds the token at DONE. Capture-dependent details (token format, binding strictness, revoke triggers) remain open |
 
 The December fixes are descriptor-verified and unit-tested, not
 capture-verified; the v2 paths remain unverified against a real client.
@@ -66,11 +67,11 @@ as the items below land.
 | Surface | v1 game client | v2 game client | v2 desktop app |
 | --- | --- | --- | --- |
 | In-client login (`/client/login/external`) | done, live-verified (1.13.2) | not verified; v2 browser leg uses the web flow (see A2) | n/a (web only) |
-| Web SRP / browser login | done for 1.13/1.14 routes | server route exists; v2 token binding missing on web SRP, OAuth, and authenticator paths | done |
-| BGS logon (`Logon` method 1) | done | implemented (`LogonRequestV2`), **ignores `LogonOptions.auth_token`** | same shared path |
+| Web SRP / browser login | done for 1.13/1.14 routes | server route exists; authenticator path binds the token (`66d8fdc`); web SRP + OAuth binding pending the captured URL format | done |
+| BGS logon (`Logon` method 1) | done | implemented (`LogonRequestV2`); cached-token logon reads `LogonOptions.auth_token` (`66d8fdc`), capture-unverified | same shared path |
 | Logon completion push | done (`LogonResult`) | implemented (`LogonCompleteNotification`/`LogonRecord`), capture-unverified | same shared path |
 | External challenge handoff | n/a | implemented push, **URL points at POST-only `/client/login/external`** | shared |
-| Credential verification | done (`VerifyWebCredentials` 7) | handlers exist (`VerifyAuthToken` 2, `GenerateAuthToken` 3); **token model incomplete** | shared |
+| Credential verification | done (`VerifyWebCredentials` 7) | token model landed (`66d8fdc`: challenge/cached kinds, session-bound consume, persisted cached tokens); token format + revoke triggers pending capture | shared |
 | Account state | partial: 13/30-34 implemented, wrappers wrong for 33/34; 25/26/35/37/44 empty stubs; 15/45/46 missing | 1/101/201/203 shapes implemented, dispatch keyed on service hash; 201 decodes the requested handle; 99/103-108 missing; 1 still returns `battle_tag` as `token` (see A1) | v1 hash `0x62DA0891` handled by v1 path |
 | Realm list / join | done (`ProcessClientRequest`); verified realm tuple table for 32 builds (all four live installs exact), warn-and-derive fallback | `ProcessTask` implemented (reads `attribute` and `payload`), shared command logic, capture-unverified | n/a |
 | GameUtilities other methods | 1.14+: Register/UnregisterUtilities keyed to v1 hash with 1.14.0 shapes (`UnregisterUtilities` is NO_RESPONSE); `GetAllValuesForAttribute` (10) handled, empty list | `GetAllValuesForAttribute` (2) handled, empty list | same |
@@ -98,21 +99,30 @@ current implementation conflates them:
 
 Work:
 
-- `handle_logon` never reads `req.logon_options.auth_token`. Implement
-  token-based logon: validate the cached token against its account, complete
-  authentication and push `OnLogonComplete`; otherwise mint a challenge token
-  and push `OnExternalChallenge`.
-- `handle_generate_auth_token` mints a random token that is not persisted or
-  tied to the session/account. Mint and store a long-lived, revocable token
-  for the authenticated account (and reject unauthenticated calls).
-- Do not reuse `v2_auth_tokens` single-use, 5-minute rows for cached auth
-  tokens. Add a token kind/expiry (or a second table) so challenge tokens
-  stay single-use and short-lived while cached tokens survive reconnects.
-- `VerifyAuthToken` should validate the token presented in the session,
-  including rejecting a token minted for another session if the flow is
-  session-bound. Confirm the exact token format expected by the client with
-  the capture (opaque bytes or JWT bytes both fit the proto; the client
-  treats `auth_token` as bytes).
+**Status (2026-12-26 third pass): structural work landed** (see Landed
+table). Migration `0027` splits the single `v2_auth_tokens` table into
+two kinds: `challenge` (session-bound at mint, account-unassigned until
+the web login binds it, single-use, 5-minute TTL refreshed at bind) and
+`cached` (30-day, revocable, account-bound, multi-use). `handle_logon`
+now reads `logon_options.auth_token`: a valid cached token completes
+authentication via `complete_authentication` (NoData response +
+`OnLogonComplete` push); anything else falls through to the challenge
+flow, whose mint is now persisted with the session binding.
+`handle_generate_auth_token` rejects unauthenticated callers and mints
+a persisted 32-byte cached token. `VerifyAuthToken` consumes with a
+session check (a token minted for another session is rejected; legacy
+`session_id IS NULL` rows stay consumable).
+
+Remaining:
+
+- Confirm the exact token format expected by the client with the capture
+  (opaque bytes or JWT bytes both fit the proto; the current
+  representation is hex text as bytes). Session-binding strictness is
+  likewise a capture question — the check is permissive for unbound rows
+  until the real flow is known.
+- Wire `revoke`/`revoke_account` into the events that should trigger
+  them (password change, account management). The functions exist; no
+  caller yet.
 
 ### A2. External challenge browser handoff
 
@@ -135,10 +145,13 @@ Problems:
   (`forever-70291`) shows TLS to `oauth.battle.net` and
   `oauth.integration.battle.net`. The exact `payload_type`/`payload` URL
   format and token callback are unverified.
-- `e2379bb` binds the token only in `post_client_login` (the 1.13.2 JSON
-  path). The web SRP path (`login.rs`), OAuth authorize path, and the
-  authenticator branch (`pending_authenticators` stores only `account_id`,
-  and `post_client_authenticator` never binds a token) do not bind it.
+- ~~`e2379bb` binds the token only in `post_client_login` (the 1.13.2 JSON
+  path).~~ The authenticator branch now carries the token:
+  `pending_authenticators` stores `(account_id, Option<token>)` and
+  `post_client_authenticator` binds it at DONE (2026-12-26 third pass).
+  The web SRP path (`login.rs`), OAuth authorize path, and the `bnet.rs`
+  launcher paths still do not bind — they have no token to carry until
+  the challenge URL format is captured.
 - `LoginExternalQuery` invents the `authToken` parameter name. Treat it as a
   placeholder until the capture shows the real parameter.
 
