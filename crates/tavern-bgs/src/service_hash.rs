@@ -4,7 +4,7 @@
 //!
 //! Contains pre-computed hashes for BGS v1 (WoW Classic 1.13.0–1.15.8,
 //! 2.5.3, 3.4.3, 4.4.2, 5.5.3 game clients) and BGS v2 (1.15.9+, 1.60.1.x,
-//! 5.5.4+ game clients and the bna 2.50.6 desktop app). Service hashes are
+//! 2.5.6+, 5.5.4+ game clients and the bna 2.50.6 desktop app). Service hashes are
 //! computed over the `descriptor_name` field in the proto service
 //! definition, which can differ from the service block name.
 
@@ -81,7 +81,7 @@ pub const CLUB_MEMBERSHIP_LISTENER_V1: u32 = 0x2B34597B;
 pub const CONNECTION_SERVICE: u32 = 0x65446991;
 pub const ACCOUNT_SERVICE: u32 = 0x62DA0891;
 
-// ---- BGS v2 (v2 game client: 1.15.9+, 1.60.1.x, 5.5.4+; desktop app) ----
+// ---- BGS v2 (v2 game client: 1.15.9+, 1.60.1.x, 2.5.6+, 5.5.4+; desktop app) ----
 
 /// `bnet.protocol.authentication.v2.client.AuthenticationService`
 pub const AUTHENTICATION_SERVICE_V2: u32 = 0xC02F8216;

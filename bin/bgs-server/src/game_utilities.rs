@@ -404,19 +404,21 @@ fn realm_version(build: Option<i32>, dialect: Dialect) -> (u32, u32, u32, u32) {
         55515 => (1, 15, 3, b),
         64272 => (1, 15, 8, b),
         42328 => (2, 5, 3, b),
-        // 71321: live `_anniversary_` install (BC Anniversary), read from
-        // WowClassic.exe on 2026-12-26.
-        71321 => (2, 5, 6, b),
         53788 => (3, 4, 3, b),
         60895 => (4, 4, 2, b),
         66290 => (5, 5, 3, b),
         // 71317: live `_classic_` install (MoP Classic), same source.
         70032 | 71317 => (5, 5, 4, b),
-        // v2 game client line (1.15.9+, 1.60.1.x, 5.5.4+).
+        // v2 game client line (1.15.9+, 1.60.1.x, 2.5.6+, 5.5.4+).
+        // 71321: live `_anniversary_` install (BC Anniversary), read from
+        // WowClassic.exe on 2026-12-26. v2 despite the 2.5.x number: its
+        // descriptors carry the v2 service set (C02F8216, 9DA8116B,
+        // 22DC2464, 5DBB51C2) and no v1 auth service (2026-12-26).
+        71321 => (2, 5, 6, b),
         // 71313: live `_classic_era_` install (Classic Era), same source.
         69722 | 71313 => (1, 15, 9, b),
         // 71619 is the live `_forever_` install build (version string read
-        // from Wow.exe on 2026-12-23; descriptors not extracted yet).
+        // from Wow.exe on 2026-12-23; descriptors extracted 2026-12-26).
         70009 | 70170 | 70245 | 70707 | 71619 => (1, 60, 1, b),
         _ => {
             warn!(build, "unknown client build — deriving realm tuple");
@@ -554,13 +556,14 @@ mod tests {
             (2, 5, 3, 42328)
         );
         // Live installs read 2026-12-26: all four hit exact tuples.
-        // 1.15.9 and 5.5.4 are v2 builds (the v2 boundary is 1.15.9).
+        // 1.15.9, 2.5.6 and 5.5.4 are v2 builds; 2.5.6.71321's
+        // descriptors carry the v2 service set (owner: 2026-12-26 check).
         assert_eq!(
             realm_version(Some(71313), Dialect::V2Game),
             (1, 15, 9, 71313)
         );
         assert_eq!(
-            realm_version(Some(71321), Dialect::V1Game),
+            realm_version(Some(71321), Dialect::V2Game),
             (2, 5, 6, 71321)
         );
         assert_eq!(

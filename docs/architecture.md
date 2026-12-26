@@ -40,7 +40,7 @@ login ticket or a BGS auth token).
 | 1.14.x Vanilla | `/client/login/external` or web SRP (`/login/...`, `/bnetserver/login/`) + `LoginForm` | plaintext / SRPv2 | v1 | 1.14.0.40618 binary RE |
 | 1.15.0-1.15.8 | same as 1.14.x | plaintext / SRPv2 | v1 | descriptor RE |
 | 2.5.3, 3.4.3, 4.4.2, 5.5.3 | `/bnetserver/login/` + `LoginForm` | BnetSRP6v2 | v1 | descriptor RE |
-| 1.15.9+, 1.60.1.x (Forever), 5.5.4+ | web login / external challenge | browser web login | v2 | descriptor RE; live capture pending |
+| 1.15.9+, 1.60.1.x (Forever), 2.5.6+, 5.5.4+ | web login / external challenge | browser web login | v2 | descriptor RE; live capture pending |
 | Battle.net desktop app (Phoenix) | BGS v2 WebSocket + SessionService, then `/token` (RFC 8693 token-exchange) | v2 auth token / BGS JWT | v2 | bna 2.50.6 RE |
 
 Verified 2026-07 against the 1.13.2.31650 and 1.14.0.40618 binaries:

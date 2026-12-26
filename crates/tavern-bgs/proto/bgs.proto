@@ -224,7 +224,7 @@ message GameAccountSelectedRequest {
 // GenerateSSOTokenResponse (method 5).
 //
 // The later Classic generations (2.5.3, 3.4.3, 4.4.2, 5.5.3) still speak
-// BGS v1. Only 1.15.9+, 1.60.1.x, and 5.5.4+ speak BGS v2, where logon
+// BGS v1. Only 1.15.9+, 1.60.1.x, 2.5.6+, and 5.5.4+ speak BGS v2, where logon
 // completion is LogonCompleteNotification/LogonRecord (v2 section below).
 message LogonResult {
   required uint32 error_code = 1;
@@ -240,7 +240,7 @@ message LogonResult {
   optional string client_id = 11;
 }
 
-// --- BGS v2 game client / desktop app (1.15.9+, 1.60.1.x, 5.5.4+) ---
+// --- BGS v2 game client / desktop app (1.15.9+, 1.60.1.x, 2.5.6+, 5.5.4+) ---
 //
 // Service descriptor names: bnet.protocol.authentication.v2.client.*
 // FNV-1a hashes: 0xC02F8216 (AuthenticationService), 0x9DA8116B

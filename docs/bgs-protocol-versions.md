@@ -23,11 +23,13 @@ The boundary is not "1.13/1.14 versus 2.x". It is:
 | Dialect | Clients | Auth service hash | Transport |
 | --- | --- | --- | --- |
 | v1 game client | 1.13.0 – 1.15.8, 2.5.3, 3.4.3, 4.4.2, 5.5.3 | `0x0DECFC01` | WoW banner + Aurora frames |
-| v2 game client | 1.15.9+, 1.60.1.x, 5.5.4+ | `0xC02F8216` | same raw TCP/TLS 1119, post-TLS framing unverified |
+| v2 game client | 1.15.9+, 1.60.1.x, 2.5.6+, 5.5.4+ | `0xC02F8216` | same raw TCP/TLS 1119, post-TLS framing unverified |
 | v2 desktop app (Phoenix) | Battle.net Agent/desktop | `0xC02F8216` | WebSocket |
 
-The v2 game client set starts at 1.15.9.69722, 1.60.1.70009, and
-5.5.4.70032. 1.14.x and 1.15.0–1.15.8 are **v1** clients. Tavern's older
+The v2 game client set starts at 1.15.9.69722, 1.60.1.70009, 2.5.6.71321, and
+5.5.4.70032. 1.14.x and 1.15.0–1.15.8 are **v1** clients; 2.5.3 is v1, and
+the 2.5.x line is v2 by 2.5.6 (descriptors extracted 2026-12-26; 2.5.4/2.5.5
+not extracted). Tavern's older
 "v2" code was built from the desktop app's routing table (bna 2.50.6); it
 therefore shared the right auth service hash with v2 game clients by accident
 but had the wrong messages, account hash, game-utilities hash, and realm RPC.

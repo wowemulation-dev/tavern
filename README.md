@@ -33,7 +33,7 @@ affiliated with, Blizzard Entertainment.
 > `oauth-server`, `account-server`, and `bgs-server`. Browser login,
 > game-client login, OAuth/OIDC, BGS v1/v2 transport, and desktop app SSO are
 > implemented; the v1 game-client path is live-verified against 1.13.2. The
-> v2 game-client dialect (1.15.9+, 1.60.1.x Forever, 5.5.4+) is
+> v2 game-client dialect (1.15.9+, 1.60.1.x Forever, 2.5.6+, 5.5.4+) is
 > descriptor-verified and pending live validation; see [`PLAN.md`](PLAN.md)
 > for the active work list.
 
@@ -55,7 +55,8 @@ Build numbers are the values reported by the client at its login screen and
 catalogued at [warcraft.wiki.gg][public-builds].
 
 In addition to the retired-build cutoffs above, Tavern carries the BGS v2
-game-client dialect used by 1.15.9+, 1.60.1.x (Forever), and 5.5.4+, plus the
+game-client dialect used by 1.15.9+, 1.60.1.x (Forever), 2.5.6+, and 5.5.4+,
+plus the
 v2 desktop-app dialect used by bna 2.50.6. Protocol facts are in
 [`docs/bgs-protocol-versions.md`](docs/bgs-protocol-versions.md); remaining
 work is in [`PLAN.md`](PLAN.md).
@@ -112,7 +113,8 @@ account database.
 - **Transports**: raw TCP/TLS port 1119 with WoW banner + Aurora RPC for
   game clients; WebSocket port 8119 (`v1.rpc.battle.net`) for the desktop app
 - **Three dialects**: v1 game client (1.13.0-1.15.8, 2.5.3, 3.4.3, 4.4.2,
-  5.5.3, auth hash `0x0DECFC01`), v2 game client (1.15.9+, 1.60.1.x, 5.5.4+,
+  5.5.3, auth hash `0x0DECFC01`), v2 game client (1.15.9+, 1.60.1.x, 2.5.6+,
+  5.5.4+,
   auth hash `0xC02F8216`), and v2 desktop app (WebSocket, same v2 auth family)
 - **Dialect detection**: service hashes select the dialect on dispatch
   (`V1Game`, `V2Game`, `V2Desktop`); v2 auth is shared and refined by the

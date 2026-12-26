@@ -14,7 +14,7 @@ The synthetic test flow (no real client) lives in
 - **Target builds**: the 1.13.x client line, focused on `1.13.2.31650`
   (first live Classic build). The 1.14.x-1.15.8 line shares the same BGS v1,
   TACT, and CDN connection targets, so most of this doc applies there too.
-  The v2 game-client dialect (1.15.9+, 1.60.1.x, 5.5.4+) uses the same
+  The v2 game-client dialect (1.15.9+, 1.60.1.x, 2.5.6+, 5.5.4+) uses the same
   TCP/TLS 1119 listener and banner but different RPCs and auth flow; its
   capture procedure is in `management/src/reverse-engineering/wow-classic/
   v2-capture-run.md` and its implementation work in [`PLAN.md`](../PLAN.md).
@@ -436,7 +436,7 @@ bash dev/db.sh down    # optional; the volume is retained
 
 ## 9. v2 Client Runs (planned — capture-blocked)
 
-The v2 dialects (game clients 1.15.9+, 1.60.1.x, 5.5.4+; desktop app bna
+The v2 dialects (game clients 1.15.9+, 1.60.1.x, 2.5.6+, 5.5.4+; desktop app bna
 2.50.6) share the TCP/TLS 1119 listener and banner but use different RPCs
 and the auth-token flow. Implementation status and gaps:
 [`PLAN.md`](../PLAN.md) §A/§B. Capture procedure:

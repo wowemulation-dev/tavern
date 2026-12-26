@@ -209,7 +209,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - `realm_version` covers the three remaining live installs in the
   wine prefix, version strings read from the binaries: 1.15.9.71313
-  (Classic Era, v2), 2.5.6.71321 (BC Anniversary, v1 — new 2.5.6 minor),
+  (Classic Era, v2), 2.5.6.71321 (BC Anniversary, v2 — new 2.5.6 minor;
+  its descriptors carry the v2 service set),
   5.5.4.71317 (MoP Classic, v2). All four live installs now hit exact
   tuples (32 builds). The `wow-patcher` repo's stale Forever record was
   refreshed separately (71427 → 71619).

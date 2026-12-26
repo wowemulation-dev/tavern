@@ -68,7 +68,7 @@ pub enum Transport {
 pub enum Dialect {
     /// v1 game client (1.13.0-1.15.8, 2.5.3, 3.4.3, 4.4.2, 5.5.3).
     V1Game,
-    /// v2 game client (1.15.9+, 1.60.1.x Forever, 5.5.4+).
+    /// v2 game client (1.15.9+, 1.60.1.x Forever, 2.5.6+, 5.5.4+).
     V2Game,
     /// v2 desktop app (bna 2.50.6 Phoenix).
     V2Desktop,

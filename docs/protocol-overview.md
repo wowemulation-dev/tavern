@@ -11,7 +11,7 @@ The BGS dialect boundary is not "1.13/1.14 versus 2.x":
 | Dialect | Clients | Auth hash | Transport |
 | --- | --- | --- | --- |
 | v1 game client | 1.13.0-1.15.8, 2.5.3, 3.4.3, 4.4.2, 5.5.3 | `0x0DECFC01` | raw TCP/TLS 1119, WoW banner, Aurora frames |
-| v2 game client | 1.15.9+, 1.60.1.x (Forever), 5.5.4+ | `0xC02F8216` | raw TCP/TLS 1119, same banner (post-TLS framing unverified) |
+| v2 game client | 1.15.9+, 1.60.1.x (Forever), 2.5.6+, 5.5.4+ | `0xC02F8216` | raw TCP/TLS 1119, same banner (post-TLS framing unverified) |
 | v2 desktop app | bna 2.50.6 (Phoenix) | `0xC02F8216` | WebSocket `v1.rpc.battle.net` |
 
 See [`docs/bgs-protocol-versions.md`](bgs-protocol-versions.md) for service
@@ -28,7 +28,7 @@ it over a different transport and login flow:
 | Game client 1.13.x | BGS v1 raw TCP (port 1119) + `/client/login/external`, then BGS RPC `Logon` → `VerifyWebCredentials` | plaintext |
 | Game client 1.14.x-1.15.8 | BGS v1 raw TCP (port 1119) + `/client/login/external` or web SRP (`/login/...`, `/bnetserver/login/`) | plaintext (web SRPv2 on some paths) |
 | Game client 2.5.3, 3.4.3, 4.4.2, 5.5.3 | BGS v1 raw TCP (port 1119) + `/bnetserver/login/` with `LoginForm` | BnetSRP6v2 |
-| Game client 1.15.9+, 1.60.1.x, 5.5.4+ | BGS v2 raw TCP/TLS (port 1119), `Logon` → `OnExternalChallenge` → web login → `VerifyAuthToken` | browser web login plus v2 auth token |
+| Game client 1.15.9+, 1.60.1.x, 2.5.6+, 5.5.4+ | BGS v2 raw TCP/TLS (port 1119), `Logon` → `OnExternalChallenge` → web login → `VerifyAuthToken` | browser web login plus v2 auth token |
 | Human in a browser | `/login/{locale}/` web flow | BnetSRP6v2 (proof computed client-side) |
 | Battle.net desktop app (Phoenix) | BGS v2 WebSocket + SessionService, then `POST /token` RFC 8693 token-exchange | v2 auth token plus OAuth token exchange |
 

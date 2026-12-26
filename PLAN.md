@@ -17,7 +17,7 @@ Tavern supports **all available client dialects**:
 | Dialect | Clients | Auth service hash | Transport |
 | --- | --- | --- | --- |
 | v1 game client | 1.13.0-1.15.8, 2.5.3, 3.4.3, 4.4.2, 5.5.3 | `0x0DECFC01` | raw TCP/TLS 1119, WoW banner, Aurora frames |
-| v2 game client | 1.15.9+, 1.60.1.x (Forever), 5.5.4+ | `0xC02F8216` | raw TCP/TLS 1119, same banner (post-TLS mux unverified) |
+| v2 game client | 1.15.9+, 1.60.1.x (Forever), 2.5.6+, 5.5.4+ | `0xC02F8216` | raw TCP/TLS 1119, same banner (post-TLS mux unverified) |
 | v2 desktop app | bna 2.50.6 (Phoenix) | `0xC02F8216` | WebSocket |
 
 The v2 game client and the desktop app share the `v2.client` authentication
@@ -332,7 +332,7 @@ including the 1.60.1.71619 descriptor extraction.
   `authentication_service_v2_hash` test, and the dispatcher arm are gone.
 - ~~Update stale comments~~ Done: the `service_hash.rs` header and the
   `bgs.proto` v1 `LogonResult` comment now state the dialect boundaries
-  correctly (2.5.3/3.4.3/4.4.2/5.5.3 are v1; only 1.15.9+/1.60.1/5.5.4+
+  correctly (2.5.3/3.4.3/4.4.2/5.5.3 are v1; 1.15.9+/1.60.1/2.5.6+/5.5.4+
   are v2).
 - ~~Add the v2 social/service hashes~~ Done: all ten hashes from
   `bgs-dialects.md` §social are constants with FNV-1a tests (verified
