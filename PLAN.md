@@ -79,6 +79,7 @@ rest of §C4 landed 2026-12-26 — WPP decoder `97d4288bc`, doc split
 | `922f36a` | E3 item 3 (block_list half): BlockList v1 — 13 messages (SubscribeResponseV3); BlockListService handlers 1-7 with persistent and session-scoped blocks, BlockListListener pushes 1-2 on `0xB5DD8A75`, disconnect cleanup extended; verifier trailing V-number suffix handling; tests; 123 tests; 308 tavern messages (410 client simple names remaining) |
 | `a896fa1` | E3 item 3 (report): ReportService v1/v2-legacy/v3 — 20 messages; handlers decode each generation's request shape, log the payload, reply NoData; v3 enums omitted (realized_enum uint32 fields, value-name collision); tests; 124 tests; 328 tavern messages (395 client simple names remaining) |
 | `068835c` | E3 item 3 (user_manager): UserManager v1 — 13 messages (V2/V3/V4 collision suffixes); UserManagerService handlers 1/10/11/20/21/40/51 with in-memory recent/blocked lists and session blocks; UserManagerNotify pushes 1/2/11/12 on `0xBC872C22`; disconnect cleanup extended; tests; 125 tests; 341 tavern messages (390 client simple names remaining) |
+| `c0fa874` | E3 item 4 (presence v1): Presence v1 — 19 messages, OperationType enum; PresenceService handlers 1/2/3/4/5/7/8/9 with in-memory per-entity fields and per-session subscriptions; PresenceListener pushes 1/2 on `0x890AB85F`; disconnect cleanup extended; tests; 126 tests; 360 tavern messages (378 client simple names remaining) |
 
 The December fixes are descriptor-verified and unit-tested, not
 capture-verified; the v2 paths remain unverified against a real client.
