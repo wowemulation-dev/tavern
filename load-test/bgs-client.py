@@ -1,21 +1,38 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: AGPL-3.0-only
 #
-# BGS WebSocket client for testing the login queue.
+# BGS WebSocket client for synthetic testing of the Tavern BGS server.
 #
-# Connects to the BGS server (default ws://localhost:8119) and sends a
-# LogonRequest with allow_logon_queue_notifications=true. If queued,
-# prints queue position updates until LogonQueueEnd is received.
+# Connects to the BGS server (default ws://localhost:8119, subprotocol
+# `v1.rpc.battle.net`) and drives the login flows:
+#
+#   v1 (1.13.x dialect):  LogonRequest -> VerifyWebCredentials (ticket)
+#                         -> GenerateSSOToken; character flow continues
+#                         into the realm-list/realm-join commands.
+#   v2 (1.15.9+/1.60.1/5.5.4+ and bna 2.50.6 dialect): LogonRequestV2
+#                         -> OnExternalChallenge -> web login (HTTP)
+#                         -> VerifyAuthToken -> OnLogonComplete; the
+#                         cached-token flow re-logons with a token from
+#                         GenerateAuthToken. The desktop flows add
+#                         CreateSession/RestoreSession/DestroySession
+#                         with the SessionListener pushes.
+#
+# The v2 browser leg is mirrored from Tavern's own account-server
+# implementation (the real-client challenge URL format is capture-
+# unverified, PLAN §A2): the client POSTs the challenge URL it received
+# in OnExternalChallenge, handling the LEGAL/AUTHENTICATOR/DONE states.
 #
 # Usage:
-#   python3 load-test/bgs-client.py --server ws://localhost:8119
-#   python3 load-test/bgs-client.py --server ws://localhost:8119 --email test@example.com
+#   python3 load-test/bgs-client.py --flow v2logon -e test@example.com -p secret
+#   python3 load-test/bgs-client.py --flow full --ticket "$(bash dev/ticket.sh 1001)"
 
 import argparse
 import json
 import os
 import struct
 import sys
+import urllib.error
+import urllib.request
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "bgs_proto"))
 import bgs_pb2  # noqa: E402
@@ -26,13 +43,42 @@ except ImportError:
     print("install websocket-client: pip3 install --user websocket-client")
     sys.exit(1)
 
-# Service hash constants (from tavern-bgs/service_hash.rs)
+# Service hash constants (from tavern-bgs/service_hash.rs; the v2 set
+# re-verified against the 1.60.1.71619 descriptors, 2026-12-26)
 AUTHENTICATION_CLIENT_V1 = 0x71240E35
 AUTHENTICATION_SERVER_V1 = 0x0DECFC01
 CONNECTION_SERVICE = 0x65446991
 ACCOUNT_SERVICE = 0x62DA0891
 GET_ACCOUNT_STATE = 30
 GET_GAME_ACCOUNT_STATE = 31
+
+AUTHENTICATION_SERVER_V2 = 0xC02F8216
+AUTHENTICATION_LISTENER_V2 = 0x9DA8116B
+ACCOUNT_SERVICE_V2 = 0x22DC2464
+GAME_UTILITIES_V2 = 0x5DBB51C2
+SESSION_SERVICE_V2 = 0x7B37D770
+SESSION_LISTENER_V2 = 0xBCA72135
+
+# v2 AuthenticationService method ids (shared by the game client and the
+# desktop app) and v2 AuthenticationListener push ids.
+V2_LOGON = 1
+V2_VERIFY_AUTH_TOKEN = 2
+V2_GENERATE_AUTH_TOKEN = 3
+V2_ON_LOGON_COMPLETE = 1
+V2_ON_EXTERNAL_CHALLENGE = 4
+
+# SessionService / SessionListener ids (bna 2.50.6 session_service.proto /
+# session_listener.proto; there is no listener method 3).
+SESSION_CREATE = 1
+SESSION_RESTORE = 2
+SESSION_DESTROY = 3
+SESSION_ON_CREATED = 1
+SESSION_ON_DESTROYED = 2
+
+# v2 AccountService method ids (1.60.1.70245 descriptors).
+V2_GET_ACCOUNT_INFO = 101
+V2_GET_GAME_ACCOUNT_LINKS = 108
+V2_GET_GAME_ACCOUNT_INFO = 201
 
 # BGS result code constants (from tavern-bgs/result_code.rs)
 ERROR_OK = 0
@@ -228,23 +274,401 @@ def query_account_state(ws, game_account_ids):
         print("  GameAccountState: query failed")
 
 
-def run_restore(ws, sso_id_hex):
-    """Restore session with a previously obtained SSO token."""
-    sid = bgs_pb2.SessionId()
-    sid.instance_id = sso_id_hex
-    ws.send_binary(frame_message(make_header(0x7E9859A3, 2), sid.SerializeToString()))
-    hdr, body = recv_or_fail(ws)
-    if hdr.is_response and hdr.status == 0:
-        print("  RestoreSession: ok")
+def _jsessionid(set_cookies):
+    """Pull the JSESSIONID value out of Set-Cookie headers."""
+    for raw in set_cookies or []:
+        for part in raw.split(";"):
+            key, _, value = part.partition("=")
+            if key.strip() == "JSESSIONID":
+                return value.strip()
+    return None
+
+
+def _web_post(url, form, cookie=None, depth=0):
+    """POST a JSON login form; follow LEGAL/AUTHENTICATOR states via
+    next_url with the JSESSIONID cookie. Returns the login_ticket on
+    DONE, else None."""
+    if depth > 4:
+        print("  web login: too many challenge states")
+        return None
+    req = urllib.request.Request(
+        url,
+        data=json.dumps(form).encode(),
+        headers={"Content-Type": "application/json"},
+    )
+    if cookie:
+        req.add_header("Cookie", f"JSESSIONID={cookie}")
+    try:
+        with urllib.request.urlopen(req, timeout=15) as resp:
+            data = json.loads(resp.read())
+            cookies = resp.headers.get_all("Set-Cookie")
+    except urllib.error.HTTPError as e:
+        print(f"  web login: HTTP {e.code}")
+        return None
+    except urllib.error.URLError as e:
+        print(f"  web login: unreachable ({e.reason})")
+        return None
+
+    state = data.get("authentication_state")
+    if state == "DONE":
+        print("  web login: DONE (challenge token bound)")
+        return data.get("login_ticket")
+    next_url = data.get("next_url")
+    if not next_url:
+        print(f"  web login: unexpected state {state!r}")
+        return None
+    jsessionid = _jsessionid(cookies)
+    if state == "LEGAL":
+        form = {
+            "inputs": [
+                {"input_id": "accept_beula", "value": "true"},
+                {"input_id": "accept_chat", "value": "true"},
+            ]
+        }
+        return _web_post(next_url, form, jsessionid, depth + 1)
+    if state == "AUTHENTICATOR":
+        # Placeholder MFA: the account server accepts any non-empty code
+        # until real MFA is wired up (client_login.rs).
+        form = {"inputs": [{"input_id": "authenticator_input", "value": "12345678"}]}
+        return _web_post(next_url, form, jsessionid, depth + 1)
+    print(f"  web login: unexpected state {state!r}")
+    return None
+
+
+def web_login(url, email, password):
+    """The browser leg of the v2 challenge: POST credentials to the URL
+    the server pushed in OnExternalChallenge."""
+    form = {
+        "inputs": [
+            {"input_id": "account_name", "value": email},
+            {"input_id": "password", "value": password},
+        ]
+    }
+    return _web_post(url, form)
+
+
+def recv_v2_pair(ws, push_method):
+    """Collect the NoData response and one push frame (given listener
+    method id) after a completing call. Either can arrive first; a
+    non-zero response status ends the wait (the failure path sends no
+    push). Returns (response_header, push_body) or (None, None)."""
+    resp = push_body = None
+    for _ in range(8):
         hdr, body = recv_or_fail(ws)
-        if hdr.method_id == 5:
-            print("  OnLogonComplete: received")
-            lr = bgs_pb2.LogonResult()
-            if body:
-                lr.ParseFromString(body)
-            query_account_state(ws, lr.game_account_id)
+        if resp is None and hdr.is_response:
+            resp = hdr
+        elif push_body is None and not hdr.is_response and hdr.method_id == push_method:
+            push_body = body
+        if resp is not None and (push_body is not None or resp.status != 0):
+            break
+    return resp, push_body
+
+
+def v2_collect_logon_complete(ws, label):
+    """After a completing call: NoData response + OnLogonComplete push
+    (v2 listener method 1). Returns the LogonRecord or None."""
+    resp, body = recv_v2_pair(ws, V2_ON_LOGON_COMPLETE)
+    if resp is None or body is None:
+        print(f"  {label}: missing response or OnLogonComplete")
+        return None
+    if resp.status != 0:
+        print(f"  {label}: status {resp.status}")
+        return None
+    note = bgs_pb2.LogonCompleteNotification()
+    note.ParseFromString(body)
+    if note.error_code:
+        label_txt = ERROR_LABELS.get(note.error_code, f"code {note.error_code}")
+        print(f"  {label}: OnLogonComplete error {label_txt}")
+        return None
+    record = note.record
+    handles = ", ".join(f"{g.id}/{g.title_id}" for g in record.game_account)
+    print(
+        f"  {label}: account_id={record.account_id} "
+        f"battle_tag={record.battle_tag or '?'} game_accounts=[{handles}]"
+    )
+    return record
+
+
+def run_v2_challenge_logon(ws, email, password):
+    """LogonRequestV2 -> NoData + OnExternalChallenge -> web login ->
+    VerifyAuthToken -> OnLogonComplete. Returns the LogonRecord."""
+    req = bgs_pb2.LogonRequestV2()
+    req.title_id = 0x00576F57  # "WoW"
+    req.platform = "Win"
+    req.locale = "enUS"
+    req.application_version = 71619  # pinned Forever build
+    ws.send_binary(frame_message(make_header(AUTHENTICATION_SERVER_V2, V2_LOGON), req.SerializeToString()))
+
+    resp = challenge = None
+    for _ in range(8):
+        hdr, body = recv_or_fail(ws)
+        if resp is None and hdr.is_response:
+            resp = hdr
+        elif challenge is None and not hdr.is_response and hdr.method_id == V2_ON_EXTERNAL_CHALLENGE:
+            challenge = body
+        if resp is not None and (challenge is not None or resp.status != 0):
+            break
+    if resp is None or challenge is None:
+        print("  v2 logon: missing NoData response or challenge push")
+        return None
+    if resp.status != 0:
+        print(f"  v2 logon: status {resp.status}")
+        return None
+    print("  v2 logon: NoData")
+
+    note = bgs_pb2.ExternalChallengeNotification()
+    note.ParseFromString(challenge)
+    url = note.payload.decode()
+    print(f"  challenge: type={note.payload_type} token={note.request_token[:8]}...")
+
+    if web_login(url, email, password) is None:
+        return None
+
+    vat = bgs_pb2.VerifyAuthTokenRequest()
+    vat.auth_token = note.request_token.encode()
+    ws.send_binary(
+        frame_message(make_header(AUTHENTICATION_SERVER_V2, V2_VERIFY_AUTH_TOKEN), vat.SerializeToString())
+    )
+    return v2_collect_logon_complete(ws, "VerifyAuthToken")
+
+
+def run_v2_cached_logon(ws, cached_token):
+    """LogonRequestV2 with logon_options.auth_token: a valid cached token
+    completes the logon without a challenge. Returns the LogonRecord."""
+    req = bgs_pb2.LogonRequestV2()
+    req.title_id = 0x00576F57
+    req.platform = "Win"
+    req.locale = "enUS"
+    req.application_version = 71619
+    req.logon_options.auth_token = cached_token.encode()
+    ws.send_binary(frame_message(make_header(AUTHENTICATION_SERVER_V2, V2_LOGON), req.SerializeToString()))
+    return v2_collect_logon_complete(ws, "cached logon")
+
+
+def run_generate_auth_token(ws):
+    """GenerateAuthToken (v2 auth method 3): needs an authenticated
+    session; returns the cached token (hex text) or None."""
+    req = bgs_pb2.GenerateAuthTokenRequest()
+    req.title_id = 0x00576F57
+    ws.send_binary(
+        frame_message(make_header(AUTHENTICATION_SERVER_V2, V2_GENERATE_AUTH_TOKEN), req.SerializeToString())
+    )
+    hdr, body = recv_or_fail(ws)
+    if not hdr.is_response or hdr.status != 0 or not body:
+        print(f"  GenerateAuthToken: fail (status {hdr.status})")
+        return None
+    resp = bgs_pb2.GenerateAuthTokenResponse()
+    resp.ParseFromString(body)
+    token = resp.auth_token.decode()
+    print(f"  GenerateAuthToken: {token[:12]}... ({len(token)} hex chars)")
+    return token
+
+
+def run_v2_account_queries(ws, record):
+    """Exercise the v2 AccountService: GetAccountInfo (101),
+    GetGameAccountLinks (108), GetGameAccountInfo (201)."""
+    try:
+        ws.send_binary(frame_message(make_header(ACCOUNT_SERVICE_V2, V2_GET_ACCOUNT_INFO), None))
+        hdr, body = recv_or_fail(ws)
+        if hdr.is_response and hdr.status == 0 and body:
+            resp = bgs_pb2.GetAccountInfoResponseV2()
+            resp.ParseFromString(body)
+            info = resp.info
+            print(
+                f"  GetAccountInfo(v2): email={info.email or '?'} "
+                f"country={info.country or '?'} battle_tag={info.battle_tag or '?'}"
+            )
+        else:
+            print(f"  GetAccountInfo(v2): fail (status {hdr.status})")
+    except Exception as e:  # noqa: BLE001
+        print(f"  GetAccountInfo(v2): query failed ({e})")
+
+    try:
+        ws.send_binary(frame_message(make_header(ACCOUNT_SERVICE_V2, V2_GET_GAME_ACCOUNT_LINKS), None))
+        hdr, body = recv_or_fail(ws)
+        if hdr.is_response and hdr.status == 0 and body:
+            resp = bgs_pb2.GetGameAccountLinksResponse()
+            resp.ParseFromString(body)
+            handles = [f"{h.id}/{h.title_id}" for h in resp.links.handles]
+            print(f"  GetGameAccountLinks(v2): {handles}")
+        else:
+            print(f"  GetGameAccountLinks(v2): fail (status {hdr.status})")
+    except Exception as e:  # noqa: BLE001
+        print(f"  GetGameAccountLinks(v2): query failed ({e})")
+
+    if not record.game_account:
+        return
+    try:
+        req = bgs_pb2.GetGameAccountInfoRequest()
+        req.game_account.CopyFrom(record.game_account[0])
+        ws.send_binary(
+            frame_message(make_header(ACCOUNT_SERVICE_V2, V2_GET_GAME_ACCOUNT_INFO), req.SerializeToString())
+        )
+        hdr, body = recv_or_fail(ws)
+        if hdr.is_response and hdr.status == 0 and body:
+            resp = bgs_pb2.GetGameAccountInfoResponse()
+            resp.ParseFromString(body)
+            print(f"  GetGameAccountInfo(v2): id={resp.info.account_id} name={resp.info.name}")
+        else:
+            print(f"  GetGameAccountInfo(v2): fail (status {hdr.status})")
+    except Exception as e:  # noqa: BLE001
+        print(f"  GetGameAccountInfo(v2): query failed ({e})")
+
+
+def run_session_create(ws, record):
+    """CreateSession (SessionService 1): responds with SessionId +
+    SessionVariables and pushes OnSessionCreated carrying the session
+    key. Returns (session_id bytes, session_key hex) or (None, None)."""
+    req = bgs_pb2.CreateSessionRequest()
+    if record.game_account:
+        req.game_account.CopyFrom(record.game_account[0])
+    ws.send_binary(frame_message(make_header(SESSION_SERVICE_V2, SESSION_CREATE), req.SerializeToString()))
+    resp = created = None
+    for _ in range(8):
+        hdr, body = recv_or_fail(ws)
+        if resp is None and hdr.is_response:
+            resp = (hdr, body)
+        elif created is None and not hdr.is_response and hdr.method_id == SESSION_ON_CREATED:
+            created = body
+        if resp is not None and (created is not None or resp[0].status != 0):
+            break
+    if resp is None:
+        print("  CreateSession: no response")
+        return None, None
+    if resp[0].status != 0:
+        print(f"  CreateSession: fail (status {resp[0].status})")
+        return None, None
+    if created is None:
+        print("  CreateSession: missing OnSessionCreated push")
+        return None, None
+
+    out = bgs_pb2.CreateSessionResponse()
+    out.ParseFromString(resp[1])
+    note = bgs_pb2.SessionCreatedNotification()
+    note.ParseFromString(created)
+    vars_txt = (
+        f"creation_timeout_s={out.variables.creation_timeout_s} "
+        f"mark_alive={out.variables.recommended_mark_alive_interval_s}/"
+        f"{out.variables.max_mark_alive_interval_s}"
+    )
+    key = note.session_key.key if note.session_key else b""
+    print(f"  CreateSession: ok ({vars_txt})")
+    if key:
+        print(f"  OnSessionCreated: session_key={key.hex()[:16]}...")
     else:
-        print(f"  RestoreSession: fail ({hdr.status})")
+        print("  OnSessionCreated: no key issued")
+    instance = out.session_id.instance_id if out.session_id else ""
+    return instance.encode(), key.hex()
+
+
+def run_session_destroy(ws):
+    """DestroySession (SessionService 3): NoData response frame +
+    OnSessionDestroyed push."""
+    req = bgs_pb2.DestroySessionRequest()
+    ws.send_binary(frame_message(make_header(SESSION_SERVICE_V2, SESSION_DESTROY), req.SerializeToString()))
+    resp = destroyed = None
+    for _ in range(8):
+        hdr, body = recv_or_fail(ws)
+        if resp is None and hdr.is_response:
+            resp = hdr
+        elif destroyed is None and not hdr.is_response and hdr.method_id == SESSION_ON_DESTROYED:
+            destroyed = body
+        if resp is not None and (destroyed is not None or resp.status != 0):
+            break
+    if resp is None:
+        print("  DestroySession: no response")
+        return
+    if resp.status != 0:
+        print(f"  DestroySession: fail (status {resp.status})")
+        return
+    if destroyed is None:
+        print("  DestroySession: missing OnSessionDestroyed push")
+        return
+    note = bgs_pb2.SessionDestroyedNotification()
+    note.ParseFromString(destroyed)
+    account = note.session_id.account_id if note.session_id else "?"
+    print(f"  DestroySession: ok (OnSessionDestroyed account_id={account})")
+
+
+def run_session_restore(ws, record, session_key_hex):
+    """RestoreSession (SessionService 2) with the key issued by a
+    previous CreateSession: responds with SessionId + variables and
+    pushes OnSessionCreated. The identity carries the account and the
+    first game-account handle from the LogonRecord."""
+    req = bgs_pb2.RestoreSessionRequest()
+    req.identity.account = record.account_id
+    if record.game_account:
+        req.identity.game_account.CopyFrom(record.game_account[0])
+    req.session_key = bytes.fromhex(session_key_hex)
+    ws.send_binary(frame_message(make_header(SESSION_SERVICE_V2, SESSION_RESTORE), req.SerializeToString()))
+    resp = created = None
+    for _ in range(8):
+        hdr, body = recv_or_fail(ws)
+        if resp is None and hdr.is_response:
+            resp = (hdr, body)
+        elif created is None and not hdr.is_response and hdr.method_id == SESSION_ON_CREATED:
+            created = body
+        if resp is not None and (created is not None or resp[0].status != 0):
+            break
+    if resp is None:
+        print("  RestoreSession: no response")
+        return None
+    if resp[0].status != 0:
+        print(f"  RestoreSession: fail (status {resp[0].status})")
+        return None
+    if created is None:
+        print("  RestoreSession: missing OnSessionCreated push")
+        return None
+    out = bgs_pb2.RestoreSessionResponse()
+    out.ParseFromString(resp[1])
+    instance = out.session_id.instance_id if out.session_id else ""
+    print(f"  RestoreSession: ok (instance {instance[:12]}...)")
+    return instance.encode()
+
+
+def run_v2_flow(ws, ws_url, flow, email, password):
+    """Drive one v2 flow on an already-connected websocket."""
+    if flow == "v2logon":
+        record = run_v2_challenge_logon(ws, email, password)
+        if record:
+            run_v2_account_queries(ws, record)
+    elif flow == "v2full":
+        record = run_v2_challenge_logon(ws, email, password)
+        if not record:
+            return
+        token = run_generate_auth_token(ws)
+        if not token:
+            return
+        ws.close()
+        ws2 = websocket.create_connection(ws_url, subprotocols=["v1.rpc.battle.net"], timeout=30)
+        connect(ws2)
+        cached = run_v2_cached_logon(ws2, token)
+        if cached:
+            run_v2_account_queries(ws2, cached)
+        do_disconnect(ws2)
+        ws2.close()
+    elif flow in ("desktop", "desktoprestore"):
+        record = run_v2_challenge_logon(ws, email, password)
+        if not record:
+            return
+        _, key = run_session_create(ws, record)
+        if flow == "desktop":
+            run_session_destroy(ws)
+        else:
+            if not key:
+                print("  desktoprestore: no session key issued; cannot restore")
+                return
+            token = run_generate_auth_token(ws)
+            if not token:
+                return
+            ws.close()
+            ws2 = websocket.create_connection(ws_url, subprotocols=["v1.rpc.battle.net"], timeout=30)
+            connect(ws2)
+            cached = run_v2_cached_logon(ws2, token)
+            if cached:
+                run_session_restore(ws2, cached, key)
+            do_disconnect(ws2)
+            ws2.close()
 
 
 def run_character_list(ws):
@@ -330,7 +754,7 @@ def run_character_list(ws):
         payload = zlib.decompress(blob[4:])
         # TC convention: the payload carries a trailing NUL (prefix = len+1).
         text = payload.decode("utf-8").rstrip("\x00")
-        addrs = json.loads(text[len("JSONRealmListServerIPAddresses:"):])
+        addrs = json.loads(text[len("JSONRealmListServerIPAddresses:") :])
         family = addrs["families"][0]
         assert family["family"] in (1, 2)
         assert family["addresses"][0]["ip"]
@@ -339,6 +763,7 @@ def run_character_list(ws):
     else:
         print(f"  RealmJoin: fail (status {hdr.status})")
         sys.exit(1)
+
 
 class DisconnectError(Exception):
     """Raised when the server sends a ForceDisconnect frame."""
@@ -396,18 +821,8 @@ def do_disconnect(ws):
         pass
 
 
-def run(server, email, password, flow, sso_id="", ticket=None):
-    try:
-        _run(server, email, password, flow, sso_id, ticket)
-    except DisconnectError as e:
-        print(f"  {e}")
-
-
-def _run(server, email, password, flow, sso_id="", ticket=None):
-    ws = websocket.create_connection(server, subprotocols=["v1.rpc.battle.net"], timeout=30)
-    print(f"Connected to {server}")
-
-    # Connect
+def connect(ws):
+    """ConnectionService Connect handshake."""
     cr = bgs_pb2.ConnectRequest()
     cr.use_bindless_rpc = True
     ws.send_binary(frame_message(make_header(CONNECTION_SERVICE, 1), cr.SerializeToString()))
@@ -420,30 +835,35 @@ def _run(server, email, password, flow, sso_id="", ticket=None):
             f"ConnectResponse: server_id={cr_resp.server_id.label if cr_resp.HasField('server_id') else '?'}"
         )
 
-    if flow in ("logon", "full", "character"):  # noqa: E501
+
+def run(server, email, password, flow, ticket=None):
+    try:
+        _run(server, email, password, flow, ticket)
+    except DisconnectError as e:
+        print(f"  {e}")
+
+
+def _run(server, email, password, flow, ticket=None):
+    ws = websocket.create_connection(server, subprotocols=["v1.rpc.battle.net"], timeout=30)
+    print(f"Connected to {server}")
+    connect(ws)
+
+    if flow in ("logon", "full", "character"):
         # The ticket is single-use: the server marks it used on
         # VerifyWebCredentials. The caller supplies a fresh one (e.g. from
         # dev/ticket.sh); BTEST-1 remains the backward-compatible default.
         ticket = ticket if ticket else ("BTEST-1" if flow != "logon" else None)
-        sso = run_logon(ws, email, ticket)
-
-        if flow in ("full", "character") and sso:
-            ws.close()
-            ws2 = websocket.create_connection(server, subprotocols=["v1.rpc.battle.net"], timeout=30)
-            ws2.send_binary(
-                frame_message(
-                    make_header(CONNECTION_SERVICE, 1),
-                    bgs_pb2.ConnectRequest(use_bindless_rpc=True).SerializeToString(),
-                )
-            )
-            parse_frame(ws2.recv())
-            run_restore(ws2, sso.hex())
-            if flow == "character":
-                run_character_list(ws2)
-            do_disconnect(ws2)
-            ws2.close()
-    elif flow == "restore":
-        run_restore(ws, sso_id)
+        run_logon(ws, email, ticket)
+        # The character commands run on the authenticated connection —
+        # the real 1.13.2 client does its realm list and realm join on
+        # the same BGS connection it logged on with. (The pre-D1 client
+        # reconnected and replayed a session restore against a hash no
+        # client descriptor carries; that flow is gone — the desktop
+        # flows below exercise the real RestoreSession instead.)
+        if flow == "character":
+            run_character_list(ws)
+    elif flow in ("v2logon", "v2full", "desktop", "desktoprestore"):
+        run_v2_flow(ws, server, flow, email, password)
 
     do_disconnect(ws)
     ws.close()
@@ -453,26 +873,39 @@ def _run(server, email, password, flow, sso_id="", ticket=None):
 def main():
     p = argparse.ArgumentParser(
         prog="bgs-client",
-        description="BGS WebSocket login client — test all auth flows",
+        description="BGS WebSocket client — test the v1 and v2 auth flows",
     )
     p.add_argument("--server", "-s", default="ws://localhost:8119")
     p.add_argument("--email", "-e", default="test@example.com")
-    p.add_argument("--password", "-p", default="irrelevant")
+    p.add_argument("--password", "-p", default="irrelevant", help="account password for the v2 web-login leg")
     p.add_argument(
         "--flow",
         "-f",
         default="logon",
-        choices=["logon", "full", "restore", "character"],
-        help="logon=Logon only, full=auth+SSOT+Restore, restore=RestoreSession, character=full flow",
+        choices=[
+            "logon",
+            "full",
+            "character",
+            "v2logon",
+            "v2full",
+            "desktop",
+            "desktoprestore",
+        ],
+        help=(
+            "logon=Logon only, full=auth+SSOT, character=full+realm commands, "
+            "v2logon=v2 challenge logon+account queries, "
+            "v2full=v2logon+GenerateAuthToken+cached re-logon, "
+            "desktop=v2 logon+CreateSession/DestroySession, "
+            "desktoprestore=desktop+cached re-logon+RestoreSession"
+        ),
     )
-    p.add_argument("--sso-id", default="", help="SSO token hex for --flow restore")
     p.add_argument(
         "--ticket",
         default=None,
         help="Service ticket for VerifyWebCredentials (default BTEST-1)",
     )
     args = p.parse_args()  # noqa: E501
-    run(args.server, args.email, args.password, args.flow, args.sso_id, args.ticket)
+    run(args.server, args.email, args.password, args.flow, args.ticket)
 
 
 if __name__ == "__main__":
