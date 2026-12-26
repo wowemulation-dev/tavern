@@ -17,8 +17,9 @@ with `cd load-test && uv run python ../dev/verify_bgs_protos.py --service-map`.
 > `service_hash.rs`/`method_id.rs`. Legacy notification v1
 > `SendNotification`/`OnNotificationReceived` and the 50 proven
 > ClubService bindings plus all 21 ClubListener pushes are implemented
-> (PLAN §E7); six unproven ClubService bindings and legacy
-> Subscribe/Unsubscribe/Publish remain open. The tables below remain
+> (PLAN §E7); three unproven ClubService bindings (AddMember,
+> GetInvitation, SetMessagePinned) and legacy Subscribe/Unsubscribe/
+> Publish remain open. The tables below remain
 > descriptor-derived; see §E7 for verified method ids, generation
 > presence, and remaining work.
 
@@ -211,8 +212,8 @@ table (only code references to `.proto` names).
   `ContentHandle`),
   ChallengeNotify/AccountNotify (logged/ignored).
 - **Known, not implemented:** no service-level stubs remain; method-level
-  unproven bindings stay open — six ClubService methods (AddMember,
-  GetMember, GetInvitation, GetSuggestion, GetStream, SetMessagePinned)
+  unproven bindings stay open — three ClubService methods (AddMember,
+  GetInvitation, SetMessagePinned)
   and legacy notification v1 Subscribe/Unsubscribe/Publish. Descriptor-
   backed 46 services and both binary-only services have handlers or push
   senders (empty-state/no-backend services noted above).

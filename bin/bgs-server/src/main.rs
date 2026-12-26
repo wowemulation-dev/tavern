@@ -6608,9 +6608,10 @@ fn account_from_member_id(id: &Option<MemberId>) -> u64 {
 
 /// ClubService v1 dispatch (`0xE273DE0E`, binary-only; PLAN §E7).
 ///
-/// Implements the 50 REA-proven method bindings. Six unproven bindings
-/// (AddMember, GetMember, GetInvitation, GetSuggestion, GetStream,
-/// SetMessagePinned) are intentionally left unimplemented.
+/// Implements the 53 REA-proven method bindings (50 from bna 2.50.6
+/// Windows plus GetMember/GetSuggestion/GetStream from the macOS 2.50.6
+/// `battle.net-core` RTTI). Three unproven bindings (AddMember,
+/// GetInvitation, SetMessagePinned) are intentionally left unimplemented.
 async fn handle_club_service(
     state: &Arc<BgsState>,
     session: &mut BgsSession,
@@ -8182,12 +8183,65 @@ async fn handle_club_service(
                 Some(&resp.encode_to_vec()),
             )?])
         }
+        method_id::club::GET_MEMBER => {
+            let req = if let Some(b) = body {
+                GetMemberRequest::decode(b)?
+            } else {
+                GetMemberRequest::default()
+            };
+            let target = account_from_member_id(&req.member_id);
+            let member = req.club_id.and_then(|club_id| {
+                state
+                    .club_members
+                    .get(&club_id)
+                    .filter(|m| m.value().contains(&target))
+                    .map(|_| club_member_view(state, club_id, target))
+            });
+            let resp = GetMemberResponse { member };
+            Ok(vec![serialize_frame(
+                &resp_header,
+                Some(&resp.encode_to_vec()),
+            )?])
+        }
+        method_id::club::GET_SUGGESTION => {
+            let req = if let Some(b) = body {
+                GetSuggestionRequest::decode(b)?
+            } else {
+                GetSuggestionRequest::default()
+            };
+            let suggestion = req.club_id.and_then(|club_id| {
+                state.club_suggestions.get(&club_id).and_then(|m| {
+                    req.suggestion_id
+                        .and_then(|id| m.get(&id).map(|e| e.value().clone()))
+                })
+            });
+            let resp = GetSuggestionResponse { suggestion };
+            Ok(vec![serialize_frame(
+                &resp_header,
+                Some(&resp.encode_to_vec()),
+            )?])
+        }
+        method_id::club::GET_STREAM => {
+            let req = if let Some(b) = body {
+                GetStreamRequest::decode(b)?
+            } else {
+                GetStreamRequest::default()
+            };
+            let stream = req.club_id.and_then(|club_id| {
+                state.club_streams.get(&club_id).and_then(|m| {
+                    req.stream_id
+                        .and_then(|id| m.get(&id).map(|e| e.value().clone()))
+                })
+            });
+            let resp = GetStreamResponse { stream };
+            Ok(vec![serialize_frame(
+                &resp_header,
+                Some(&resp.encode_to_vec()),
+            )?])
+        }
         // Unproven bindings from the PLAN §E7 audit: leave unimplemented.
         method_id::club::ADD_MEMBER
-        | method_id::club::GET_MEMBER
         | method_id::club::GET_INVITATION
-        | method_id::club::GET_SUGGESTION
-        | method_id::club::GET_STREAM
         | method_id::club::SET_MESSAGE_PINNED => {
             warn!(
                 session_id = %session.id,
@@ -13703,6 +13757,103 @@ mod tests {
         .unwrap();
         // B received its own MemberAdded push in frames[1] (subscribed).
         assert_eq!(frames.len(), 2);
+
+        // macOS-bna-proven GetMember / GetStream / GetSuggestion bindings.
+        let member_req = GetMemberRequest {
+            club_id: Some(club_id),
+            member_id: Some(club_member_id(7)),
+            ..Default::default()
+        };
+        let frames = handle_club_service(
+            &state,
+            &mut a,
+            &club_service_header(method_id::club::GET_MEMBER),
+            method_id::club::GET_MEMBER,
+            Some(&member_req.encode_to_vec()),
+        )
+        .await
+        .unwrap();
+        let mut buf = BytesMut::from(frames[0].as_ref());
+        let parsed = parse_frame(&mut buf).unwrap().unwrap();
+        let member = GetMemberResponse::decode(parsed.body.unwrap()).unwrap();
+        assert_eq!(
+            member
+                .member
+                .and_then(|m| m.id)
+                .and_then(|id| id.account_id),
+            Some(7)
+        );
+
+        let stream_req = GetStreamRequest {
+            club_id: Some(club_id),
+            stream_id: Some(stream_id),
+            ..Default::default()
+        };
+        let frames = handle_club_service(
+            &state,
+            &mut a,
+            &club_service_header(method_id::club::GET_STREAM),
+            method_id::club::GET_STREAM,
+            Some(&stream_req.encode_to_vec()),
+        )
+        .await
+        .unwrap();
+        let mut buf = BytesMut::from(frames[0].as_ref());
+        let parsed = parse_frame(&mut buf).unwrap().unwrap();
+        let stream = GetStreamResponse::decode(parsed.body.unwrap()).unwrap();
+        assert_eq!(stream.stream.and_then(|s| s.id), Some(stream_id));
+
+        let suggestion_req = SendSuggestionRequestV2 {
+            club_id: Some(club_id),
+            options: Some(SendSuggestionOptionsV2 {
+                target_id: Some(club_member_id(7)),
+                ..Default::default()
+            }),
+            ..Default::default()
+        };
+        handle_club_service(
+            &state,
+            &mut a,
+            &club_service_header(method_id::club::SEND_SUGGESTION),
+            method_id::club::SEND_SUGGESTION,
+            Some(&suggestion_req.encode_to_vec()),
+        )
+        .await
+        .unwrap();
+        let suggestion_id = state
+            .club_suggestions
+            .get(&club_id)
+            .and_then(|m| m.iter().next().map(|e| *e.key()))
+            .unwrap();
+        let get_suggestion = GetSuggestionRequest {
+            club_id: Some(club_id),
+            suggestion_id: Some(suggestion_id),
+            ..Default::default()
+        };
+        let frames = handle_club_service(
+            &state,
+            &mut a,
+            &club_service_header(method_id::club::GET_SUGGESTION),
+            method_id::club::GET_SUGGESTION,
+            Some(&get_suggestion.encode_to_vec()),
+        )
+        .await
+        .unwrap();
+        let mut buf = BytesMut::from(frames[0].as_ref());
+        let parsed = parse_frame(&mut buf).unwrap().unwrap();
+        let suggestion = GetSuggestionResponse::decode(parsed.body.unwrap()).unwrap();
+        assert_eq!(
+            suggestion.suggestion.and_then(|s| s.id),
+            Some(suggestion_id)
+        );
+        // B is subscribed: drain the suggestion push before the message push.
+        let pushed = b_rx.try_recv().expect("B got SuggestionAdded");
+        let mut buf = BytesMut::from(pushed.as_ref());
+        let parsed = parse_frame(&mut buf).unwrap().unwrap();
+        assert_eq!(
+            parsed.header.method_id,
+            Some(method_id::club_listener::ON_SUGGESTION_ADDED)
+        );
 
         let msg = CreateMessageRequest {
             club_id: Some(club_id),

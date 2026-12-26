@@ -237,7 +237,7 @@ actual total 50 services. Their constants, method-id tables, and dispatch
 arms are registered; legacy notification v1 SendNotification/
 OnNotificationReceived and the proven ClubService/ClubListener bindings
 are implemented (verifier reports 50 services: 50 implemented, 0
-known-not-implemented; six ClubService and three legacy notification v1
+known-not-implemented; three ClubService and three legacy notification v1
 method bindings remain intentionally unproven).
 
 ## 7. Findings ledger
