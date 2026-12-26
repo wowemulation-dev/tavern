@@ -90,6 +90,7 @@ rest of §C4 landed 2026-12-26 — WPP decoder `97d4288bc`, doc split
 | `76f4d81` | A1 remaining: password change calls `v2_auth_tokens::revoke_account` (cached v2 tokens invalidated; integration test mint→change→revoked); stale listener/service_hash comments and PLAN current-state matrix rows refreshed |
 | `788eddb` | E4 behavioral depth: in-memory Channel v2 backend — channels/members/messages/invitations/roles/suggestions, ChannelListener + ChannelMembershipListener pushes, membership state, disconnect cleanup; full channel flow test; 137 tests |
 | `c0ff573` | E4 behavioral depth: in-memory ClubMembership backend — seeded clubs/members/invitations, shared settings, mention view/history, filter/order/limit, RemoveStreamMentions/AdvanceViewTime pushes, ClubMembershipListener on `0x2B34597B`, disconnect cleanup; membership flow test; 137 tests |
+| `d64de67` | E7 binary-only service registry: four REA-verified service hashes + FNV tests, method-id modules (ClubService 56, ClubListener 21, legacy NotificationService 4, legacy NotificationListener 1), known-not-implemented dispatch arms; verifier manual binary-only-service/method table (50 services: 46 implemented, 4 known-not-implemented, 0 failures); 139 tests |
 
 The December fixes are descriptor-verified and unit-tested, not
 capture-verified; the v2 paths remain unverified against a real client.
