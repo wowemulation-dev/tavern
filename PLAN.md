@@ -61,6 +61,7 @@ coordination — the WowPacketParser repo is not on this machine).
 | `31209f3` | A4 complete: v2 AccountService handlers 99/103-108 (descriptor-verified shapes against 1.15.9.69722 and 1.60.1.70245; `GetAuthorizedData` is 1.60.1.70245+ only), `AccountInfo` populated from the account row, `GetSignedAccountStateResponse.token` left unset (no proven signed-state source), `VariantV2` converted to a real `oneof` with a wire test pinning field numbers 1-6, `SecurityStatusV2` named to avoid the v1 collision |
 | `26d80a5` | B1/B2: desktop SessionService rebuilt on the bna 2.50.6 schemas (tavern-invented messages deleted), restore by session key (new `bgs_sessions::find_valid_by_session_key` + `.sqlx` cache), `OnSessionCreated`/`OnSessionDestroyed` pushes on `0xBCA72135`, `DestroySession` returns NoData, methods 4/5/6 added, listener hash out of the "v1 not implemented" arm. Migration 0027 verified against a live Postgres 16; 108 tests |
 | `999accb` | C1/C2/C3: v1 AccountService 45/46 (1.14.4+, `AccountInfo` populated from the account row), `GetGameTimeRemainingInfoResponse`/`GetGameSessionInfoResponse` wrapper fixes (pre-C1 shapes matched no descriptor), methods 15/35/37/44 explicit, v1/v2 name collisions resolved by convention (`AccountInfoV2`/`CAISV2` for v2, plain names for v1), Resources `GetTitleIcons` empty response, auth-removal benign note in `bgs-protocol-versions.md`; 112 tests |
+| — | 71619 descriptor extraction (no code change): `protobuf_decompiler` ran against the live Forever binary — 137 protos, every v2 file tavern implements byte-identical to 70245 modulo header, all eleven service hashes recompute from the embedded descriptor names, no session service and no v1 account/auth surface. Closes the last §A item |
 
 The December fixes are descriptor-verified and unit-tested, not
 capture-verified; the v2 paths remain unverified against a real client.
@@ -315,8 +316,8 @@ message UnregisterUtilitiesRequest {}
 
 ### A6. Proto, hash constants, and build tuples
 
-**Status (2026-12-26 second pass): all items landed except the 1.60.1.71619
-descriptor extraction** (see Landed table).
+**Status (2026-12-26 third pass): all items landed** (see Landed table),
+including the 1.60.1.71619 descriptor extraction.
 
 - ~~Remove dead desktop constants~~ Done: `AUTHENTICATION_SERVICE`,
   `AUTHENTICATION_LISTENER`, `ACCOUNT_LISTENER`, the
@@ -348,8 +349,21 @@ descriptor extraction** (see Landed table).
   realm tuples read from their binaries (1.15.9.71313 Classic Era,
   2.5.6.71321 BC Anniversary, 5.5.4.71317 MoP Classic, 1.60.1.71619
   Forever — 32 builds total).
-- Extract descriptors for 1.60.1.71619 to confirm the v2 service/method
-  set (the realm tuple no longer blocks on it).
+- ~~Extract descriptors for 1.60.1.71619 to confirm the v2 service/method
+  set (the realm tuple no longer blocks on it).~~ **Done 2026-12-26**:
+  `protobuf_decompiler` ran against the live binary (137 protos,
+  `output/1.60.1.71619.windows-win64/`, gitignored there). Verification:
+  every v2 file tavern implements is byte-identical to 1.60.1.70245
+  modulo the decompiler's source header — authentication service/listener/
+  types, account types, game account handle, attribute types (the v2
+  `Variant` oneof), game utilities, and all social services; the account
+  service rpc/id block is identical. All eleven v2 service hashes tavern
+  uses recompute from the descriptor names embedded in 71619 (account
+  `0x22DC2464`, auth `0xC02F8216`, auth listener `0x9DA8116B`, game
+  utilities `0x5DBB51C2`, the seven social hashes, block-list/report).
+  No session service in the tree (desktop-only, as designed) and no v1
+  account/auth/game-utilities services — 71619 is v2-only for tavern's
+  dispatch surface.
 
 ## B. v2 desktop app (P1)
 
@@ -549,6 +563,11 @@ In order:
 5. **Real bna 2.50.6 desktop client**: logon + session flow over WebSocket.
 6. **1.60.1.71619** (the installed Forever build) and **5.5.4.70032**:
    confirm the same v2 service/method set and realm tuples.
+   **Descriptor half done 2026-12-26**: 71619 extracted and verified
+   identical to 70245 for every service tavern implements (§A6); the
+   realm tuple for 71619 is already in the table. 70032 was
+   descriptor-verified earlier. Live-client confirmation remains part of
+   the postponed capture runs.
 
 The installed builds (71313/71619/71317) are newer than the
 descriptor-verified ones (69722/70245/70032); inventory, run order, and

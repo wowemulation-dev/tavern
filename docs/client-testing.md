@@ -483,13 +483,21 @@ the 1.13.x harness source of §4.2) and `~/Downloads/battle.net/wow_classic_era/
    list → realm-join handoff over raw TCP 1119; capture per
    `v2-capture-run.md`.
 5. **Real bna 2.50.6 desktop client** — logon + session flow over
-   WebSocket (requires PLAN §B first).
-6. **Descriptor extraction** for the live Forever build and 5.5.4.70032 —
-   confirm the v2 service/method sets and realm tuples.
+   WebSocket. PLAN §B (SessionService v2 shapes + listener pushes) has
+   landed; the acceptance run remains.
+6. ~~**Descriptor extraction** for the live Forever build and 5.5.4.70032
+   — confirm the v2 service/method sets and realm tuples.~~ **Done
+   2026-12-26**: 71619 extracted (`protobuf-decompiler/output/
+   1.60.1.71619.windows-win64/`, 137 protos) and verified byte-identical
+   to 70245 for every service tavern implements; all service hashes
+   recompute from the embedded descriptor names. 70032 was verified
+   earlier.
 
 The live builds (71313/71619/71317) are newer than the descriptor-verified
 ones (69722/70245/70032); each run confirms the dialect facts on the build
-that will actually play.
+that will actually play. 71619's descriptors are now extracted, so the
+descriptor-level facts hold on the installed Forever build; the live
+client runs still confirm the transport/token behavior.
 
 ### 9.3 Capture checklist (per run)
 
