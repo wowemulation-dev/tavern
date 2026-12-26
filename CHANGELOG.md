@@ -5,6 +5,47 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2026-12-26] — v1 AccountService 45/46 and Wrapper Fixes (PLAN §C1-§C3)
+
+### Added
+
+- v1 `GetAccountInfo` (45, 1.14.4+) populated from the account row
+  (battle tag, email, phone, full name, birthdate, country, preferred
+  region, email-verified); unsourced fields stay unset.
+- v1 `GetAccountPlatformRestrictions` (46, 1.14.4+) as a valid empty
+  response — Tavern models no squelch or legal-country restrictions;
+  whether the client treats unset as "none" is a capture question.
+- v1 `IsIgrAddress` (15, 1.13.2-1.14.3) returning NoData per the
+  descriptor; `GetCAISInfo` (35), `GetAuthorizedData` (37), and
+  `GetSignedAccountState` (44) as explicit typed empty responses instead
+  of the NoData fallthrough comment. 37/44 reuse the field-identical v2
+  messages.
+- Resources (`0xECBE75BA`) dispatch: `GetTitleIcons` (2, 1.14.4+ —
+  verified absent from 1.13.2/1.14.3) returns an empty title-icon list;
+  `TitleIconContentHandle`/`GetTitleIconsRequest`/`GetTitleIconsResponse`
+  modeled. `GetContentHandle` keeps the not-implemented behavior.
+- `docs/bgs-protocol-versions.md`: the 1.14.4+ auth-method removals are
+  benign — handler arms simply never fire; session restore moves to
+  VerifyWebCredentials (7)/GenerateWebCredentials (8). Re-verified
+  against the 1.15.8/3.4.3/5.5.3 descriptors.
+- Four unit tests: both wrapper wire shapes, the v1-vs-v2 `AccountInfo`
+  field-1 discriminator, and the Resources empty response (112 total).
+
+### Changed
+
+- `GetGameTimeRemainingInfoResponse` wraps `GameTimeRemainingInfo` at
+  field 1 (1.13.2 and 1.14.4 agree); the pre-C1 top-level scalars
+  matched no descriptor.
+- `GetGameSessionInfoResponse` carries `session_info` at field 2 with the
+  real `GameSessionInfo` shape (1.13.2 fields 3-9; 1.14.4 adds
+  `platform_id`/`igr_paid`); the fabricated `session_count = 1` and the
+  bare-message body are gone. `GameSessionLocation`/`IgrId` modeled;
+  deprecated fields skipped with comments.
+- v1/v2 message name collisions resolved by the established convention
+  (v2 gets the suffix): `AccountInfoV2`, `GetAccountInfoResponseV2`,
+  `GetAccountInfoRequestV2`, `CAISV2`; the v1 `AccountInfo`/`CAIS` take
+  the plain names.
+
 ## [2026-12-26] — Desktop SessionService v2 (PLAN §B1/§B2)
 
 ### Added

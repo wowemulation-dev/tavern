@@ -41,12 +41,13 @@ GetAuthorizedData` (99) and friends labels compared with 1.15.9; build
 | `e2379bb` | v2 auth token read from `authToken` query param and bound at web login (direct `/client/login/external` path only) |
 
 The v2 implementation is **not live-verified** against a real client, and
-no load-test client covers the v2 paths yet (Rust unit tests do — 108
-tests including frame shapes, realm tuples, token wire encodings, and the
-desktop session flows). The structural gaps found in the 2026-12-26 review
-(§A-§B) have landed; what remains is capture-dependent detail (§A1 token
-format, §A2 challenge URL, §A3 queue admission, §D live captures) and the
-v1-line work in §C.
+no load-test client covers the v2 paths yet (Rust unit tests do — 112
+tests including frame shapes, realm tuples, token wire encodings, desktop
+session flows, and the v1 wrapper shapes). The structural gaps found in
+the 2026-12-26 review (§A-§C) have landed; what remains is
+capture-dependent detail (§A1 token format, §A2 challenge URL, §A3 queue
+admission, §D live captures — postponed) and §C4 (WPP/management
+coordination — the WowPacketParser repo is not on this machine).
 
 ## Landed (December 2026, second pass)
 
@@ -59,6 +60,7 @@ v1-line work in §C.
 | `66d8fdc` | A1 structural + A2 authenticator carry: migration 0027 splits `v2_auth_tokens` into challenge (session-bound, single-use, 5-min) and cached (30-day, revocable, multi-use) kinds; `handle_logon` reads `logon_options.auth_token` and completes logon from a valid cached token; `GenerateAuthToken` persists a 32-byte cached token for authenticated accounts only; `VerifyAuthToken` consumes with a session check; `pending_authenticators` carries and binds the token at DONE. Capture-dependent details (token format, binding strictness, revoke triggers) remain open |
 | `31209f3` | A4 complete: v2 AccountService handlers 99/103-108 (descriptor-verified shapes against 1.15.9.69722 and 1.60.1.70245; `GetAuthorizedData` is 1.60.1.70245+ only), `AccountInfo` populated from the account row, `GetSignedAccountStateResponse.token` left unset (no proven signed-state source), `VariantV2` converted to a real `oneof` with a wire test pinning field numbers 1-6, `SecurityStatusV2` named to avoid the v1 collision |
 | `26d80a5` | B1/B2: desktop SessionService rebuilt on the bna 2.50.6 schemas (tavern-invented messages deleted), restore by session key (new `bgs_sessions::find_valid_by_session_key` + `.sqlx` cache), `OnSessionCreated`/`OnSessionDestroyed` pushes on `0xBCA72135`, `DestroySession` returns NoData, methods 4/5/6 added, listener hash out of the "v1 not implemented" arm. Migration 0027 verified against a live Postgres 16; 108 tests |
+| `999accb` | C1/C2/C3: v1 AccountService 45/46 (1.14.4+, `AccountInfo` populated from the account row), `GetGameTimeRemainingInfoResponse`/`GetGameSessionInfoResponse` wrapper fixes (pre-C1 shapes matched no descriptor), methods 15/35/37/44 explicit, v1/v2 name collisions resolved by convention (`AccountInfoV2`/`CAISV2` for v2, plain names for v1), Resources `GetTitleIcons` empty response, auth-removal benign note in `bgs-protocol-versions.md`; 112 tests |
 
 The December fixes are descriptor-verified and unit-tested, not
 capture-verified; the v2 paths remain unverified against a real client.
@@ -429,42 +431,60 @@ cleanly destroys it. **Pending** — D2 step 5 (live capture rig).
 
 ### C1. AccountService 45/46 (1.14.4+)
 
+**Status (2026-12-26): landed** (`999accb`), including the wrapper-shape
+fixes. Open capture question: whether the client treats an unset
+`restriction_info` (method 46) as "no restrictions".
+
 `GetAccountInfo` (45) and `GetAccountPlatformRestrictions` (46) exist in
 1.14.4 and the later v1 builds (descriptor-verified in 1.15.0–1.15.3,
 1.15.8, 3.4.3, 4.4.2, 5.5.3); 1.13.2-1.14.3 do not have them. Tavern's
-handler falls through to "unknown" and returns an empty response. Add both
-method IDs and handlers using the 1.14.4/51829 descriptor shapes
+handler fell through to "unknown" and returned an empty response. Both
+method IDs and handlers are in, using the 1.14.4/51829 descriptor shapes
 (`GetAccountInfoRequest { account_id = 1 }`,
 `GetAccountInfoResponse { account_info = 1 }`,
 `GetAccountPlatformRestrictionsRequest { account_id = 1 }`,
 `GetAccountPlatformRestrictionsResponse { restriction_info = 1 }`).
 
-Also fix the v1 AccountService wrapper shapes that the 1.13.2+ client calls:
+Also fixed the v1 AccountService wrapper shapes that the 1.13.2+ client
+calls:
 
-- `GetGameTimeRemainingInfoResponse` field 1 is a `GameTimeRemainingInfo`
-  message (`minutes_remaining = 1`, `parental_daily_minutes_remaining = 2`,
+- ~~`GetGameTimeRemainingInfoResponse` field 1 is a
+  `GameTimeRemainingInfo` message (`minutes_remaining = 1`,
+  `parental_daily_minutes_remaining = 2`,
   `parental_weekly_minutes_remaining = 3`), not scalar fields at the top
-  level.
-- `GetGameSessionInfoResponse` is `{ session_info = 2: GameSessionInfo }`;
-  the handler currently sends `GameSessionInfo` directly.
-- Add `GetGameSessionInfo` response wrapper and the missing v1 methods 15
-  (`IsIgrAddress`) and 35/37/44 behavior where the client expects real data
-  or a valid empty response.
+  level.~~ **Landed 2026-12-26** (1.13.2 and 1.14.4 descriptors agree).
+- ~~`GetGameSessionInfoResponse` is `{ session_info = 2: GameSessionInfo
+  }`; the handler currently sends `GameSessionInfo` directly.~~ **Landed
+  2026-12-26**: the wrapper is in, `GameSessionInfo` carries the real
+  descriptor shape (1.13.2 fields 3-9, 1.14.4 adds platform_id/igr_paid),
+  and the fabricated `session_count` is gone. Tavern has no session-data
+  source, so the info is present but empty.
+- ~~Add `GetGameSessionInfo` response wrapper and the missing v1 methods
+  15 (`IsIgrAddress`) and 35/37/44 behavior where the client expects real
+  data or a valid empty response.~~ **Landed 2026-12-26**: 15 returns
+  NoData (1.13.2-1.14.3 only; dropped in 1.14.4); 35/37/44 are explicit
+  typed empty responses (no CAIS/authorized-data/signed-state source in
+  Tavern; 37/44 reuse the field-identical v2 messages).
 
 ### C2. Resources 2 GetTitleIcons (1.14.4+)
 
-`Resources` (`0xECBE75BA`) method 2 `GetTitleIcons` is unhandled; the service
-is logged as "known v1 service (not implemented)" and returns empty. Add the
-method constant and a response that serves an empty title-icon list (title
-content handles are optional if the realm list does not reference them).
+**Status (2026-12-26): landed** (`999accb`). `Resources` (`0xECBE75BA`)
+left the "known v1 service" arm; `GetTitleIcons` (2, 1.14.4+ — verified
+absent from 1.13.2/1.14.3) returns an empty title-icon list
+(`GetTitleIconsResponse { repeated title_icon_content_handles = 1 }`,
+`TitleIconContentHandle`/`ContentHandle` modeled from
+content_handle_types.proto). `GetContentHandle` (1) keeps the
+not-implemented behavior.
 
 ### C3. Auth method removals are benign (document only)
 
-1.14.4 drops `GenerateSSOToken` (5), so the session-restore handler is
-unreachable for that build; restore goes through
-Generate/VerifyWebCredentials (8/7). The same removals apply to 1.15.0-1.15.8
-and 3.4.3/4.4.2/5.5.3. No handler removal is needed; the handler simply
-never fires.
+**Status (2026-12-26): documented** (`999accb`).
+`docs/bgs-protocol-versions.md` now states that the 1.14.4+ removals
+need no handler removal — the arms simply never fire — and that session
+restore moves to VerifyWebCredentials (7)/GenerateWebCredentials (8).
+Re-verified against the 1.15.8.64272, 3.4.3.53788, and 5.5.3.66290
+`authentication_service.proto` outputs (no GenerateSSOToken/ModuleNotify/
+SelectGameAccount_DEPRECATED).
 
 ### C4. WPP and management coordination
 
