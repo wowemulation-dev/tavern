@@ -3688,16 +3688,46 @@ async fn handle_presence_service(
             } else {
                 BatchSubscribeRequest::default()
             };
-            let mut entry = state
-                .presence_subscriptions
-                .entry(session.id.clone())
-                .or_default();
-            for id in req.account_ids {
-                if !entry.contains(&id) {
-                    entry.push(id);
+            {
+                let mut entry = state
+                    .presence_subscriptions
+                    .entry(session.id.clone())
+                    .or_default();
+                for id in &req.account_ids {
+                    if !entry.contains(id) {
+                        entry.push(*id);
+                    }
                 }
             }
-            Ok(vec![serialize_frame(&resp_header, None)?])
+            // BatchSubscribe returns NoData. The initial presence state for
+            // the requested accounts arrives through OnPresenceStateUpdated
+            // (management presence-service-stubs.md: SendBatch -> handle
+            // OnPresenceStateUpdated by storing state).
+            let mut states = Vec::new();
+            for id in &req.account_ids {
+                let mut fields: Vec<PresenceField> = state
+                    .presence_state
+                    .get(id)
+                    .map(|m| m.iter().map(|r| r.value().clone()).collect())
+                    .unwrap_or_default();
+                if fields.is_empty() {
+                    continue;
+                }
+                fields.sort_by_key(|f| f.key.as_ref().map(presence_key_tuple));
+                states.push(presence_field_state(*id, fields));
+            }
+            let mut frames = vec![serialize_frame(&resp_header, None)?];
+            if !states.is_empty() {
+                let note = PresenceStateUpdatedNotification {
+                    subscriber_id: session._account_id,
+                    states,
+                };
+                frames.push(presence_listener_frame(
+                    method_id::presence_listener::ON_PRESENCE_STATE_UPDATED,
+                    &note,
+                )?);
+            }
+            Ok(frames)
         }
         method_id::presence::BATCH_UNSUBSCRIBE => {
             let req = if let Some(b) = body {
@@ -9081,16 +9111,36 @@ async fn handle_presence_v1_service(
             } else {
                 BatchSubscribeRequestV2::default()
             };
+            let mut seen = Vec::new();
+            let mut states = Vec::new();
             for entity in &req.entity_id {
                 presence_v1_add_subscription(state, &session.id, account_id, entity.low);
+                if !seen.contains(&entity.low) {
+                    seen.push(entity.low);
+                    states.push(presence_v1_snapshot(state, entity));
+                }
             }
             let resp = BatchSubscribeResponse {
                 subscribe_failed: Vec::new(),
             };
-            Ok(vec![serialize_frame(
-                &resp_header,
-                Some(&resp.encode_to_vec()),
-            )?])
+            // The batch response carries only failures. Initial state for
+            // each batch-subscribed entity comes through OnSubscribe, same
+            // as SubscribeNotification (7).
+            let mut frames = vec![serialize_frame(&resp_header, Some(&resp.encode_to_vec()))?];
+            if !states.is_empty() {
+                let note = SubscribeNotification {
+                    subscriber_id: Some(AccountId {
+                        id: account_id as u32,
+                    }),
+                    state: states,
+                    subscriber_program: None,
+                };
+                frames.push(presence_v1_listener_frame(
+                    method_id::presence_listener_v1::ON_SUBSCRIBE,
+                    &note,
+                )?);
+            }
+            Ok(frames)
         }
         method_id::presence_v1::BATCH_UNSUBSCRIBE => {
             let req = if let Some(b) = body {
@@ -10910,6 +10960,72 @@ mod tests {
         assert_eq!(note.states[0].fields.len(), 1);
     }
 
+    /// PresenceService v2: BatchSubscribe returns NoData plus an initial
+    /// OnPresenceStateUpdated snapshot for subscribed accounts that have
+    /// stored fields. Accounts with no fields are omitted.
+    #[tokio::test]
+    async fn presence_batch_subscribe_pushes_initial_state() {
+        let state = session_test_state();
+        let mut publisher = BgsSession::new("sess-1".to_string(), Transport::Tcp);
+        publisher._account_id = Some(42);
+        let mut subscriber = BgsSession::new("sess-2".to_string(), Transport::Tcp);
+        subscriber._account_id = Some(7);
+        state.active_accounts.insert(42, "sess-1".to_string());
+        state.active_accounts.insert(7, "sess-2".to_string());
+
+        let update = UpdateRequest {
+            updates: vec![PresenceFieldUpdate {
+                key: Some(key(0, 0)),
+                value: Some(VariantV2 {
+                    r#type: Some(variant_v2::Type::UintValue(1)),
+                }),
+                delete: None,
+            }],
+        };
+        handle_presence_service(
+            &state,
+            &mut publisher,
+            &presence_header(method_id::presence::UPDATE),
+            method_id::presence::UPDATE,
+            Some(&update.encode_to_vec()),
+        )
+        .await
+        .unwrap();
+
+        let subscribe = BatchSubscribeRequest {
+            account_ids: vec![42, 99],
+        };
+        let frames = handle_presence_service(
+            &state,
+            &mut subscriber,
+            &presence_header(method_id::presence::BATCH_SUBSCRIBE),
+            method_id::presence::BATCH_SUBSCRIBE,
+            Some(&subscribe.encode_to_vec()),
+        )
+        .await
+        .unwrap();
+        assert_eq!(frames.len(), 2);
+        let mut buf = BytesMut::from(frames[0].as_ref());
+        let parsed = parse_frame(&mut buf).unwrap().unwrap();
+        assert_eq!(parsed.header.is_response, Some(true));
+
+        let mut buf = BytesMut::from(frames[1].as_ref());
+        let parsed = parse_frame(&mut buf).unwrap().unwrap();
+        assert_eq!(
+            parsed.header.service_hash,
+            Some(service_hash::PRESENCE_LISTENER_V2)
+        );
+        assert_eq!(
+            parsed.header.method_id,
+            Some(method_id::presence_listener::ON_PRESENCE_STATE_UPDATED)
+        );
+        let note = PresenceStateUpdatedNotification::decode(parsed.body.unwrap()).unwrap();
+        assert_eq!(note.subscriber_id, Some(7));
+        assert_eq!(note.states.len(), 1);
+        assert_eq!(note.states[0].account_id, Some(42));
+        assert_eq!(note.states[0].fields.len(), 1);
+    }
+
     fn friends_header(method: u32) -> Header {
         Header {
             service_id: 1,
@@ -12605,11 +12721,27 @@ mod tests {
         )
         .await
         .unwrap();
+        assert_eq!(frames.len(), 2);
         let mut buf = BytesMut::from(frames[0].as_ref());
         let parsed = parse_frame(&mut buf).unwrap().unwrap();
         let resp =
             BatchSubscribeResponse::decode(parsed.body.unwrap_or_default()).unwrap_or_default();
         assert!(resp.subscribe_failed.is_empty());
+        // The batch subscribe also returns the initial OnSubscribe snapshot.
+        let mut buf = BytesMut::from(frames[1].as_ref());
+        let parsed = parse_frame(&mut buf).unwrap().unwrap();
+        assert_eq!(
+            parsed.header.method_id,
+            Some(method_id::presence_listener_v1::ON_SUBSCRIBE)
+        );
+        let snap = SubscribeNotification::decode(parsed.body.unwrap()).unwrap();
+        assert_eq!(snap.subscriber_id.unwrap().id, 7);
+        assert_eq!(snap.state.len(), 1);
+        assert_eq!(snap.state[0].entity_id.unwrap().low, 42);
+        assert_eq!(
+            snap.state[0].field_operation[0].field.value.uint_value,
+            Some(5)
+        );
 
         let req = UpdateRequestV2 {
             entity_id: account_entity_id(42),

@@ -315,5 +315,6 @@ BGS constants.
 
 Verifier state: 35 descriptor builds, 779 Tavern messages, 779 exact matches
 (0 non-exact), 650/650 message coverage, 50/50 services dispatched, 0
-failures. `cargo nextest` count is 142 (including the negative-binding
-assertions and G0-hash test).
+failures. `cargo nextest` count is 144 (including the negative-binding
+assertions, G0-hash test, shared friends graph test, and presence
+BatchSubscribe initial-snapshot tests).

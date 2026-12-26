@@ -813,8 +813,10 @@ in `docs/bgs-service-map.md`. Suggested order:
    20 presence.v2 messages + 2 enums in `bgs.proto`; `PresenceService`
    handlers (BatchSubscribe 3, BatchUnsubscribe 4, Query 5, Update 6) with
    in-memory per-account field storage plus subscriber push
-   (`OnPresenceStateUpdated` on `0xF4729709` method 1); tests; verifier
-   covers the new constants.
+   (`OnPresenceStateUpdated` on `0xF4729709` method 1); BatchSubscribe now
+   returns the initial `OnPresenceStateUpdated` snapshot for subscribed
+   accounts with stored fields (no notification when none have state);
+   tests; verifier covers the new constants.
 2. ~~Friends v1 (G0-G3) and v2 (G4-G6), `FriendsNotify`/`FriendsListener`.~~
    **Friends v2 landed 2026-12-26**: 51 friends.v2 messages + FriendLevel
    enum; `FriendsService` handlers 1-18 (invitations, friends, state,
@@ -884,11 +886,11 @@ in `docs/bgs-service-map.md`. Suggested order:
    suffixes V2/V4, listener SubscribeNotification/StateChangedNotification);
    PresenceService handlers 1/2/3/4/5/7/8/9 (Ownership 5 acknowledges with
    no arbitration; SubscribeNotification 7 treated as subscribe + snapshot;
-   BatchSubscribe 8 registers all entities and reports no failures) with
+   BatchSubscribe 8 registers all entities, reports no failures, and
+   returns one OnSubscribe snapshot covering every requested entity) with
    in-memory per-entity fields and per-session subscriptions;
    PresenceListener pushes OnSubscribe 1 and OnStateChanged 2 on
-   `0x890AB85F`. Open questions: BatchSubscribe does not push OnSubscribe;
-   `subscriber_program` stays unset.
+   `0x890AB85F`. Open questions: `subscriber_program` stays unset.
    **Diag, Publication, Voice landed 2026-12-26**: 17 messages and
    VoiceJoinType/VoiceMuteReason/VoiceProviderVersion enums (QueryRequest/
    QueryResponse suffixed V3 for diag, FilterV2/SubscribeResultV2 for
@@ -1032,7 +1034,7 @@ Ribbit/TACT/CDN stays in cascette-rs — this plan does not duplicate it.
   0 failures).
 - Unit tests per handler; synthetic client flows for each new service;
   descriptor-shape tests matching this plan's generation matrix.
-  **Status:** 141 tests pass across the workspace (handler flows for every
+  **Status:** 144 tests pass across the workspace (handler flows for every
   service area, BGS frame/descriptor shape tests, endpoint inventory tests).
   **§E7:** the verifier carries a manual binary-only-service table for the
   four service-only proto declarations that descriptors cannot prove
