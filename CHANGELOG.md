@@ -5,6 +5,43 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2026-12-26] — Synthetic v2 Load-Test Client (PLAN §D1)
+
+### Added
+
+- `bgs-client.py` v2 flows, all live-verified against the local stack:
+  `v2logon` (LogonRequestV2 → OnExternalChallenge → mirrored web-login
+  leg with LEGAL/AUTHENTICATOR/DONE handling → VerifyAuthToken →
+  OnLogonComplete, then the v2 AccountService queries 101/108/201),
+  `v2full` (GenerateAuthToken + cached-token re-logon on a second
+  connection), `desktop` (CreateSession/DestroySession with the
+  `OnSessionCreated`/`OnSessionDestroyed` pushes), and `desktoprestore`
+  (RestoreSession with the key issued in `OnSessionCreated`).
+- `bgs_pb2.py` regenerated from the current proto; `uv.lock` protobuf
+  runtime 7.35.1 → 7.37.1 (protoc 37.1 gencode requires it).
+
+### Changed
+
+- The v1 `restore` flow is dropped: it sent a `SessionId` body to the
+  dead `0x7E9859A3` hash and no v1 client has a session service. Session
+  restore is a desktop operation; `desktoprestore` exercises the real
+  bna 2.50.6 shape instead. The `character` flow now runs its realm
+  commands on the authenticated connection (as the real 1.13.2 client
+  does) instead of a post-restore reconnect.
+- The v2 collect loops abort on a non-zero response status instead of
+  waiting 30s for a push the failure path never sends.
+
+### Fixed
+
+- `complete_authentication` now loads the account battle tag: the
+  LogonRecord, both AccountInfo responses, and the persisted
+  `bgs_sessions` row all read `session.battle_tag`, and only the restore
+  path set it — fresh logons carried an empty battle tag everywhere.
+- `complete_authentication` now persists the v2 restorable session row.
+  The `bgs_sessions` insert lived only in the v1 GenerateSSOToken path,
+  so `find_valid_by_session_key` had nothing to find and desktop restore
+  always failed with "invalid or expired session key".
+
 ## [2026-12-26] — v1 AccountService 45/46 and Wrapper Fixes (PLAN §C1-§C3)
 
 ### Added

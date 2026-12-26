@@ -342,15 +342,17 @@ python3 dev/srp_auth_client.py --server http://127.0.0.1:8080 \
 
 ### 6.2 BGS transport (load-test clients)
 
-The load-test client currently exercises the v1 game-client dialect
-(1.13.2 live-verified). v2 game-client and desktop flows are tracked in
-[`PLAN.md`](../PLAN.md) §D1.
+The load-test client exercises both dialects: the v1 game-client line
+(1.13.2 live-verified) and the v2 paths (challenge/cached logon, the v2
+AccountService queries, and the desktop SessionService flows). The v2
+browser leg is mirrored from Tavern's own account-server implementation —
+the real-client challenge URL format stays capture-unverified (PLAN §A2).
 
-**Known-broken**: the `restore` flow sends a v1 `SessionId` body to hash
-`0x7E9859A3` — a descriptor name no examined client uses. It matches
-neither the 1.13.2 client (no session service descriptor) nor the bna
-desktop `RestoreSessionRequest`. Rebuild it against the real dialect
-shape or drop it (PLAN §D1); until then, skip `--flow restore`.
+The old `restore` flow is gone: it sent a v1 `SessionId` body to hash
+`0x7E9859A3`, a descriptor name no examined client uses. Session restore
+is a desktop-dialect operation; the `desktoprestore` flow exercises the
+real `RestoreSessionRequest` (bna 2.50.6) against the session key issued
+in `OnSessionCreated`.
 
 All under `load-test/`, run via `uv`:
 
@@ -364,15 +366,31 @@ uv run python bgs-client.py --flow logon
 # Tickets are single-use — mint a fresh one per run.
 uv run python bgs-client.py --flow full --ticket "$(bash ../dev/ticket.sh 1001)"
 
-# Restore a session with a prior SSO token
-uv run python bgs-client.py --flow restore --sso-id <HEX>
-
 # Character flow: full auth + realm list + character list
 # The client replays the real login gate: GetAccountState (30) +
 # GetGameAccountState (31) for the selected game account. The real
 # 1.13.2 client never sends SelectGameAccount — selection is local and
 # the realm join carries it.
 uv run python bgs-client.py --flow character --ticket "$(bash ../dev/ticket.sh 1001)"
+
+# v2 challenge logon: LogonRequestV2 -> OnExternalChallenge -> web login
+# (the client POSTs the challenge URL and handles LEGAL/AUTHENTICATOR/
+# DONE) -> VerifyAuthToken -> OnLogonComplete, then the v2 AccountService
+# queries (GetAccountInfo 101, GetGameAccountLinks 108, GetGameAccountInfo
+# 201). Uses email+password, not a ticket.
+uv run python bgs-client.py --flow v2logon -e test@example.com -p password
+
+# v2 full: v2logon + GenerateAuthToken + a cached-token re-logon on a
+# second connection (no challenge; the cached token completes logon).
+uv run python bgs-client.py --flow v2full -e test@example.com -p password
+
+# Desktop: v2 logon + CreateSession/OnSessionCreated + DestroySession/
+# OnSessionDestroyed.
+uv run python bgs-client.py --flow desktop -e test@example.com -p password
+
+# Desktop restore: desktop setup + cached re-logon + RestoreSession with
+# the session key issued in OnSessionCreated (bna 2.50.6 shape).
+uv run python bgs-client.py --flow desktoprestore -e test@example.com -p password
 
 # Queue test: restart bgs-server with MAX_BGS_LOGINS=1, then
 # run 3 clients with the first holding the slot for 3s
@@ -451,12 +469,16 @@ What is testable today, and how:
   `f` after a completed web login means the token never rode a path
   that binds it — check which login path completed (PLAN §A2 lists the
   bound and unbound paths).
-- **Synthetic v2 client**: gap — `bgs-client.py` is v1-only (PLAN §D1).
-  Until it grows v2 flows, v2 e2e verification is manual (the psql
-  recipe above) or real-client ([`client-testing.md`](client-testing.md)
-  §9).
-- **Desktop session flows (PLAN §B)**: not implemented; nothing to test
-  yet.
+- **Synthetic v2 client**: landed — `bgs-client.py` grew the `v2logon`
+  and `v2full` flows (challenge logon with the mirrored web-login leg,
+  the v2 AccountService queries, and the cached-token re-logon).
+  Live-verified against the local stack 2026-12-26. The psql recipe
+  above remains for inspecting token rows directly.
+- **Desktop session flows (PLAN §B)**: landed — the `desktop` and
+  `desktoprestore` flows drive CreateSession/RestoreSession/DestroySession
+  with the `OnSessionCreated`/`OnSessionDestroyed` pushes, live-verified
+  2026-12-26. The bna 2.50.6 real-client acceptance run remains (PLAN
+  §D2 step 5, capture postponed).
 
 ## 7. Containerized Run
 

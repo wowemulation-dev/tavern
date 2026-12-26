@@ -40,11 +40,11 @@ GetAuthorizedData` (99) and friends labels compared with 1.15.9; build
 | `01d6af9` | GameUtilities dispatch keyed on `(service_hash, method_id)` |
 | `e2379bb` | v2 auth token read from `authToken` query param and bound at web login (direct `/client/login/external` path only) |
 
-The v2 implementation is **not live-verified** against a real client, and
-no load-test client covers the v2 paths yet (Rust unit tests do — 112
-tests including frame shapes, realm tuples, token wire encodings, desktop
-session flows, and the v1 wrapper shapes). The structural gaps found in
-the 2026-12-26 review (§A-§C) have landed; what remains is
+The v2 implementation is **not live-verified** against a real client, but
+the synthetic load-test client now covers the v2 paths end to end (112
+Rust unit tests plus the `v2logon`/`v2full`/`desktop`/`desktoprestore`
+flows, live-verified against the local stack 2026-12-26). The structural
+gaps found in the 2026-12-26 review (§A-§C) have landed; what remains is
 capture-dependent detail (§A1 token format, §A2 challenge URL, §A3 queue
 admission, §D live captures — postponed) and §C4 (WPP/management
 coordination — the WowPacketParser repo is not on this machine).
@@ -62,6 +62,8 @@ coordination — the WowPacketParser repo is not on this machine).
 | `26d80a5` | B1/B2: desktop SessionService rebuilt on the bna 2.50.6 schemas (tavern-invented messages deleted), restore by session key (new `bgs_sessions::find_valid_by_session_key` + `.sqlx` cache), `OnSessionCreated`/`OnSessionDestroyed` pushes on `0xBCA72135`, `DestroySession` returns NoData, methods 4/5/6 added, listener hash out of the "v1 not implemented" arm. Migration 0027 verified against a live Postgres 16; 108 tests |
 | `999accb` | C1/C2/C3: v1 AccountService 45/46 (1.14.4+, `AccountInfo` populated from the account row), `GetGameTimeRemainingInfoResponse`/`GetGameSessionInfoResponse` wrapper fixes (pre-C1 shapes matched no descriptor), methods 15/35/37/44 explicit, v1/v2 name collisions resolved by convention (`AccountInfoV2`/`CAISV2` for v2, plain names for v1), Resources `GetTitleIcons` empty response, auth-removal benign note in `bgs-protocol-versions.md`; 112 tests |
 | — | 71619 descriptor extraction (no code change): `protobuf_decompiler` ran against the live Forever binary — 137 protos, every v2 file tavern implements byte-identical to 70245 modulo header, all eleven service hashes recompute from the embedded descriptor names, no session service and no v1 account/auth surface. Closes the last §A item |
+| `dbb07de` | D1 server fixes surfaced by the synthetic client: `complete_authentication` loads the account battle tag (LogonRecord/AccountInfo/bgs_sessions row all read `session.battle_tag`, and only the restore path set it) and persists the v2 restorable session row — the `bgs_sessions` insert previously lived only in the v1 GenerateSSOToken path, so `find_valid_by_session_key` had nothing to find and desktop restore always failed |
+| `291290c` | D1 load-test client: `bgs_pb2.py` regenerated (protobuf runtime 7.37.1), new flows `v2logon`/`v2full`/`desktop`/`desktoprestore` (challenge logon with the mirrored web-login leg, cached re-logon, SessionService + listener pushes, restore by issued key); broken v1 `restore` flow dropped — no v1 client has a session service |
 
 The December fixes are descriptor-verified and unit-tested, not
 capture-verified; the v2 paths remain unverified against a real client.
@@ -529,17 +531,26 @@ SelectGameAccount_DEPRECATED).
   `LogonCompleteNotification`/`LogonRecord`, `ProcessTask`, v2 queue
   notifications, and v2 AccountService methods. Landed so far: queue
   notification frame shapes, `ProcessTask` payload extraction, realm
-  tuples, social hashes (`315a34c`). The token-flow tests are DB-dependent
-  — they need either a testcontainers-style Postgres or the synthetic v2
-  client below; the manual psql recipe is in `docs/testing.md` §6.5.
-- Extend `load-test/bgs-client.py` with v2 game-client and desktop flows.
-  The load-test client is still v1-only and its restore flow sends a v1
-  `SessionId` body to the removed `0x7E9859A3` hash. That matches neither the
-  1.13.2 client (no session service descriptor) nor the bna desktop
-  `RestoreSessionRequest` `{identity, session_key, options, state_options}`
-  under `SESSION_SERVICE_V2` (`0x7B37D770`). Rebuild restore against the
-  actual dialect shape (or drop it if no client exercises it) and add the v2
-  listener/methods.
+  tuples, social hashes (`315a34c`), plus the wrapper/oneof/wire tests
+  from the C and B chunks. The token-flow tests are DB-dependent — the
+  synthetic v2 client below now covers them end to end (challenge,
+  cached re-logon, desktop session); the manual psql recipe stays in
+  `docs/testing.md` §6.5.
+- ~~Extend `load-test/bgs-client.py` with v2 game-client and desktop
+  flows.~~ **Done 2026-12-26**: `bgs_pb2.py` regenerated from the current
+  proto (protobuf runtime 7.37.1 in `uv.lock`); new flows `v2logon`
+  (challenge logon with the mirrored web-login leg + v2 AccountService
+  queries), `v2full` (GenerateAuthToken + cached re-logon), `desktop`
+  (CreateSession/DestroySession with the listener pushes), and
+  `desktoprestore` (RestoreSession with the issued key). The broken v1
+  `restore` flow is dropped — no v1 client has a session service; restore
+  is a desktop operation and `desktoprestore` exercises the real bna
+  shape. All four flows live-verified against the local stack, which
+  also surfaced two server fixes: `complete_authentication` now loads
+  the account battle tag and persists the v2 restorable session row
+  (the `bgs_sessions` insert previously lived only in the v1
+  GenerateSSOToken path, so `find_valid_by_session_key` had nothing to
+  find).
 - ~~Extend `docs/testing.md` and `docs/client-testing.md` with the v2 flow
   assertions and the capture checklist.~~ **Done 2026-12-26**: testing.md
   gained a test-layers index, §6.5 v2 coverage (incl. the manual token
