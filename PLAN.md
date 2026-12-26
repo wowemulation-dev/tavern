@@ -587,15 +587,23 @@ SelectGameAccount_DEPRECATED).
   (three uint32 + one bit reads) is 71619 index `0x70` matching 70245
   (V12_1_7 has `0x71`), while `SMSG_RAID_DIFFICULTY_SET` (uint32 +
   uint16 reads) is 71619 index `0x259` (70245 `0x257`, V12_1_7 `0x25b`),
-  and V12_1_7 only matches 97/720 70245 indices. **Still open:** the
-  ~1711 non-0x46 entries
+  and V12_1_7 only matches 97/720 70245 indices.
+  The 71619 binary has 25 SMSG dispatch switches totaling 1675 slots at
+  channels `47,48,4b,4c,4d,4e,4f,51,53,55,56,57,58,59,5a,5b,5c,60,61,62,
+  65,66,67,69,6a` (table/switch evidence recorded by the extraction
+  above); the `V1_60_1_69876` guessed non-0x46 channels include 10 not
+  present in 71619 (`46,4a,50,52,54,5d,5f,64,68,6b`) and omit 9 present
+  (`48,4e,4f,51,53,5c,62,67,6a`), and the current 71619 mapping
+  (`V1_60_1_70245`) has only channel `0x46` SMSG entries plus an empty
+  CMSG table. **Still open:** the ~1711 non-0x46 entries
   (CMSG 0x3E/0x3F/0x42/0x44/0x2D/0x2F, SMSG 0x4C/0x52/0x5F/0x65/0x66/
-  0x68) have no RE coverage — channel structure matches the v2 generation
-  (1.15.9) but only ~19% value overlap — and the `V12_0_0_65390` handler
-  fallback is unverified at the handler level (the RE case→builder map is
-  the material for that check). Boundaries recorded in the module header
-  comment (WPP `8380f1b6f`) and the 70245 index cross-check note
-  (management, local-only); WPP working-tree edits stay uncommitted.
+  0x68) have no RE coverage, the 71619 name mapping requires a
+  read-sequence/builder naming pass (the RE case→builder map is the
+  material; both 70245 and V12_1_7 orderings are wrong), and the
+  `V12_0_0_65390` handler fallback is unverified at the handler level.
+  Boundaries recorded in the module header comment (WPP `8380f1b6f`) and
+  the 70245 index cross-check note (management, local-only); WPP
+  working-tree edits stay uncommitted.
 - ~~Dedicated `V1_14_2_42597` and `V1_14_3_49821` modules are still needed.~~
   **Done**: both modules exist and are wired (`9d696369d` binary-verified
   42597 table, `4c22275f1` binary-aligned 49821 table); the plan item was
