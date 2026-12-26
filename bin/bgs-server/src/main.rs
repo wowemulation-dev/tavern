@@ -24,30 +24,35 @@ use tavern_bgs::frame::{parse_frame, serialize_frame};
 use tavern_bgs::method_id;
 use tavern_bgs::service_hash;
 use tavern_bgs::{
-    AcceptInvitationRequestV2, AccountLevelInfo, AccountState, AttributeV2, BatchSubscribeRequest,
-    BatchUnsubscribeRequest, ConnectRequest, ConnectResponse, CreateLabelRequest,
-    CreateLabelResponse, CreateSessionRequest, CreateSessionResponse, DestroySessionRequest,
-    DisconnectNotification, ExternalChallengeNotification, FriendAddedNotification,
-    FriendOfFriendV2, FriendRemovedNotification, FriendStateAssignment, FriendV2,
+    AcceptInvitationRequest, AcceptInvitationRequestV2, AccountLevelInfo, AccountState,
+    AttributeV2, BatchSubscribeRequest, BatchUnsubscribeRequest, ConnectRequest, ConnectResponse,
+    CreateFriendshipRequest, CreateLabelRequest, CreateLabelResponse, CreateSessionRequest,
+    CreateSessionResponse, DeclineInvitationRequest, DestroySessionRequest, DisconnectNotification,
+    EntityId, ExternalChallengeNotification, Friend, FriendAddedNotification, FriendNotification,
+    FriendOfFriend, FriendOfFriendV2, FriendRemovedNotification, FriendStateAssignment, FriendV2,
     GameAccountHandle, GameAccountHandleV2, GameAccountList, GameAccountState, GameLevelInfo,
     GameSessionInfo, GameStatus, GameTimeInfo, GenerateAuthTokenResponse, GetAccountStateResponse,
-    GetFriendsResponse, GetGameAccountStateResponse, GetGameSessionInfoResponse,
-    GetGameTimeRemainingInfoResponse, GetLabelsResponse, GetLicensesResponse,
-    GetReceivedInvitationsResponse, GetSentInvitationsResponse, Header, IgnoreInvitationRequestV2,
+    GetFriendListRequest, GetFriendListResponse, GetFriendsResponse, GetGameAccountStateResponse,
+    GetGameSessionInfoResponse, GetGameTimeRemainingInfoResponse, GetLabelsResponse,
+    GetLicensesResponse, GetReceivedInvitationsResponse, GetSentInvitationsResponse, Header,
+    Identity, IgnoreInvitationRequest, IgnoreInvitationRequestV2, InvitationNotification,
     IsFriendRequest, IsFriendResponse, Label, LabelAssignment, LabelCreatedNotification,
     LabelRemovedNotification, LabelUpdatedNotification, LogonCompleteNotification,
     LogonQueueUpdateRequest, LogonRecord, LogonRequest, LogonRequestV2, LogonResult, PresenceField,
     PresenceFieldKey, PresenceFieldState, PresenceStateUpdatedNotification, ProcessId,
-    QueryRequest, QueryResponse, ReceivedInvitationAddedNotificationV2,
-    ReceivedInvitationRemovedNotificationV2, ReceivedInvitationV2, RemoveFriendRequestV2,
-    RemoveLabelRequest, RemovedFriendAssignment, RemovedInvitationAssignment, RenameLabelRequest,
-    ResolveAccountResponse, RestoreSessionRequest, RestoreSessionResponse,
-    RevokeInvitationRequestV2, SendInvitationRequestV2, SendInvitationTarget,
-    SentInvitationAddedNotificationV2, SentInvitationRemovedNotificationV2, SentInvitationV2,
+    QueryRequest, QueryResponse, ReceivedInvitation, ReceivedInvitationAddedNotificationV2,
+    ReceivedInvitationRemovedNotificationV2, ReceivedInvitationV2, RemoveFriendRequest,
+    RemoveFriendRequestV2, RemoveLabelRequest, RemovedFriendAssignment,
+    RemovedInvitationAssignment, RenameLabelRequest, ResolveAccountResponse, RestoreSessionRequest,
+    RestoreSessionResponse, RevokeInvitationRequest, RevokeInvitationRequestV2,
+    SendInvitationRequest, SendInvitationRequestV2, SendInvitationTarget, SentInvitation,
+    SentInvitationAddedNotification, SentInvitationAddedNotificationV2,
+    SentInvitationRemovedNotification, SentInvitationRemovedNotificationV2, SentInvitationV2,
     SessionCreatedNotification, SessionDestroyedNotification, SessionId, SessionKey,
-    SessionVariables, TitleTag, UpdateFriendStateNotificationV2, UpdateFriendStateRequestV2,
+    SessionVariables, SubscribeResponse, TitleTag, UpdateFriendStateNotification,
+    UpdateFriendStateNotificationV2, UpdateFriendStateRequest, UpdateFriendStateRequestV2,
     UpdateRequest, UserDescriptionV2, VerifyAuthTokenRequest, VerifyWebCredentialsRequest,
-    ViewFriendsRequestV2, ViewFriendsResponseV2,
+    ViewFriendsRequest, ViewFriendsRequestV2, ViewFriendsResponse, ViewFriendsResponseV2,
 };
 use tokio::net::TcpListener;
 use tracing::{info, warn};
@@ -185,6 +190,25 @@ pub struct FriendInvitationRecord {
     pub inviter_full_name: Option<String>,
 }
 
+/// Friends v1 invitation record (in-memory).
+///
+/// `SendInvitationRequest.params` carries only `InvitationParams`
+/// (message/expiration). Role and attributes travel in the client's
+/// proto2 extension (`FriendInvitationParams`, field 103); prost has no
+/// proto2 extensions, so those stay empty for v1 invitations.
+#[derive(Debug, Clone)]
+pub struct FriendInvitationRecordV1 {
+    pub id: u64,
+    pub from: u64,
+    pub to: u64,
+    pub inviter_name: Option<String>,
+    pub invitee_name: Option<String>,
+    pub invitation_message: Option<String>,
+    pub creation_time: u64,
+    pub expiration_time: Option<u64>,
+    pub program: u32,
+}
+
 /// Shared BGS server state.
 /// An entry in the login queue.
 pub struct QueueEntry {
@@ -226,6 +250,14 @@ pub struct BgsState {
     pub next_friend_invitation_id: std::sync::atomic::AtomicU64,
     /// Next Friends v2 label id.
     pub next_friend_label_id: std::sync::atomic::AtomicU64,
+    /// Friends v1: account id → friend account id → Friend (per-account view).
+    pub friends_v1: dashmap::DashMap<u64, dashmap::DashMap<u64, Friend>>,
+    /// Friends v1 invitations by id.
+    pub friend_invitations_v1: dashmap::DashMap<u64, FriendInvitationRecordV1>,
+    /// Sessions subscribed to FriendsNotify notifications.
+    pub friends_v1_subscriptions: dashmap::DashMap<String, ()>,
+    /// Next Friends v1 invitation id.
+    pub next_friend_v1_invitation_id: std::sync::atomic::AtomicU64,
     /// World-server address handed to clients via `Param_ServerAddresses`
     /// in the `Command_RealmJoinRequest_v1` response (env `REALM_ADDRESS`,
     /// `REALM_PORT`). The realm server itself is an external integration;
@@ -458,8 +490,6 @@ pub async fn dispatch_frame(
         // UnregisterUtilities(12).
         service_hash::USER_MANAGER_SERVICE_V1
         | service_hash::USER_MANAGER_NOTIFY_V1
-        | service_hash::FRIENDS_SERVICE_V1
-        | service_hash::FRIENDS_NOTIFY_V1
         | service_hash::PRESENCE_SERVICE_V1
         | service_hash::PRESENCE_LISTENER_V1
         | service_hash::REPORT_SERVICE_V1
@@ -479,6 +509,19 @@ pub async fn dispatch_frame(
         // Presence — v2 game client and desktop (G4-G6).
         service_hash::PRESENCE_SERVICE_V2 => {
             handle_presence_service(state, session, header, method_id, body).await
+        }
+        // Friends — v1 game client (G0-G3).
+        service_hash::FRIENDS_SERVICE_V1 => {
+            handle_friends_v1_service(state, session, header, method_id, body).await
+        }
+        // FriendsNotify — v1 push service (S→C only). Frames arriving on
+        // it are ignored.
+        service_hash::FRIENDS_NOTIFY_V1 => {
+            info!(
+                session_id = %session.id,
+                method_id, "FriendsNotify (S→C, ignoring)"
+            );
+            Ok(Vec::new())
         }
         // Friends — v2 game client and desktop (G4-G6).
         service_hash::FRIENDS_SERVICE_V2 => {
@@ -2887,6 +2930,10 @@ fn main() -> anyhow::Result<()> {
                 friends_subscriptions: dashmap::DashMap::new(),
                 next_friend_invitation_id: std::sync::atomic::AtomicU64::new(1),
                 next_friend_label_id: std::sync::atomic::AtomicU64::new(1),
+                friends_v1: dashmap::DashMap::new(),
+                friend_invitations_v1: dashmap::DashMap::new(),
+                friends_v1_subscriptions: dashmap::DashMap::new(),
+                next_friend_v1_invitation_id: std::sync::atomic::AtomicU64::new(1),
                 realm_ip: std::env::var("REALM_ADDRESS")
                     .unwrap_or_else(|_| "127.0.0.1".to_string()),
                 realm_port: std::env::var("REALM_PORT")
@@ -3999,12 +4046,650 @@ async fn handle_friends_service(
     }
 }
 
+// --- Friends v1 (v1 game client) ---
+
+/// Account-level EntityId: high = 0, low = account id. Game accounts use
+/// high = program id (`0x576f57` for WoW), low = game account id.
+fn account_entity_id(account_id: u64) -> EntityId {
+    EntityId {
+        high: 0,
+        low: account_id,
+    }
+}
+
+/// FriendsNotify push frame (`0x6F259A13`, S→C).
+fn friends_notify_v1_frame(method: u32, body: &impl prost::Message) -> anyhow::Result<Bytes> {
+    let hdr = Header {
+        service_id: 1,
+        method_id: Some(method),
+        token: 0,
+        service_hash: Some(service_hash::FRIENDS_NOTIFY_V1),
+        is_response: Some(false),
+        ..Default::default()
+    };
+    serialize_frame(&hdr, Some(&body.encode_to_vec())).map_err(Into::into)
+}
+
+/// Deliver a FriendsNotify notification to `target_account`'s active
+/// session when it subscribed (Subscribe, method 1). The caller's own
+/// session gets the frame in the returned list (works over TCP too);
+/// other sessions get it through their push channel.
+fn friends_notify_v1(
+    state: &BgsState,
+    caller_session_id: &str,
+    target_account: u64,
+    method: u32,
+    body: &impl prost::Message,
+) -> anyhow::Result<Vec<Bytes>> {
+    let mut frames = Vec::new();
+    let Some(session_id) = state
+        .active_accounts
+        .get(&target_account)
+        .map(|r| r.value().clone())
+    else {
+        return Ok(frames);
+    };
+    if !state
+        .friends_v1_subscriptions
+        .contains_key(session_id.as_str())
+    {
+        return Ok(frames);
+    }
+    let frame = friends_notify_v1_frame(method, body)?;
+    if session_id == caller_session_id {
+        frames.push(frame);
+    } else if let Some(tx) = state.push_channels.get(session_id.as_str()) {
+        let _ = tx.send(frame);
+    }
+    Ok(frames)
+}
+
+fn received_invitation_v1_view(rec: &FriendInvitationRecordV1) -> ReceivedInvitation {
+    ReceivedInvitation {
+        id: rec.id,
+        inviter_identity: Identity {
+            account_id: Some(account_entity_id(rec.from)),
+            game_account_id: None,
+        },
+        invitee_identity: Identity {
+            account_id: Some(account_entity_id(rec.to)),
+            game_account_id: None,
+        },
+        inviter_name: rec.inviter_name.clone(),
+        invitee_name: rec.invitee_name.clone(),
+        invitation_message: rec.invitation_message.clone(),
+        creation_time: Some(rec.creation_time),
+        expiration_time: rec.expiration_time,
+        program: Some(rec.program),
+    }
+}
+
+fn sent_invitation_v1_view(rec: &FriendInvitationRecordV1) -> SentInvitation {
+    SentInvitation {
+        id: Some(rec.id),
+        target_name: rec.invitee_name.clone(),
+        role: None,
+        attribute: Vec::new(),
+        creation_time: Some(rec.creation_time),
+        program: Some(rec.program),
+    }
+}
+
+fn friend_v1_list(state: &BgsState, account_id: u64) -> Vec<Friend> {
+    let mut friends: Vec<Friend> = state
+        .friends_v1
+        .get(&account_id)
+        .map(|m| m.iter().map(|r| r.value().clone()).collect())
+        .unwrap_or_default();
+    friends.sort_by_key(|f| f.account_id.low);
+    friends
+}
+
+/// Push the pair of invitation-removed notifications for `rec`.
+fn notify_friends_v1_invitation_removed(
+    state: &BgsState,
+    caller_session_id: &str,
+    rec: &FriendInvitationRecordV1,
+    reason: u32,
+) -> anyhow::Result<Vec<Bytes>> {
+    let removed_for_sender = SentInvitationRemovedNotification {
+        account_id: Some(account_entity_id(rec.from)),
+        invitation_id: Some(rec.id),
+        reason: Some(reason),
+        ..Default::default()
+    };
+    let removed_for_recipient = InvitationNotification {
+        invitation: received_invitation_v1_view(rec),
+        reason: Some(reason),
+        account_id: Some(account_entity_id(rec.to)),
+        ..Default::default()
+    };
+    let mut frames = friends_notify_v1(
+        state,
+        caller_session_id,
+        rec.from,
+        method_id::friends_notify_v1::ON_SENT_INVITATION_REMOVED,
+        &removed_for_sender,
+    )?;
+    frames.extend(friends_notify_v1(
+        state,
+        caller_session_id,
+        rec.to,
+        method_id::friends_notify_v1::ON_RECEIVED_INVITATION_REMOVED,
+        &removed_for_recipient,
+    )?);
+    Ok(frames)
+}
+
+/// Push OnFriendAdded to one side of a new friendship.
+fn notify_friends_v1_friend_added(
+    state: &BgsState,
+    caller_session_id: &str,
+    target_account: u64,
+    friend: Friend,
+) -> anyhow::Result<Vec<Bytes>> {
+    let note = FriendNotification {
+        target: friend,
+        account_id: Some(account_entity_id(target_account)),
+        ..Default::default()
+    };
+    friends_notify_v1(
+        state,
+        caller_session_id,
+        target_account,
+        method_id::friends_notify_v1::ON_FRIEND_ADDED,
+        &note,
+    )
+}
+
+/// FriendsService v1 dispatch (`0xA3DDB1BD`, G0-G3).
+///
+/// In-memory friendship state keyed by account id, separate from the
+/// Friends v2 maps (the v1 Friend/Identity shapes differ from v2). The
+/// v1 `Role` list is empty and the max_* limits stay unset: no client
+/// constant defines them.
+async fn handle_friends_v1_service(
+    state: &Arc<BgsState>,
+    session: &mut BgsSession,
+    header: &Header,
+    method_id: u32,
+    body: Option<&[u8]>,
+) -> anyhow::Result<Vec<Bytes>> {
+    if header.is_response.unwrap_or(false) {
+        return Ok(Vec::new());
+    }
+    let resp_header = Header {
+        service_id: header.service_id,
+        method_id: header.method_id,
+        token: header.token,
+        service_hash: header.service_hash,
+        is_response: Some(true),
+        status: Some(0),
+        ..Default::default()
+    };
+    let Some(account_id) = session._account_id else {
+        warn!(session_id = %session.id, "Friends v1 request before authentication");
+        return Ok(Vec::new());
+    };
+    match method_id {
+        method_id::friends_v1::SUBSCRIBE => {
+            state
+                .friends_v1_subscriptions
+                .insert(session.id.clone(), ());
+            let mut received: Vec<ReceivedInvitation> = state
+                .friend_invitations_v1
+                .iter()
+                .filter(|e| e.value().to == account_id)
+                .map(|e| received_invitation_v1_view(e.value()))
+                .collect();
+            received.sort_by_key(|i| i.id);
+            let mut sent: Vec<SentInvitation> = state
+                .friend_invitations_v1
+                .iter()
+                .filter(|e| e.value().from == account_id)
+                .map(|e| sent_invitation_v1_view(e.value()))
+                .collect();
+            sent.sort_by_key(|i| i.id);
+            let resp = SubscribeResponse {
+                max_friends: None,
+                max_received_invitations: None,
+                max_sent_invitations: None,
+                role: Vec::new(),
+                friends: friend_v1_list(state, account_id),
+                received_invitations: received,
+                sent_invitations: sent,
+            };
+            Ok(vec![serialize_frame(
+                &resp_header,
+                Some(&resp.encode_to_vec()),
+            )?])
+        }
+        method_id::friends_v1::UNSUBSCRIBE => {
+            state.friends_v1_subscriptions.remove(&session.id);
+            Ok(vec![serialize_frame(&resp_header, None)?])
+        }
+        method_id::friends_v1::SEND_INVITATION => {
+            let req = if let Some(b) = body {
+                SendInvitationRequest::decode(b)?
+            } else {
+                SendInvitationRequest::default()
+            };
+            let target = req.target_id.low;
+            if target == 0 || target == account_id {
+                return Ok(vec![serialize_frame(&resp_header, None)?]);
+            }
+            let id = state
+                .next_friend_v1_invitation_id
+                .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+            let rec = FriendInvitationRecordV1 {
+                id,
+                from: account_id,
+                to: target,
+                inviter_name: session.battle_tag.clone(),
+                invitee_name: None,
+                #[allow(deprecated)]
+                invitation_message: req.params.invitation_message.clone(),
+                creation_time: now_secs(),
+                expiration_time: req.params.expiration_time,
+                program: 0x576f57, // "WoW" fixed32
+            };
+            state.friend_invitations_v1.insert(id, rec.clone());
+            let recv_note = InvitationNotification {
+                invitation: received_invitation_v1_view(&rec),
+                reason: Some(0),
+                account_id: Some(account_entity_id(target)),
+                ..Default::default()
+            };
+            let sent_note = SentInvitationAddedNotification {
+                account_id: Some(account_entity_id(account_id)),
+                invitation: Some(sent_invitation_v1_view(&rec)),
+                ..Default::default()
+            };
+            let mut frames = vec![serialize_frame(&resp_header, None)?];
+            frames.extend(friends_notify_v1(
+                state,
+                &session.id,
+                target,
+                method_id::friends_notify_v1::ON_RECEIVED_INVITATION_ADDED,
+                &recv_note,
+            )?);
+            frames.extend(friends_notify_v1(
+                state,
+                &session.id,
+                account_id,
+                method_id::friends_notify_v1::ON_SENT_INVITATION_ADDED,
+                &sent_note,
+            )?);
+            Ok(frames)
+        }
+        method_id::friends_v1::ACCEPT_INVITATION => {
+            let req = if let Some(b) = body {
+                AcceptInvitationRequest::decode(b)?
+            } else {
+                AcceptInvitationRequest::default()
+            };
+            let inv_id = req.invitation_id;
+            let Some(rec) = state
+                .friend_invitations_v1
+                .get(&inv_id)
+                .map(|r| r.value().clone())
+            else {
+                return Ok(vec![serialize_frame(&resp_header, None)?]);
+            };
+            if rec.to != account_id {
+                return Ok(vec![serialize_frame(&resp_header, None)?]);
+            }
+            state.friend_invitations_v1.remove(&inv_id);
+            let now = now_secs();
+            let other = Friend {
+                account_id: account_entity_id(rec.from),
+                attribute: Vec::new(),
+                role: Vec::new(),
+                privileges: None,
+                creation_time: Some(now),
+                ..Default::default()
+            };
+            let watcher = Friend {
+                account_id: account_entity_id(account_id),
+                attribute: Vec::new(),
+                role: req
+                    .options
+                    .as_ref()
+                    .and_then(|o| o.role)
+                    .into_iter()
+                    .collect(),
+                privileges: None,
+                creation_time: Some(now),
+                ..Default::default()
+            };
+            state
+                .friends_v1
+                .entry(account_id)
+                .or_default()
+                .insert(rec.from, other.clone());
+            state
+                .friends_v1
+                .entry(rec.from)
+                .or_default()
+                .insert(account_id, watcher.clone());
+            let mut frames = vec![serialize_frame(&resp_header, None)?];
+            frames.extend(notify_friends_v1_friend_added(
+                state,
+                &session.id,
+                account_id,
+                other,
+            )?);
+            frames.extend(notify_friends_v1_friend_added(
+                state,
+                &session.id,
+                rec.from,
+                watcher,
+            )?);
+            frames.extend(notify_friends_v1_invitation_removed(
+                state,
+                &session.id,
+                &rec,
+                0, // INVITATION_REMOVED_REASON_ACCEPTED
+            )?);
+            Ok(frames)
+        }
+        method_id::friends_v1::REVOKE_INVITATION => {
+            let req = if let Some(b) = body {
+                RevokeInvitationRequest::decode(b)?
+            } else {
+                RevokeInvitationRequest::default()
+            };
+            let inv_id = req.invitation_id.unwrap_or(0);
+            let Some(rec) = state
+                .friend_invitations_v1
+                .get(&inv_id)
+                .map(|r| r.value().clone())
+            else {
+                return Ok(vec![serialize_frame(&resp_header, None)?]);
+            };
+            if rec.from != account_id {
+                return Ok(vec![serialize_frame(&resp_header, None)?]);
+            }
+            state.friend_invitations_v1.remove(&inv_id);
+            let mut frames = vec![serialize_frame(&resp_header, None)?];
+            frames.extend(notify_friends_v1_invitation_removed(
+                state,
+                &session.id,
+                &rec,
+                2, // INVITATION_REMOVED_REASON_REVOKED
+            )?);
+            Ok(frames)
+        }
+        method_id::friends_v1::DECLINE_INVITATION => {
+            let req = if let Some(b) = body {
+                DeclineInvitationRequest::decode(b)?
+            } else {
+                DeclineInvitationRequest::default()
+            };
+            let inv_id = req.invitation_id;
+            let Some(rec) = state
+                .friend_invitations_v1
+                .get(&inv_id)
+                .map(|r| r.value().clone())
+            else {
+                return Ok(vec![serialize_frame(&resp_header, None)?]);
+            };
+            if rec.to != account_id {
+                return Ok(vec![serialize_frame(&resp_header, None)?]);
+            }
+            state.friend_invitations_v1.remove(&inv_id);
+            let mut frames = vec![serialize_frame(&resp_header, None)?];
+            frames.extend(notify_friends_v1_invitation_removed(
+                state,
+                &session.id,
+                &rec,
+                1, // INVITATION_REMOVED_REASON_DECLINED
+            )?);
+            Ok(frames)
+        }
+        method_id::friends_v1::IGNORE_INVITATION => {
+            let req = if let Some(b) = body {
+                IgnoreInvitationRequest::decode(b)?
+            } else {
+                IgnoreInvitationRequest::default()
+            };
+            let inv_id = req.invitation_id;
+            let Some(rec) = state
+                .friend_invitations_v1
+                .get(&inv_id)
+                .map(|r| r.value().clone())
+            else {
+                return Ok(vec![serialize_frame(&resp_header, None)?]);
+            };
+            if rec.to != account_id {
+                return Ok(vec![serialize_frame(&resp_header, None)?]);
+            }
+            state.friend_invitations_v1.remove(&inv_id);
+            let mut frames = vec![serialize_frame(&resp_header, None)?];
+            frames.extend(notify_friends_v1_invitation_removed(
+                state,
+                &session.id,
+                &rec,
+                3, // INVITATION_REMOVED_REASON_IGNORED
+            )?);
+            Ok(frames)
+        }
+        method_id::friends_v1::REVOKE_ALL_INVITATIONS => {
+            let ids: Vec<u64> = state
+                .friend_invitations_v1
+                .iter()
+                .filter(|e| e.value().from == account_id)
+                .map(|e| *e.key())
+                .collect();
+            let mut frames = vec![serialize_frame(&resp_header, None)?];
+            for inv_id in ids {
+                let Some((_, rec)) = state.friend_invitations_v1.remove(&inv_id) else {
+                    continue;
+                };
+                frames.extend(notify_friends_v1_invitation_removed(
+                    state,
+                    &session.id,
+                    &rec,
+                    2,
+                )?);
+            }
+            Ok(frames)
+        }
+        method_id::friends_v1::REMOVE_FRIEND => {
+            let req = if let Some(b) = body {
+                RemoveFriendRequest::decode(b)?
+            } else {
+                RemoveFriendRequest::default()
+            };
+            let target = req.target_id.low;
+            let friend_for_caller = state
+                .friends_v1
+                .get(&account_id)
+                .and_then(|m| m.remove(&target))
+                .map(|(_, f)| f)
+                .unwrap_or_else(|| Friend {
+                    account_id: account_entity_id(target),
+                    ..Default::default()
+                });
+            let friend_for_target = state
+                .friends_v1
+                .get(&target)
+                .and_then(|m| m.remove(&account_id))
+                .map(|(_, f)| f)
+                .unwrap_or_else(|| Friend {
+                    account_id: account_entity_id(account_id),
+                    ..Default::default()
+                });
+            let removed_for_caller = FriendNotification {
+                target: friend_for_caller,
+                account_id: Some(account_entity_id(account_id)),
+                ..Default::default()
+            };
+            let removed_for_target = FriendNotification {
+                target: friend_for_target,
+                account_id: Some(account_entity_id(target)),
+                ..Default::default()
+            };
+            let mut frames = vec![serialize_frame(&resp_header, None)?];
+            frames.extend(friends_notify_v1(
+                state,
+                &session.id,
+                account_id,
+                method_id::friends_notify_v1::ON_FRIEND_REMOVED,
+                &removed_for_caller,
+            )?);
+            frames.extend(friends_notify_v1(
+                state,
+                &session.id,
+                target,
+                method_id::friends_notify_v1::ON_FRIEND_REMOVED,
+                &removed_for_target,
+            )?);
+            Ok(frames)
+        }
+        method_id::friends_v1::VIEW_FRIENDS => {
+            let req = if let Some(b) = body {
+                ViewFriendsRequest::decode(b)?
+            } else {
+                ViewFriendsRequest::default()
+            };
+            let target = req.target_id.low;
+            let mut friends: Vec<FriendOfFriend> = state
+                .friends_v1
+                .get(&target)
+                .map(|m| {
+                    m.iter()
+                        .map(|r| {
+                            let f = r.value();
+                            FriendOfFriend {
+                                account_id: Some(f.account_id),
+                                role: f.role.clone(),
+                                privileges: f.privileges,
+                                full_name: None,
+                                battle_tag: None,
+                            }
+                        })
+                        .collect()
+                })
+                .unwrap_or_default();
+            friends.sort_by_key(|f| f.account_id.as_ref().map(|e| e.low).unwrap_or(0));
+            let resp = ViewFriendsResponse { friends };
+            Ok(vec![serialize_frame(
+                &resp_header,
+                Some(&resp.encode_to_vec()),
+            )?])
+        }
+        method_id::friends_v1::UPDATE_FRIEND_STATE => {
+            let req = if let Some(b) = body {
+                UpdateFriendStateRequest::decode(b)?
+            } else {
+                UpdateFriendStateRequest::default()
+            };
+            let target = req.target_id.low;
+            let mut updated = None;
+            if let Some(m) = state.friends_v1.get(&account_id)
+                && let Some(mut entry) = m.get_mut(&target)
+            {
+                entry.value_mut().attribute = req.attribute.clone();
+                updated = Some(entry.value().clone());
+            }
+            let mut frames = vec![serialize_frame(&resp_header, None)?];
+            if let Some(changed_friend) = updated {
+                let note = UpdateFriendStateNotification {
+                    changed_friend,
+                    account_id: Some(account_entity_id(account_id)),
+                    ..Default::default()
+                };
+                frames.extend(friends_notify_v1(
+                    state,
+                    &session.id,
+                    account_id,
+                    method_id::friends_notify_v1::ON_UPDATE_FRIEND_STATE,
+                    &note,
+                )?);
+            }
+            Ok(frames)
+        }
+        method_id::friends_v1::GET_FRIEND_LIST => {
+            let _req = if let Some(b) = body {
+                GetFriendListRequest::decode(b)?
+            } else {
+                GetFriendListRequest::default()
+            };
+            let resp = GetFriendListResponse {
+                friends: friend_v1_list(state, account_id),
+            };
+            Ok(vec![serialize_frame(
+                &resp_header,
+                Some(&resp.encode_to_vec()),
+            )?])
+        }
+        method_id::friends_v1::CREATE_FRIENDSHIP => {
+            let req = if let Some(b) = body {
+                CreateFriendshipRequest::decode(b)?
+            } else {
+                CreateFriendshipRequest::default()
+            };
+            let target = req.target_id.as_ref().map(|e| e.low).unwrap_or(0);
+            if target == 0 || target == account_id {
+                return Ok(vec![serialize_frame(&resp_header, None)?]);
+            }
+            let now = now_secs();
+            let other = Friend {
+                account_id: account_entity_id(target),
+                attribute: Vec::new(),
+                role: req.role.clone(),
+                privileges: None,
+                creation_time: Some(now),
+                ..Default::default()
+            };
+            let watcher = Friend {
+                account_id: account_entity_id(account_id),
+                attribute: Vec::new(),
+                role: Vec::new(),
+                privileges: None,
+                creation_time: Some(now),
+                ..Default::default()
+            };
+            state
+                .friends_v1
+                .entry(account_id)
+                .or_default()
+                .insert(target, other.clone());
+            state
+                .friends_v1
+                .entry(target)
+                .or_default()
+                .insert(account_id, watcher.clone());
+            let mut frames = vec![serialize_frame(&resp_header, None)?];
+            frames.extend(notify_friends_v1_friend_added(
+                state,
+                &session.id,
+                account_id,
+                other,
+            )?);
+            frames.extend(notify_friends_v1_friend_added(
+                state,
+                &session.id,
+                target,
+                watcher,
+            )?);
+            Ok(frames)
+        }
+        _ => {
+            info!(session_id = %session.id, method_id, "unknown friends v1 method");
+            Ok(Vec::new())
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use prost::bytes::BytesMut;
     use tavern_bgs::{
-        AcceptInvitationOptionsV2, PresenceFieldUpdate, SendInvitationOptionsV2, VariantV2,
+        AcceptInvitationOptions, AcceptInvitationOptionsV2, Attribute, InvitationParams,
+        PresenceFieldUpdate, SendInvitationOptionsV2, SubscribeRequest, Variant, VariantV2,
         variant_v2,
     };
 
@@ -4106,6 +4791,10 @@ mod tests {
             friends_subscriptions: dashmap::DashMap::new(),
             next_friend_invitation_id: std::sync::atomic::AtomicU64::new(1),
             next_friend_label_id: std::sync::atomic::AtomicU64::new(1),
+            friends_v1: dashmap::DashMap::new(),
+            friend_invitations_v1: dashmap::DashMap::new(),
+            friends_v1_subscriptions: dashmap::DashMap::new(),
+            next_friend_v1_invitation_id: std::sync::atomic::AtomicU64::new(1),
             realm_ip: "127.0.0.1".to_string(),
             realm_port: 8085,
             web_login_base_url: "http://127.0.0.1:8080".to_string(),
@@ -4151,7 +4840,7 @@ mod tests {
     #[test]
     fn restore_session_request_uses_bna_shape() {
         let req = tavern_bgs::RestoreSessionRequest {
-            identity: Some(tavern_bgs::Identity {
+            identity: Some(tavern_bgs::IdentityV2 {
                 account: Some(42),
                 game_account: Some(GameAccountHandleV2 {
                     id: Some(1001),
@@ -4810,5 +5499,318 @@ mod tests {
         let raw = parsed.body.unwrap_or_default();
         let resp = GetLabelsResponse::decode(raw).unwrap_or_default();
         assert!(resp.labels.is_empty());
+    }
+
+    fn friends_v1_header(method: u32) -> Header {
+        Header {
+            service_id: 1,
+            method_id: Some(method),
+            token: 0,
+            service_hash: Some(service_hash::FRIENDS_SERVICE_V1),
+            is_response: Some(false),
+            ..Default::default()
+        }
+    }
+
+    fn frame_methods(frames: &[Bytes]) -> Vec<Option<u32>> {
+        frames
+            .iter()
+            .map(|f| {
+                let mut buf = BytesMut::from(f.as_ref());
+                parse_frame(&mut buf).unwrap().unwrap().header.method_id
+            })
+            .collect()
+    }
+
+    /// Friends v1: subscribe → invite → accept → get friend list →
+    /// view friends → update state → remove, with FriendsNotify pushes on
+    /// `0x6F259A13`.
+    #[tokio::test]
+    async fn friends_v1_invitation_accept_and_remove_flow() {
+        let (state, mut a, mut b, mut b_rx) = friends_state_with_sessions();
+
+        for (s, object_id) in [(&mut a, 42u64), (&mut b, 7u64)] {
+            let sub = SubscribeRequest {
+                object_id,
+                ..Default::default()
+            };
+            let frames = handle_friends_v1_service(
+                &state,
+                s,
+                &friends_v1_header(method_id::friends_v1::SUBSCRIBE),
+                method_id::friends_v1::SUBSCRIBE,
+                Some(&sub.encode_to_vec()),
+            )
+            .await
+            .unwrap();
+            assert_eq!(frames.len(), 1);
+            let mut buf = BytesMut::from(frames[0].as_ref());
+            let parsed = parse_frame(&mut buf).unwrap().unwrap();
+            let raw = parsed.body.unwrap_or_default();
+            let resp = SubscribeResponse::decode(raw).unwrap_or_default();
+            assert!(resp.friends.is_empty());
+        }
+
+        // A invites B by account EntityId.
+        let invite = SendInvitationRequest {
+            target_id: account_entity_id(7),
+            params: InvitationParams {
+                #[allow(deprecated)]
+                invitation_message: Some("hi".to_string()),
+                expiration_time: None,
+            },
+            ..Default::default()
+        };
+        let frames = handle_friends_v1_service(
+            &state,
+            &mut a,
+            &friends_v1_header(method_id::friends_v1::SEND_INVITATION),
+            method_id::friends_v1::SEND_INVITATION,
+            Some(&invite.encode_to_vec()),
+        )
+        .await
+        .unwrap();
+        assert_eq!(frames.len(), 2, "NoData response + own SentInvitationAdded");
+
+        // B got InvitationNotification on the FriendsNotify hash.
+        let pushed = b_rx.try_recv().expect("B got ReceivedInvitationAdded");
+        let mut buf = BytesMut::from(pushed.as_ref());
+        let parsed = parse_frame(&mut buf).unwrap().unwrap();
+        assert_eq!(
+            parsed.header.service_hash,
+            Some(service_hash::FRIENDS_NOTIFY_V1)
+        );
+        assert_eq!(
+            parsed.header.method_id,
+            Some(method_id::friends_notify_v1::ON_RECEIVED_INVITATION_ADDED)
+        );
+        let note = InvitationNotification::decode(parsed.body.unwrap()).unwrap();
+        assert_eq!(note.account_id.unwrap().low, 7);
+        let inv = note.invitation;
+        let inv_id = inv.id;
+        assert_eq!(inv.invitation_message.as_deref(), Some("hi"));
+        assert_eq!(inv.inviter_identity.account_id.unwrap().low, 42);
+
+        // B accepts.
+        let accept = AcceptInvitationRequest {
+            invitation_id: inv_id,
+            options: Some(AcceptInvitationOptions {
+                role: Some(1),
+                ..Default::default()
+            }),
+            ..Default::default()
+        };
+        let frames = handle_friends_v1_service(
+            &state,
+            &mut b,
+            &friends_v1_header(method_id::friends_v1::ACCEPT_INVITATION),
+            method_id::friends_v1::ACCEPT_INVITATION,
+            Some(&accept.encode_to_vec()),
+        )
+        .await
+        .unwrap();
+        let methods = frame_methods(&frames);
+        assert!(
+            methods.contains(&Some(method_id::friends_notify_v1::ON_FRIEND_ADDED)),
+            "accepter got FriendNotification"
+        );
+        assert!(
+            methods.contains(&Some(
+                method_id::friends_notify_v1::ON_RECEIVED_INVITATION_REMOVED
+            )),
+            "accepter got InvitationNotification removal"
+        );
+
+        // Both sides have the friend via GetFriendList.
+        for (s, expected) in [(&mut a, 7u64), (&mut b, 42u64)] {
+            let frames = handle_friends_v1_service(
+                &state,
+                s,
+                &friends_v1_header(method_id::friends_v1::GET_FRIEND_LIST),
+                method_id::friends_v1::GET_FRIEND_LIST,
+                None,
+            )
+            .await
+            .unwrap();
+            let mut buf = BytesMut::from(frames[0].as_ref());
+            let parsed = parse_frame(&mut buf).unwrap().unwrap();
+            let resp = GetFriendListResponse::decode(parsed.body.unwrap()).unwrap();
+            assert_eq!(resp.friends.len(), 1);
+            assert_eq!(resp.friends[0].account_id.low, expected);
+        }
+
+        // ViewFriends lists A's friend (B, 7) with the role assigned on
+        // accept when asked about A.
+        let view = ViewFriendsRequest {
+            target_id: account_entity_id(42),
+            ..Default::default()
+        };
+        let frames = handle_friends_v1_service(
+            &state,
+            &mut a,
+            &friends_v1_header(method_id::friends_v1::VIEW_FRIENDS),
+            method_id::friends_v1::VIEW_FRIENDS,
+            Some(&view.encode_to_vec()),
+        )
+        .await
+        .unwrap();
+        let mut buf = BytesMut::from(frames[0].as_ref());
+        let parsed = parse_frame(&mut buf).unwrap().unwrap();
+        let resp = ViewFriendsResponse::decode(parsed.body.unwrap()).unwrap();
+        assert_eq!(resp.friends.len(), 1);
+        assert_eq!(resp.friends[0].account_id.unwrap().low, 7);
+        assert_eq!(resp.friends[0].role, vec![1]);
+
+        // UpdateFriendState replaces attributes and pushes the notification.
+        let update = UpdateFriendStateRequest {
+            target_id: account_entity_id(7),
+            attribute: vec![Attribute {
+                name: "note".to_string(),
+                value: Variant::default(),
+            }],
+            ..Default::default()
+        };
+        let frames = handle_friends_v1_service(
+            &state,
+            &mut a,
+            &friends_v1_header(method_id::friends_v1::UPDATE_FRIEND_STATE),
+            method_id::friends_v1::UPDATE_FRIEND_STATE,
+            Some(&update.encode_to_vec()),
+        )
+        .await
+        .unwrap();
+        assert!(
+            frame_methods(&frames)
+                .contains(&Some(method_id::friends_notify_v1::ON_UPDATE_FRIEND_STATE))
+        );
+
+        // A removes the friend.
+        let remove = RemoveFriendRequest {
+            target_id: account_entity_id(7),
+            ..Default::default()
+        };
+        let frames = handle_friends_v1_service(
+            &state,
+            &mut a,
+            &friends_v1_header(method_id::friends_v1::REMOVE_FRIEND),
+            method_id::friends_v1::REMOVE_FRIEND,
+            Some(&remove.encode_to_vec()),
+        )
+        .await
+        .unwrap();
+        assert!(
+            frame_methods(&frames).contains(&Some(method_id::friends_notify_v1::ON_FRIEND_REMOVED))
+        );
+        for (s, expect_empty) in [(&mut a, true), (&mut b, true)] {
+            let frames = handle_friends_v1_service(
+                &state,
+                s,
+                &friends_v1_header(method_id::friends_v1::GET_FRIEND_LIST),
+                method_id::friends_v1::GET_FRIEND_LIST,
+                None,
+            )
+            .await
+            .unwrap();
+            let mut buf = BytesMut::from(frames[0].as_ref());
+            let parsed = parse_frame(&mut buf).unwrap().unwrap();
+            let raw = parsed.body.unwrap_or_default();
+            let resp = GetFriendListResponse::decode(raw).unwrap_or_default();
+            assert_eq!(resp.friends.is_empty(), expect_empty);
+        }
+    }
+
+    /// Friends v1: decline/ignore/revoke-all remove the invitation with
+    /// the right reason; CreateFriendship adds both sides directly.
+    #[tokio::test]
+    async fn friends_v1_decline_ignore_revoke_and_create_flow() {
+        let (state, mut a, _b, _b_rx) = friends_state_with_sessions();
+
+        let send = |target: u64| SendInvitationRequest {
+            target_id: account_entity_id(target),
+            params: InvitationParams::default(),
+            ..Default::default()
+        };
+        let mut ids = Vec::new();
+        for _ in 0..3 {
+            let frames = handle_friends_v1_service(
+                &state,
+                &mut a,
+                &friends_v1_header(method_id::friends_v1::SEND_INVITATION),
+                method_id::friends_v1::SEND_INVITATION,
+                Some(&send(7).encode_to_vec()),
+            )
+            .await
+            .unwrap();
+            assert_eq!(frames.len(), 1, "B unsubscribed: no pushes");
+        }
+        ids.extend(state.friend_invitations_v1.iter().map(|e| *e.key()));
+        ids.sort();
+        assert_eq!(ids.len(), 3);
+
+        let mut b = BgsSession::new("sess-b".to_string(), Transport::Tcp);
+        b._account_id = Some(7);
+        state.active_accounts.insert(7, "sess-b".to_string());
+
+        let decline = DeclineInvitationRequest {
+            invitation_id: ids[0],
+            ..Default::default()
+        };
+        handle_friends_v1_service(
+            &state,
+            &mut b,
+            &friends_v1_header(method_id::friends_v1::DECLINE_INVITATION),
+            method_id::friends_v1::DECLINE_INVITATION,
+            Some(&decline.encode_to_vec()),
+        )
+        .await
+        .unwrap();
+        assert!(!state.friend_invitations_v1.contains_key(&ids[0]));
+
+        let ignore = IgnoreInvitationRequest {
+            invitation_id: ids[1],
+            ..Default::default()
+        };
+        handle_friends_v1_service(
+            &state,
+            &mut b,
+            &friends_v1_header(method_id::friends_v1::IGNORE_INVITATION),
+            method_id::friends_v1::IGNORE_INVITATION,
+            Some(&ignore.encode_to_vec()),
+        )
+        .await
+        .unwrap();
+        assert!(!state.friend_invitations_v1.contains_key(&ids[1]));
+
+        handle_friends_v1_service(
+            &state,
+            &mut a,
+            &friends_v1_header(method_id::friends_v1::REVOKE_ALL_INVITATIONS),
+            method_id::friends_v1::REVOKE_ALL_INVITATIONS,
+            None,
+        )
+        .await
+        .unwrap();
+        assert!(state.friend_invitations_v1.is_empty());
+
+        let create = CreateFriendshipRequest {
+            target_id: Some(account_entity_id(7)),
+            role: vec![2],
+            ..Default::default()
+        };
+        handle_friends_v1_service(
+            &state,
+            &mut a,
+            &friends_v1_header(method_id::friends_v1::CREATE_FRIENDSHIP),
+            method_id::friends_v1::CREATE_FRIENDSHIP,
+            Some(&create.encode_to_vec()),
+        )
+        .await
+        .unwrap();
+        assert!(state.friends_v1.get(&42).unwrap().contains_key(&7));
+        assert!(state.friends_v1.get(&7).unwrap().contains_key(&42));
+        assert_eq!(
+            state.friends_v1.get(&42).unwrap().get(&7).unwrap().role,
+            vec![2]
+        );
     }
 }

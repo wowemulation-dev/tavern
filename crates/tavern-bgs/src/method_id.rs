@@ -153,6 +153,36 @@ pub mod presence_listener {
     pub const ON_SUBSCRIBE_FAILURE: u32 = 2;
 }
 
+/// FriendsService v1 (0xA3DDB1BD) — v1 game client (G0-G3).
+/// Method ids have a gap at 7; verified in 1.13.2.31650 and
+/// 1.14.0.40618 friends_service.proto.
+pub mod friends_v1 {
+    pub const SUBSCRIBE: u32 = 1;
+    pub const SEND_INVITATION: u32 = 2;
+    pub const ACCEPT_INVITATION: u32 = 3;
+    pub const REVOKE_INVITATION: u32 = 4;
+    pub const DECLINE_INVITATION: u32 = 5;
+    pub const IGNORE_INVITATION: u32 = 6;
+    pub const REMOVE_FRIEND: u32 = 8;
+    pub const VIEW_FRIENDS: u32 = 9;
+    pub const UPDATE_FRIEND_STATE: u32 = 10;
+    pub const UNSUBSCRIBE: u32 = 11;
+    pub const REVOKE_ALL_INVITATIONS: u32 = 12;
+    pub const GET_FRIEND_LIST: u32 = 13;
+    pub const CREATE_FRIENDSHIP: u32 = 14;
+}
+
+/// FriendsNotify v1 (0x6F259A13) — server pushes (S→C), G0-G3.
+pub mod friends_notify_v1 {
+    pub const ON_FRIEND_ADDED: u32 = 1;
+    pub const ON_FRIEND_REMOVED: u32 = 2;
+    pub const ON_RECEIVED_INVITATION_ADDED: u32 = 3;
+    pub const ON_RECEIVED_INVITATION_REMOVED: u32 = 4;
+    pub const ON_SENT_INVITATION_ADDED: u32 = 5;
+    pub const ON_SENT_INVITATION_REMOVED: u32 = 6;
+    pub const ON_UPDATE_FRIEND_STATE: u32 = 7;
+}
+
 /// FriendsService v2 (0x5869BE8C) — v2 game client and desktop (G4-G6).
 /// Methods 15-18 (labels) exist only in 1.60.1.70245+ builds.
 pub mod friends {

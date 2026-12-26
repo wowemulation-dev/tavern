@@ -302,6 +302,8 @@ def check_method_ids(builds):
         "game_utilities": [0x3FC1274D, 0x5DBB51C2],
         "presence": [0x138D200C],
         "presence_listener": [0xF4729709],
+        "friends_v1": [0xA3DDB1BD],
+        "friends_notify_v1": [0x6F259A13],
         "friends": [0x5869BE8C],
         "friends_listener": [0xDBC01A89],
     }

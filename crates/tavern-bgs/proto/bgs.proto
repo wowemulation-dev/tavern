@@ -988,8 +988,17 @@ message EntityId {
 // (SessionOptions, UpdateSessionRequest, keep_alive/idle variables)
 // matched no descriptor and are gone.
 
+// bgs.protocol.Identity (entity_types.proto) — friends v1, channels,
+// game_utilities. Carries EntityId account/game-account references.
 message Identity {
-  // bgs.protocol.account.v2.Identity (account_identity.proto).
+  optional EntityId account_id = 1;
+  optional EntityId game_account_id = 2;
+}
+
+// bgs.protocol.account.v2.Identity (account_identity.proto) — desktop
+// SessionService. V2-suffixed because the bare name collides with the
+// entity Identity above; the verifier strips the suffix.
+message IdentityV2 {
   optional uint64 account = 1;
   optional GameAccountHandleV2 game_account = 2;
 }
@@ -1044,7 +1053,7 @@ message CreateSessionResponse {
 }
 
 message RestoreSessionRequest {
-  optional Identity identity = 1;
+  optional IdentityV2 identity = 1;
   optional bytes session_key = 2;
   optional RestoreOptions options = 3;
   optional StateOptions state_options = 4;
@@ -1263,6 +1272,214 @@ message QueryResponse {
 message UpdateRequest {
   repeated PresenceFieldUpdate updates = 1;
 }
+
+// --- Friends v1 (v1 game client, G0-G3) ---
+//
+// FriendsService v1 (0xA3DDB1BD) and FriendsNotify (0x6F259A13).
+// Shapes are the superset over the v1 drift: 1.13.2 carries `forward`,
+// `invitation_message` and `expiration_time`; 1.14.0 drops them;
+// 1.14.4 adds FriendInvitationParams.target_phone_number = 11.
+// `InvitationParams` and `Role` live in bgs.protocol in the clients
+// (invitation_types.proto); emitted here under their bare names.
+// FriendInvitationParams is a proto2 extension of InvitationParams
+// (field 103) in the clients; prost has no proto2 extensions, so it is
+// kept as a standalone message matching the client descriptor.
+
+message InvitationParams {
+  optional string invitation_message = 1 [deprecated = true];
+  optional uint64 expiration_time = 2;
+}
+
+message Role {
+  required uint32 id = 1;
+  required string name = 2;
+  repeated string privilege = 3;
+  repeated uint32 assignable_role = 4 [packed = true];
+  optional bool required = 5;
+  optional bool unique = 6;
+  optional uint32 relegation_role = 7;
+  repeated uint32 kickable_role = 9 [packed = true];
+  repeated uint32 removable_role = 10 [packed = true];
+}
+
+message AcceptInvitationOptions {
+  optional uint32 role = 1;
+  optional fixed32 program = 2;
+}
+
+message AcceptInvitationRequest {
+  optional EntityId agent_id = 1;
+  required fixed64 invitation_id = 3;
+  optional AcceptInvitationOptions options = 4;
+}
+
+message CreateFriendshipRequest {
+  optional EntityId agent_id = 1;
+  optional EntityId target_id = 2;
+  repeated uint32 role = 3 [packed = true];
+}
+
+message DeclineInvitationRequest {
+  optional EntityId agent_id = 1;
+  required fixed64 invitation_id = 3;
+}
+
+message Friend {
+  required EntityId account_id = 1;
+  repeated Attribute attribute = 2;
+  repeated uint32 role = 3 [packed = true];
+  optional uint64 privileges = 4;
+  optional uint64 attributes_epoch = 5 [deprecated = true];
+  optional uint64 creation_time = 6;
+}
+
+message FriendInvitation {
+  repeated uint32 role = 2 [packed = true];
+  repeated Attribute attribute = 3;
+}
+
+message FriendInvitationParams {
+  optional string target_email = 1;
+  optional string target_battle_tag = 2;
+  repeated uint32 role = 6 [packed = true];
+  repeated Attribute attribute = 8;
+  optional string target_name = 9;
+  optional fixed32 program = 10 [deprecated = true];
+  optional string target_phone_number = 11;
+}
+
+message FriendNotification {
+  required Friend target = 1;
+  optional EntityId account_id = 5;
+  optional ObjectAddress forward = 6 [deprecated = true];
+}
+
+message FriendOfFriend {
+  optional EntityId account_id = 1;
+  repeated uint32 role = 3 [packed = true];
+  optional uint64 privileges = 4;
+  optional string full_name = 6;
+  optional string battle_tag = 7;
+}
+
+message GetFriendListRequest {
+  optional EntityId agent_id = 2;
+}
+
+message GetFriendListResponse {
+  repeated Friend friends = 1;
+}
+
+message IgnoreInvitationRequest {
+  optional EntityId agent_id = 1;
+  required fixed64 invitation_id = 3;
+  optional fixed32 program = 4;
+}
+
+message InvitationNotification {
+  required ReceivedInvitation invitation = 1;
+  optional uint32 reason = 3 [default = 0];
+  optional EntityId account_id = 5;
+  optional ObjectAddress forward = 6 [deprecated = true];
+}
+
+message ReceivedInvitation {
+  required fixed64 id = 1;
+  required Identity inviter_identity = 2;
+  required Identity invitee_identity = 3;
+  optional string inviter_name = 4;
+  optional string invitee_name = 5;
+  optional string invitation_message = 6;
+  optional uint64 creation_time = 7;
+  optional uint64 expiration_time = 8;
+  optional fixed32 program = 9;
+}
+
+message RemoveFriendRequest {
+  optional EntityId agent_id = 1;
+  required EntityId target_id = 2;
+}
+
+message RevokeAllInvitationsRequest {
+  optional EntityId agent_id = 2;
+}
+
+message RevokeInvitationRequest {
+  optional EntityId agent_id = 1;
+  optional fixed64 invitation_id = 2;
+}
+
+message SendInvitationRequest {
+  optional Identity agent_identity = 1;
+  required EntityId target_id = 2;
+  required InvitationParams params = 3;
+}
+
+message SentInvitation {
+  optional fixed64 id = 1;
+  optional string target_name = 2;
+  optional uint32 role = 3;
+  repeated Attribute attribute = 4;
+  optional uint64 creation_time = 5;
+  optional fixed32 program = 6;
+}
+
+message SentInvitationAddedNotification {
+  optional EntityId account_id = 1;
+  optional SentInvitation invitation = 2;
+  optional ObjectAddress forward = 3 [deprecated = true];
+}
+
+message SentInvitationRemovedNotification {
+  optional EntityId account_id = 1;
+  optional fixed64 invitation_id = 2;
+  optional uint32 reason = 3;
+  optional ObjectAddress forward = 4 [deprecated = true];
+}
+
+message SubscribeRequest {
+  optional EntityId agent_id = 1;
+  required uint64 object_id = 2;
+  optional ObjectAddress forward = 3 [deprecated = true];
+}
+
+message SubscribeResponse {
+  optional uint32 max_friends = 1;
+  optional uint32 max_received_invitations = 2;
+  optional uint32 max_sent_invitations = 3;
+  repeated Role role = 4;
+  repeated Friend friends = 5;
+  repeated ReceivedInvitation received_invitations = 7;
+  repeated SentInvitation sent_invitations = 8;
+}
+
+message UnsubscribeRequest {
+  optional EntityId agent_id = 1;
+  optional uint64 object_id = 2;
+  optional ObjectAddress forward = 3 [deprecated = true];
+}
+
+message UpdateFriendStateNotification {
+  required Friend changed_friend = 1;
+  optional EntityId account_id = 5;
+  optional ObjectAddress forward = 6 [deprecated = true];
+}
+
+message UpdateFriendStateRequest {
+  optional EntityId agent_id = 1;
+  required EntityId target_id = 2;
+  repeated Attribute attribute = 3;
+}
+
+message ViewFriendsRequest {
+  optional EntityId agent_id = 1;
+  required EntityId target_id = 2;
+}
+
+message ViewFriendsResponse {
+  repeated FriendOfFriend friends = 1;
+}
+
 
 // --- Friends v2 (v2 game client + desktop, G4-G6) ---
 //
