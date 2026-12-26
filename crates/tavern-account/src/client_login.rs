@@ -79,7 +79,9 @@ pub async fn post_client_login(
     // login_ticket (tavern-interop-analysis.md §4.11a).
     if !account_has_accepted_tos(&state.pool, account.id, &state.tos_version).await? {
         let session_id = uuid::Uuid::new_v4().to_string();
-        state.pending_legal.insert(session_id.clone(), (account.id, query.auth_token));
+        state
+            .pending_legal
+            .insert(session_id.clone(), (account.id, query.auth_token));
         return Ok(build_legal_challenge(
             account.id,
             &session_id,
