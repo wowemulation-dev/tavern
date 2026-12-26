@@ -13,7 +13,7 @@ message ProcessId {
 
 message ObjectAddress {
   required ProcessId host = 1;
-  optional uint32 object_id = 2;
+  optional uint64 object_id = 2;
 }
 
 // --- Content handle (from content_handle_types.proto) ---
@@ -76,8 +76,10 @@ message Header {
 
 // ErrorInfo is a repeated field in Header for structured error reporting.
 message ErrorInfo {
-  required uint32 code = 1;
-  optional string message = 2;
+  required ObjectAddress object_address = 1;
+  required uint32 status = 2;
+  required uint32 service_hash = 3;
+  required uint32 method_id = 4;
 }
 
 // FanoutTarget — 1.14.0+ only (rpc_types.proto). Used by the server for
@@ -261,8 +263,10 @@ message LogonOptions {
   optional bytes auth_token = 1;
   optional string user_agent = 2;
   optional string device_id = 3;
-  optional string email = 10;
-  optional string phone_number = 11;
+  oneof additional_id {
+    string email = 10;
+    string phone_number = 11;
+  }
   optional string auth_platform = 12;
 }
 
@@ -576,6 +580,23 @@ message ResolveAccountResponse {
   optional AccountId id = 12;
 }
 
+enum IdentityVerificationStatus {
+  IDENT_NO_DATA = 0;
+  IDENT_PENDING = 1;
+  IDENT_OVER_18 = 2;
+  IDENT_UNDER_18 = 3;
+  IDENT_FAILED = 4;
+  IDENT_SUCCESS = 5;
+  IDENT_SUCC_MNL = 6;
+  IDENT_UNKNOWN = 7;
+}
+
+enum GameInfoPrivacy {
+  PRIVACY_ME = 0;
+  PRIVACY_FRIENDS = 1;
+  PRIVACY_EVERYONE = 2;
+}
+
 message AccountLevelInfo {
   repeated AccountLicense licenses = 3;
   optional fixed32 default_currency = 4;
@@ -586,17 +607,24 @@ message AccountLevelInfo {
   optional bool muted = 9;
   optional bool manual_review = 10;
   optional bool account_paid_any = 11;
+  optional IdentityVerificationStatus identity_check_status = 12;
   optional string email = 13;
   optional bool headless_account = 14;
   optional bool test_account = 15;
   optional bool is_sms_protected = 17;
+  optional uint32 ratings_board_minimum_age = 18;
+  optional string phone_number = 19;
+  optional string birthdate = 20;
+  optional bool legal_country_feature_restrictions_applied = 21;
+  optional OptIns opt_ins = 22;
+  optional AgeVerification age_verification = 23;
 }
 
 message PrivacyInfo {
   optional bool is_using_rid = 3;
   optional bool is_visible_for_view_friends = 4;
   optional bool is_hidden_from_friend_finder = 5;
-  optional uint32 game_info_privacy = 6;
+  optional GameInfoPrivacy game_info_privacy = 6;
   optional bool only_allow_friend_whispers = 7;
 }
 
@@ -662,6 +690,7 @@ message AccountState {
   repeated GameStatus game_status = 6;
   repeated GameAccountList game_accounts = 7;
   optional SecurityStatus security_status = 8;
+  optional PlayScheduleRestriction government_curfew = 9;
 }
 
 message GameAccountState {
@@ -739,6 +768,7 @@ message RegionTag {
 
 message GetAccountStateResponse {
   optional AccountState state = 1;
+  optional AccountFieldTags tags = 2;
 }
 
 message GetGameAccountStateRequest {
@@ -750,6 +780,7 @@ message GetGameAccountStateRequest {
 
 message GetGameAccountStateResponse {
   optional GameAccountState state = 1;
+  optional GameAccountFieldTags tags = 2;
 }
 
 message GetLicensesResponse {
@@ -765,6 +796,7 @@ message GameTimeRemainingInfo {
   optional uint32 minutes_remaining = 1;
   optional uint32 parental_daily_minutes_remaining = 2;
   optional uint32 parental_weekly_minutes_remaining = 3;
+  optional uint32 seconds_remaining_until_kick = 4;
 }
 
 message GetGameTimeRemainingInfoResponse {
@@ -777,6 +809,7 @@ message GetGameTimeRemainingInfoResponse {
 // start_time = 3 is not modeled. The pre-C1 tavern-invented
 // `session_count = 1` matched no descriptor.
 message GameSessionInfo {
+  optional uint32 start_time = 3;
   optional GameSessionLocation location = 4;
   optional bool has_benefactor = 5;
   optional bool is_using_igr = 6;
@@ -797,6 +830,7 @@ message GameSessionLocation {
 // member is not modeled.
 message IgrId {
   oneof type {
+    GameAccountHandle game_account = 1;
     fixed32 external_id = 2;
     string uuid = 3;
   }
@@ -968,9 +1002,9 @@ message Variant {
 // Sent periodically to clients that opted in via
 // LogonRequest.allow_logon_queue_notifications.
 message LogonQueueUpdateRequest {
-  optional uint32 position = 1;
-  optional uint64 estimated_time = 2;
-  optional uint64 eta_deviation_in_sec = 3;
+  required uint32 position = 1;
+  required uint64 estimated_time = 2;
+  required uint64 eta_deviation_in_sec = 3;
 }
 
 message EntityId {

@@ -224,5 +224,5 @@ table (only code references to `.proto` names).
 - **Message coverage:** all 650 distinct client BGS message simple names
   are covered by `crates/tavern-bgs/proto/bgs.proto` (779 messages
   including collision aliases); `dev/verify_bgs_protos.py` reports
-  650/650 covered, 0 missing, 779 tavern messages (767 exact, 12 known
-  pre-existing non-exact), 50/50 services dispatched.
+  650/650 covered, 0 missing, 779 tavern messages (779 exact, 0
+  non-exact), 50/50 services dispatched.

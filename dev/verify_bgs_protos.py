@@ -458,16 +458,10 @@ def check_method_ids(builds):
     return failures
 
 
-# Non-exact messages with a reviewed, intended reason (docs/branch-verification.md):
-# - pre-existing on main: deprecated/extra client fields tavern intentionally
-#   omits or labels differently (labels, enums)
-# - branch-changed: see docs/branch-verification.md section "Message deltas"
-KNOWN_MESSAGE_DELTAS = {
-    "AccountLevelInfo", "AccountState", "ErrorInfo", "GetAccountStateResponse",
-    "GetGameAccountStateResponse", "LogonQueueUpdateRequest", "ObjectAddress",
-    "PrivacyInfo", "GameSessionInfo", "GameTimeRemainingInfo", "IgrId",
-    "LogonOptions",
-}
+# All previously known message-shape deltas were resolved in the PLAN §E7
+# per-generation shape audit (2026-12-26): required labels, oneofs, enum
+# types, and newer-generation fields now match the client descriptors.
+KNOWN_MESSAGE_DELTAS: set[str] = set()
 
 
 def check_messages(builds, tm):

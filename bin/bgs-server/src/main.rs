@@ -1508,9 +1508,9 @@ fn queue_update_frame(
         .encode_to_vec()
     } else {
         LogonQueueUpdateRequest {
-            position: Some(position),
-            estimated_time: Some(estimated_exit_s),
-            eta_deviation_in_sec: Some(deviation_s),
+            position,
+            estimated_time: estimated_exit_s,
+            eta_deviation_in_sec: deviation_s,
         }
         .encode_to_vec()
     };
@@ -2694,10 +2694,17 @@ async fn build_account_response(
                 muted: None,
                 manual_review: None,
                 account_paid_any: Some(!session.licenses.is_empty()),
+                identity_check_status: None,
                 email: None,
                 headless_account: None,
                 test_account: None,
                 is_sms_protected: None,
+                ratings_board_minimum_age: None,
+                phone_number: None,
+                birthdate: None,
+                legal_country_feature_restrictions_applied: None,
+                opt_ins: None,
+                age_verification: None,
             };
 
             let state = AccountState {
@@ -2708,8 +2715,12 @@ async fn build_account_response(
                 game_status,
                 game_accounts: game_account_lists,
                 security_status: None,
+                government_curfew: None,
             };
-            let resp = GetAccountStateResponse { state: Some(state) };
+            let resp = GetAccountStateResponse {
+                state: Some(state),
+                tags: None,
+            };
             Some(resp.encode_to_vec())
         }
         method_id::account::GET_GAME_ACCOUNT_STATE => {
@@ -2768,7 +2779,10 @@ async fn build_account_response(
                 }),
                 raf_info: None,
             };
-            let resp = GetGameAccountStateResponse { state: Some(state) };
+            let resp = GetGameAccountStateResponse {
+                state: Some(state),
+                tags: None,
+            };
             Some(resp.encode_to_vec())
         }
         method_id::account::GET_LICENSES => {
@@ -2800,6 +2814,7 @@ async fn build_account_response(
                     minutes_remaining: Some(minutes as u32),
                     parental_daily_minutes_remaining: None,
                     parental_weekly_minutes_remaining: None,
+                    seconds_remaining_until_kick: None,
                 }),
             };
             Some(resp.encode_to_vec())
@@ -10231,9 +10246,9 @@ mod tests {
 
         let body = parsed.body.expect("v1 queue update must carry a body");
         let req = LogonQueueUpdateRequest::decode(body.as_ref()).unwrap();
-        assert_eq!(req.position, Some(2));
-        assert_eq!(req.estimated_time, Some(30));
-        assert_eq!(req.eta_deviation_in_sec, Some(10));
+        assert_eq!(req.position, 2);
+        assert_eq!(req.estimated_time, 30);
+        assert_eq!(req.eta_deviation_in_sec, 10);
     }
 
     /// Queue end: v2 method 3 / v1 method 13 on the dialect's listener
@@ -10512,6 +10527,7 @@ mod tests {
                 minutes_remaining: Some(42),
                 parental_daily_minutes_remaining: None,
                 parental_weekly_minutes_remaining: None,
+                seconds_remaining_until_kick: None,
             }),
         };
         let mut buf = Vec::new();

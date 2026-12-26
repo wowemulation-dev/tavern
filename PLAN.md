@@ -735,9 +735,9 @@ CN hosts) landed — see §E5; store/shop remains optional.
   notification.v1, config, profanity, and BGS option messages. Google
   protobuf descriptor imports (`google.protobuf.*`, 35 simple names) are
   excluded as non-BGS schema.
-- `bgs.proto` now has 740 messages (including V-number collision aliases);
+- `bgs.proto` now has 779 messages (including V-number collision aliases);
   message shapes choose the max-field descriptor variant; verifier:
-  728 exact-match, 12 known pre-existing non-exact, 0 unexpected.
+  779 exact-match, 0 non-exact, 0 unexpected after the §E7 shape audit.
 - Naming/conventions: `V2`/`V3`/... suffixes for successive simple-name
   collisions; nested client messages are emitted top-level (name-based
   verification); new enum value identifiers that would collide are
@@ -963,11 +963,11 @@ Ribbit/TACT/CDN stays in cascette-rs — this plan does not duplicate it.
 - Extend `dev/verify_bgs_protos.py` with a coverage gate: every client BGS
   service has a constant and a dispatch arm; every client BGS message has a
   Tavern counterpart per generation; report per-service implemented/known
-  counts. **Landed 2026-12-26:** verifier now reports message coverage
-  (`650/650`, missing 0), service dispatch (`46/46` implemented,
-  0 known-not-implemented), service hashes (46 constants), method ids, and
-  message shapes (740 tavern messages, 728 exact, 12 known pre-existing
-  non-exact, 0 failures).
+  counts. **Landed 2026-12-26:** verifier reports message coverage
+  (`650/650`, missing 0), service dispatch (50/50 implemented, 0
+  known-not-implemented), service hashes (50 constants), method ids, and
+  message shapes (779 tavern messages, 779 exact, 0 non-exact,
+  0 failures).
 - Unit tests per handler; synthetic client flows for each new service;
   descriptor-shape tests matching this plan's generation matrix.
   **Status:** 141 tests pass across the workspace (handler flows for every
@@ -1237,8 +1237,8 @@ Work:
   37 V-suffixed club.v1.client collision aliases from the 1.60.1.71619
   descriptors (plus corrected four nested type references) so the handler
   wire shapes match the client package; 779 tavern messages now match
-  (767 exact, 12 known deltas). Server semantics without client evidence
-  remain open and documented.
+  exactly (0 deltas). Server semantics without client evidence remain open
+  and documented.
 - **Legacy notification v1 — partially landed 2026-12-26:** implemented
   `SendNotification` and `OnNotificationReceived` with the proven v1
   `NotificationV1`/`TargetV1` shapes and `0xE1CB2EA8`/`0x80000001`
@@ -1246,20 +1246,32 @@ Work:
   replies NoData. Subscribe/Unsubscribe/Publish remain unimplemented until
   their payload/reply types are proven via REA. Keep v2 notification
   behavior intact; dispatch by service hash, not guessed dialect.
-- **Per-generation shape audit:** use REA and the per-build descriptors to
-  resolve the 12 known non-exact message deltas and record exact
-  generation supersets; do not keep only "matches at least one build"
-  claims for newly implemented shapes. New collision shapes
+- **Per-generation shape audit — landed 2026-12-26:** resolved all 12
+  previously known message deltas against the per-build descriptor
+  shapes (now **779/779 exact, 0 non-exact**): `ObjectAddress.object_id`
+  to uint64, client `ErrorInfo` (object_address/status/service_hash/
+  method_id), `LogonOptions` oneof `additional_id` (email/phone_number),
+  required `LogonQueueUpdateRequest` fields, `PrivacyInfo` enum
+  `GameInfoPrivacy`, `AccountState.government_curfew` (1.14+), optional
+  tags on `GetAccountStateResponse`/`GetGameAccountStateResponse`,
+  `GameTimeRemainingInfo.seconds_remaining_until_kick`,
+  `GameSessionInfo.start_time`, `IgrId.game_account` oneof variant, and
+  the G5 superset `AccountLevelInfo` fields (identity_check_status,
+  ratings_board_minimum_age, phone_number, birthdate,
+  legal_country_feature_restrictions_applied, opt_ins, age_verification;
+  enum `IdentityVerificationStatus`). New collision shapes
   `NotificationV1`/`TargetV1` and the 37 club.v1.client aliases are exact
-  matches in the named builds and now count in the 779-message/767-exact
-  verifier totals.
+  matches in the named builds.
 - **G0 and client-side usage:** establish whether 1.13.x (G0) uses
   ClubService/ClubListener and legacy notification v1 by inspecting a
-  decrypted 1.13.x binary with REA (or record the REA import/timeout
-  blocker); keep the G0 row open until then. Update
-  `docs/bgs-service-map.md`: total 50 services, G6 36 services / 251
-  methods, descriptor blind spot, G1-G3 legacy notification v1 presence
-  vs G4-G5 absence.
+  decrypted 1.13.x binary with REA; **blocker recorded 2026-12-26**:
+  Ghidra import of the 46 MB 1.14.0 client exceeded the 2700 s startup
+  deadline (timeout/OOM; PLAN gate rule), so 1.13.x (36-39 MB) stays open.
+  The bounded scan found no ClubService/notification v1 routing-key
+  immediates or descriptor-name strings in 1.13.x, but that is not
+  absence proof. `docs/bgs-service-map.md` documents total 50 services,
+  G6 36 services / 251 methods, the descriptor blind spot, and G1-G3
+  legacy notification v1 presence vs G4-G5 absence.
 - Re-run the verifier and add descriptor-shape tests for the binary-only
   services' method tables; keep REA evidence identifiers/offsets with the
   landed rows.
