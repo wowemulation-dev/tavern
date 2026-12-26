@@ -15,13 +15,29 @@ with `cd load-test && uv run python ../dev/verify_bgs_protos.py --service-map`.
 > (not 46); G6 bna registers **36 services / 251 methods** (not 32 / 169).
 > The four hashes and method-id tables are registered in
 > `service_hash.rs`/`method_id.rs`. Legacy notification v1
-> `SendNotification`/`OnNotificationReceived` and the 50 proven
-> ClubService bindings plus all 21 ClubListener pushes are implemented
-> (PLAN §E7); three unproven ClubService bindings (AddMember,
-> GetInvitation, SetMessagePinned) and legacy Subscribe/Unsubscribe/
-> Publish remain open. The tables below remain
-> descriptor-derived; see §E7 for verified method ids, generation
+> `SendNotification`/`OnNotificationReceived` and the 53 proven
+> ClubService bindings (50 Windows + 3 macOS) plus all 21 ClubListener
+> pushes are implemented (PLAN §E7); three ClubService bindings
+> (AddMember, GetInvitation, SetMessagePinned) and legacy
+> Subscribe/Unsubscribe/Publish remain unproven and are ignored with a
+> warning (negative REA evidence recorded in PLAN §E7). The tables below
+> remain descriptor-derived; see §E7 for verified method ids, generation
 > presence, and remaining work.
+>
+> **G0 world-connection social RPCs (REA, 2026-12-26):** the 1.13.2
+> client carries ClubService/ClubListener, notification v1, Friends,
+> Presence, UserManager, ClubMembership, Report, and Resources wrappers,
+> but computes service hashes from the package-qualified 1.13.2 names
+> (`bgs.protocol.*`, e.g. ClubService `0xCBEDD5C7`, ClubListener
+> `0x40BE3344`, NotificationService `0x53C8C253`, NotificationListener
+> `0xC1490E58`) and sends them over the **world/game connection** as
+> opcode `0x36f4` with framing
+> `u16 0x36f4, u64 (hash << 32 | method key), u64 0, u32 token,
+> u32 payload_size, payload`. They are not sent on the BGS logon
+> connection. Tavern stops at the realm-join handoff, so these G0 hashes
+> are out of BGS-server scope and are not aliased or dispatched; the
+> descriptor_name hashes below remain the only G0 BGS-service hashes
+> Tavern handles.
 
 ## Generations
 
@@ -212,11 +228,14 @@ table (only code references to `.proto` names).
   `ContentHandle`),
   ChallengeNotify/AccountNotify (logged/ignored).
 - **Known, not implemented:** no service-level stubs remain; method-level
-  unproven bindings stay open — three ClubService methods (AddMember,
-  GetInvitation, SetMessagePinned)
-  and legacy notification v1 Subscribe/Unsubscribe/Publish. Descriptor-
-  backed 46 services and both binary-only services have handlers or push
-  senders (empty-state/no-backend services noted above).
+  unproven bindings stay open and are ignored with a warning — three
+  ClubService methods (AddMember, GetInvitation, SetMessagePinned) and
+  legacy notification v1 Subscribe/Unsubscribe/Publish. Negative REA
+  evidence for all six bindings is recorded in PLAN §E7; server tests
+  assert they produce no fabricated replies. Descriptor-backed 46
+  services and both binary-only services have handlers or push senders
+  (empty-state/no-backend services noted above). G0 social RPCs are
+  world-connection-only and not part of Tavern's BGS server.
 - **No constant:** none — 50 BGS service hashes have constants (46
   descriptor-backed + 4 binary-only from REA); `report.v2.ReportService`
   `0x3A4218FB` and the 12 desktop-only ones were added in PLAN §E1. Gap

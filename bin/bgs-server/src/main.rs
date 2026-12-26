@@ -11760,17 +11760,27 @@ mod tests {
         assert_eq!(relayed.target_account_id.unwrap().low, 7);
         assert_eq!(relayed.attribute.len(), 1);
 
-        // Unverified v1 method gets no fabricated reply.
-        let frames = handle_notification_v1_service(
-            &state,
-            &mut a,
-            &legacy_notification_header(method_id::notification_v1::SUBSCRIBE),
+        // Unproven legacy methods (Subscribe 6, Unsubscribe 7, Publish 8)
+        // get no fabricated reply (PLAN §E7 audit).
+        for method in [
             method_id::notification_v1::SUBSCRIBE,
-            None,
-        )
-        .await
-        .unwrap();
-        assert!(frames.is_empty());
+            method_id::notification_v1::UNSUBSCRIBE,
+            method_id::notification_v1::PUBLISH,
+        ] {
+            let frames = handle_notification_v1_service(
+                &state,
+                &mut a,
+                &legacy_notification_header(method),
+                method,
+                None,
+            )
+            .await
+            .unwrap();
+            assert!(
+                frames.is_empty(),
+                "unproven legacy notification method {method}"
+            );
+        }
     }
     fn block_list_header(method: u32) -> Header {
         Header {
@@ -13934,16 +13944,18 @@ mod tests {
             Some("hello")
         );
 
-        // Unproven binding (AddMember 0x1d) returns no frames.
-        let frames = handle_club_service(
-            &state,
-            &mut a,
-            &club_service_header(method_id::club::ADD_MEMBER),
+        // Unproven bindings (AddMember 0x1d, GetInvitation 0x36,
+        // SetMessagePinned 0x99) return no frames (PLAN §E7 audit).
+        for method in [
             method_id::club::ADD_MEMBER,
-            None,
-        )
-        .await
-        .unwrap();
-        assert!(frames.is_empty());
+            method_id::club::GET_INVITATION,
+            method_id::club::SET_MESSAGE_PINNED,
+        ] {
+            let frames =
+                handle_club_service(&state, &mut a, &club_service_header(method), method, None)
+                    .await
+                    .unwrap();
+            assert!(frames.is_empty(), "unproven ClubService method {method:#x}");
+        }
     }
 }

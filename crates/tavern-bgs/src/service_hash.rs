@@ -83,6 +83,13 @@ pub const CLUB_MEMBERSHIP_LISTENER_V1: u32 = 0x2B34597B;
 // Binary-only service declarations: service-only .proto files are not
 // embedded in descriptor trees; hashes verified from bna 2.50.6/2.54.2
 // registration code and 1.14.0+ client routing keys (PLAN §E7).
+//
+// G0 (1.13.2) is different: its social wrappers use FNV-1a of the
+// package-qualified 1.13.2 names (`bgs.protocol.*`, e.g. ClubService
+// 0xCBEDD5C7) over the world/game connection opcode 0x36f4, not the
+// descriptor_name (`bnet.protocol.*`) hashes of the BGS logon connection.
+// Tavern stops at the realm-join handoff, so those hashes are not part of
+// its BGS service dispatch.
 
 /// `bnet.protocol.club.v1.ClubService` — full club CRUD/stream service.
 pub const CLUB_SERVICE_V1: u32 = 0xE273DE0E;
@@ -292,6 +299,96 @@ mod tests {
             fnv1a_32("bnet.protocol.notification.NotificationListener"),
             NOTIFICATION_LISTENER_V1_LEGACY
         );
+    }
+
+    /// G0 (1.13.2) social wrappers compute package-qualified hashes
+    /// (`bgs.protocol.*`) and send them on the world/game connection, not
+    /// on the BGS logon connection (PLAN §E7 G0 audit). Pin both the
+    /// 1.13.2 binary immediates and their difference from the
+    /// descriptor_name hashes Tavern dispatches.
+    #[test]
+    fn g0_world_connection_social_hashes() {
+        let cases = [
+            (
+                "bgs.protocol.club.v1.ClubService",
+                0xCBEDD5C7,
+                CLUB_SERVICE_V1,
+            ),
+            (
+                "bgs.protocol.club.v1.ClubListener",
+                0x40BE3344,
+                CLUB_LISTENER_V1,
+            ),
+            (
+                "bgs.protocol.notification.v1.NotificationService",
+                0x53C8C253,
+                NOTIFICATION_SERVICE_V1_LEGACY,
+            ),
+            (
+                "bgs.protocol.notification.v1.NotificationListener",
+                0xC1490E58,
+                NOTIFICATION_LISTENER_V1_LEGACY,
+            ),
+            (
+                "bgs.protocol.friends.v1.FriendsService",
+                0xABDFED63,
+                FRIENDS_SERVICE_V1,
+            ),
+            (
+                "bgs.protocol.friends.v1.FriendsListener",
+                0xA6717548,
+                FRIENDS_NOTIFY_V1,
+            ),
+            (
+                "bgs.protocol.presence.v1.PresenceService",
+                0xD8F94B3B,
+                PRESENCE_SERVICE_V1,
+            ),
+            (
+                "bgs.protocol.presence.v1.PresenceListener",
+                0xE8836F50,
+                PRESENCE_LISTENER_V1,
+            ),
+            (
+                "bgs.protocol.user_manager.v1.UserManagerService",
+                0x8EE5694E,
+                USER_MANAGER_SERVICE_V1,
+            ),
+            (
+                "bgs.protocol.user_manager.v1.UserManagerListener",
+                0xB3426BB3,
+                USER_MANAGER_NOTIFY_V1,
+            ),
+            (
+                "bgs.protocol.club.v1.membership.ClubMembershipService",
+                0xC1A60DF9,
+                CLUB_MEMBERSHIP_SERVICE_V1,
+            ),
+            (
+                "bgs.protocol.club.v1.membership.ClubMembershipListener",
+                0x0615039E,
+                CLUB_MEMBERSHIP_LISTENER_V1,
+            ),
+            (
+                "bgs.protocol.report.v1.ReportService",
+                0x724F5F47,
+                REPORT_SERVICE_V1,
+            ),
+            (
+                "bgs.protocol.report.v2.ReportService",
+                0xA2480772,
+                REPORT_SERVICE_V2_LEGACY,
+            ),
+            (
+                "bgs.protocol.resources.v1.ResourcesService",
+                0x4B104C53,
+                RESOURCES_V1,
+            ),
+        ];
+        for (name, g0_hash, bgs_hash) in cases {
+            assert_eq!(fnv1a_32(name), g0_hash, "{name}");
+            assert_ne!(g0_hash, bgs_hash, "{name} must not alias the BGS hash");
+        }
     }
 
     #[test]

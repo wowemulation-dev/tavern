@@ -278,3 +278,42 @@ desktop, desktoprestore), enforcement (banned/suspended/no-time),
 authenticator, queue, 200-client burst, fuzz 200/200, SRP oracle, and the
 full gate suite (112 tests x2 configs, fmt, clippy, deny, doc, ruff, mado).
 It found and fixed `a344b06` (email ticket) and `bee23dd` (load-test seed).
+
+## 10. E7 binary-only services and G0 audit (2026-12-26)
+
+REA analysis of bna 2.50.6 Windows (`battle.net.dll`, SHA-256
+`4f4b3d5349cd398a21785d82928112ee43caf729a36cff43168cccb6a5234700`), bna
+2.54.2 Windows (`7ad883816f6d210ebcd124f5c10183d8c73561960c76a98b237c0f36df8b86fa`),
+and macOS `battle.net-core` 2.50.6 (SHA-256
+`66efaa155cce6757f7a7262db12b962fe5358655443023c9a5ed59394a53fecf`)
+found four descriptor-omitted services: ClubService `0xE273DE0E` (56
+methods), ClubListener `0x80909D73` (21), notification v1
+NotificationService `0x0CBE3C43` (4), and NotificationListener `0xE1CB2EA8`
+(1). Total BGS services are **50**; G6 bna registers **36 services / 251
+methods**. Tavern implements 53/56 ClubService bindings (50 Windows + 3
+macOS getters), all 21 ClubListener pushes, and legacy
+SendNotification/OnNotificationReceived. The three unproven ClubService
+bindings (AddMember 0x1d, GetInvitation 0x36, SetMessagePinned 0x99) and
+legacy Subscribe/Unsubscribe/Publish (6/7/8) stay ignored with warnings;
+server tests assert they return no fabricated replies.
+
+G0 (1.13.2.31650, `Wow.dump.exe`) was resolved by bounded disassembly and
+string analysis (no full Ghidra import): the 1.13.2 client carries social
+service wrappers (`wowbattlenet::auroraclubs`, `aurorafriendscache`,
+`aurorapresencecache`, `auroranotifications`) that hash the
+package-qualified 1.13.2 service names (`bgs.protocol.*`, e.g. ClubService
+`0xCBEDD5C7`, ClubListener `0x40BE3344`, NotificationService `0x53C8C253`,
+NotificationListener `0xC1490E58`) and send requests over the
+**world/game connection** opcode `0x36f4` (`auroradispatcher` callback
+`0x1412b5ad0` -> `SendGamePacket` `0x14082dc70`, world manager
+`DAT_14261e7c0`) with framing `u16 0x36f4, u64 (hash << 32 | method key),
+u64 0, u32 token, u32 payload_size, payload`. They do not travel on the
+BGS logon connection. Tavern stops at the realm-join handoff, so these G0
+hashes are out of BGS-server scope; no G0 aliases or push hashes are
+added. `service_hash.rs` pins the G0 hashes next to the descriptor_name
+BGS constants.
+
+Verifier state: 35 descriptor builds, 779 Tavern messages, 779 exact matches
+(0 non-exact), 650/650 message coverage, 50/50 services dispatched, 0
+failures. `cargo nextest` count is 142 (including the negative-binding
+assertions and G0-hash test).

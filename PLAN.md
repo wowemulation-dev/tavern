@@ -118,7 +118,7 @@ as the items below land.
 | GameUtilities other methods | 1.14+: Register/UnregisterUtilities keyed to v1 hash with 1.14.0 shapes (`UnregisterUtilities` is NO_RESPONSE); `GetAllValuesForAttribute` (10) handled, empty list | `GetAllValuesForAttribute` (2) handled, empty list | same |
 | Session service | n/a | n/a | create/restore/destroy + methods 4-6 implemented on bna 2.50.6 schemas; `OnSessionCreated`/`OnSessionDestroyed` pushes on `0xBCA72135`; clean destroy (D2 step 5) capture-pending |
 | Queue pushes | done (methods 12/13) | v2 shapes implemented (`LogonQueueUpdateNotification` on method 2, NoData end on method 3, dialect listener hash); admission policy undecided (no opt-in bit in `LogonRequestV2`), capture-unverified | same shared path |
-| BGS services (46 descriptor-backed; 50 total after §E7) | Presence/Friends/Report v1/v2-legacy/UserManager/ClubMembership v1 implemented (in-memory membership state/settings/mentions) | Presence/Friends/Whisper/Notification/BlockList/Report v3/ClubMembership implemented; legacy notification v1 SendNotification/OnNotificationReceived implemented; ClubService/ClubListener implemented at proven bindings | 32 descriptor-backed G6 services have handlers or push senders; channel v2 + club membership + ClubService/ClubListener have in-memory backends; three ClubService and three legacy v1 method bindings stay open (§E7) |
+| BGS services (46 descriptor-backed; 50 total after §E7) | Presence/Friends/Report v1/v2-legacy/UserManager/ClubMembership v1 implemented (in-memory membership state/settings/mentions) | Presence/Friends/Whisper/Notification/BlockList/Report v3/ClubMembership implemented; legacy notification v1 SendNotification/OnNotificationReceived implemented; ClubService/ClubListener implemented at proven bindings | 32 descriptor-backed G6 services have handlers or push senders; channel v2 + club membership + ClubService/ClubListener have in-memory backends; three ClubService and three legacy v1 method bindings remain unproven/ignored (§E7; G0 social RPCs are world-connection-only and out of Tavern scope) |
 
 ## A. v2 game client: remaining work (P0)
 
@@ -1174,9 +1174,12 @@ NotificationListener (0xE1CB2EA8): 1 OnNotificationReceived
   `GetTicketsRequest -> GetTicketsResponse`; the remaining observed
   methods take the matching `*Request` and use RPCStatus-only (NoData)
   replies. **Unproven bindings stay unimplemented:** AddMember (0x1d),
-  GetInvitation (0x36), and SetMessagePinned (0x99) — no client/tool call
-  site found in bna 2.50.6 Windows/macOS, bna 2.54.2, or the scanned game
-  clients.
+  GetInvitation (0x36), and SetMessagePinned (0x99). Negative evidence
+  (2026-12-26): bna 2.50.6 Windows/macOS, bna 2.51.0.17296, and bna
+  2.54.2.18141 contain only request message RTTI/registration names for
+  these three bindings; no `SendOnBnetThread` instantiation, call site, or
+  routing key exists. macOS 2.50.6 has prototype RTTI for
+  `GetInvitationResponse` only (message metadata, no call binding).
 - **ClubListener (21/21 proven):** all 21 `*Notification` message types
   from `club_notification.proto` are subscribed by bna
   `ListenOnBnetThread` and map to the listener method ids in `method_id`.
@@ -1187,7 +1190,13 @@ NotificationListener (0xE1CB2EA8): 1 OnNotificationReceived
   matches to the bna 2.50.6 `notification_types.proto` descriptor) and
   corrected `Subscription.target` to `TargetV1`. Subscribe (6),
   Unsubscribe (7), and Publish (8) bindings remain unproven and are
-  intentionally not implemented.
+  intentionally not implemented. Negative evidence (2026-12-26): the bna
+  2.50.6 method registration table names ids 1, 6, 7, 8, but no tool binary
+  carries request wrapper classes (`SubscribeRequest`, `UnsubscribeRequest`,
+  `PublishRequest`) or routing keys for ids 6-8; game clients 1.13.2
+  through 1.60.1 likewise have no legacy notification v1 routing keys for
+  those ids on the BGS connection (1.13.2 has a world-connection key only
+  for method 1 under the G0 package-qualified naming documented below).
 
 #### REA gate for implementation
 
@@ -1263,16 +1272,33 @@ Work:
   enum `IdentityVerificationStatus`). New collision shapes
   `NotificationV1`/`TargetV1` and the 37 club.v1.client aliases are exact
   matches in the named builds.
-- **G0 and client-side usage:** establish whether 1.13.x (G0) uses
-  ClubService/ClubListener and legacy notification v1 by inspecting a
-  decrypted 1.13.x binary with REA; **blocker recorded 2026-12-26**:
-  Ghidra import of the 46 MB 1.14.0 client exceeded the 2700 s startup
-  deadline (timeout/OOM; PLAN gate rule), so 1.13.x (36-39 MB) stays open.
-  The bounded scan found no ClubService/notification v1 routing-key
-  immediates or descriptor-name strings in 1.13.x, but that is not
-  absence proof. `docs/bgs-service-map.md` documents total 50 services,
-  G6 36 services / 251 methods, the descriptor blind spot, and G1-G3
-  legacy notification v1 presence vs G4-G5 absence.
+- **G0 and client-side usage — resolved 2026-12-26 (bounded REA/disassembly
+  of 1.13.2.31650 `Wow.dump.exe`, no full Ghidra import needed):** the
+  1.13.2 client does carry ClubService/ClubListener, notification v1, and
+  other social service wrappers (`wowbattlenet::auroraclubs`,
+  `aurorafriendscache`, `aurorapresencecache`, `auroranotifications`).
+  Their service hashes are FNV-1a of the **package-qualified** 1.13.2
+  names (`bgs.protocol.*`), not the `bnet.protocol.*` `descriptor_name`
+  hashes from the descriptors: ClubService `0xCBEDD5C7`, ClubListener
+  `0x40BE3344`, NotificationService `0x53C8C253`, NotificationListener
+  `0xC1490E58`, FriendsService `0xABDFED63`, FriendsListener `0xA6717548`,
+  PresenceService `0xD8F94B3B`, PresenceListener `0xE8836F50`,
+  UserManagerService `0x8EE5694E`, UserManagerListener `0xB3426BB3`,
+  ClubMembershipService `0xC1A60DF9`, ClubMembershipListener `0x0615039E`,
+  ReportService v1 `0x724F5F47`, ReportService v2 `0xA2480772`,
+  ResourcesService `0x4B104C53`.
+  However, these RPCs go over the **world/game connection** as opcode
+  `0x36f4` with framing `u16 0x36f4, u64 key64 (hash << 32 | method key),
+  u64 0, u32 token, u32 payload_size, protobuf payload`
+  (`auroradispatcher` transport callback `0x1412b5ad0` -> `SendGamePacket`
+  `0x14082dc70` on world manager `DAT_14261e7c0`). They are **not** sent on
+  the BGS logon connection handled by Tavern, which uses the
+  descriptor_name-hashed core services only (`bgs::` stubs). Tavern stops
+  at the realm-join handoff (§Out of scope), so no G0 social-service aliases
+  or push hashes are added; the G0 hashes are pinned in a `service_hash.rs`
+  test only. `docs/bgs-service-map.md` documents total 50 services, G6 36
+  services / 251 methods, the descriptor blind spot, and G1-G3 legacy
+  notification v1 presence vs G4-G5 absence.
 - Re-run the verifier and add descriptor-shape tests for the binary-only
   services' method tables; keep REA evidence identifiers/offsets with the
   landed rows.
