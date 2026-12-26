@@ -47,7 +47,7 @@ constant (falls to the "unknown service" warn).
 | `game_utilities.GameUtilities` | `3FC1274D` | 8 | 8 | 8 | 8 | – | – | – | impl |
 | `sns.v2.client.SocialNetworkService` | `4D9BC79B` | – | – | – | – | – | – | 4 | known |
 | `sns.v2.client.SocialNetworkListener` | `4E04F430` | – | – | – | – | – | – | 1 | known |
-| `voice.v3.client.VoiceService` | `4FBC6B97` | – | – | – | – | – | – | 2 | known |
+| `voice.v3.client.VoiceService` | `4FBC6B97` | – | – | – | – | – | – | 2 | impl |
 | `account.AccountNotify` | `54DFDA17` | 4 | 4 | 4 | 4 | – | – | 4 | impl |
 | `friends.v2.client.FriendsService` | `5869BE8C` | – | – | – | – | 14 | 18 | 14 | impl |
 | `game_utilities.v2.client.GameUtilities` | `5DBB51C2` | – | – | – | – | 2 | 2 | – | impl |
@@ -64,10 +64,10 @@ constant (falls to the "unknown service" warn).
 | `block_list.v1.client.BlockListService` | `8E8F5FB0` | – | – | – | 6 | 7 | 7 | 6 | impl |
 | `club.v1.ClubMembershipService` | `94B94786` | 7 | 7 | 7 | 7 | 7 | 7 | 7 | known |
 | `authentication.v2.client.AuthenticationListener` | `9DA8116B` | – | – | – | – | 4 | 4 | 4 | impl |
-| `publication.v2.client.PublicationListener` | `9E8758D9` | – | – | – | – | – | – | 1 | known |
+| `publication.v2.client.PublicationListener` | `9E8758D9` | – | – | – | – | – | – | 1 | impl |
 | `friends.FriendsService` | `A3DDB1BD` | 13 | 13 | 13 | 13 | – | – | – | impl |
 | `block_list.v1.client.BlockListListener` | `B5DD8A75` | – | – | – | 2 | 2 | 2 | 2 | impl |
-| `diag.DiagService` | `B96F5297` | – | – | – | – | – | – | 3 | known |
+| `diag.DiagService` | `B96F5297` | – | – | – | – | – | – | 3 | impl |
 | `challenge.ChallengeNotify` | `BBDA171F` | 2 | 2 | 2 | 2 | – | – | – | impl |
 | `user_manager.UserManagerNotify` | `BC872C22` | 4 | 4 | 4 | – | – | – | – | impl |
 | `session.v2.client.SessionListener` | `BCA72135` | – | – | – | – | – | – | 5 | impl |
@@ -173,7 +173,7 @@ table (only code references to `.proto` names).
 
 ## Tavern coverage summary
 
-- **Implemented:** 33 services — ConnectionService, v1 AuthenticationServer +
+- **Implemented:** 36 services — ConnectionService, v1 AuthenticationServer +
   AuthenticationClient (push), v2 AuthenticationService + AuthenticationListener
   (push), v1/v2 GameUtilities, v1/v2 AccountService, SessionService +
   SessionListener (desktop), PresenceService v2 + PresenceListener v2 (push),
@@ -182,12 +182,14 @@ table (only code references to `.proto` names).
   WhisperListener v2 (push), NotificationService v2 + NotificationListener v2
   (push), BlockListService + BlockListListener (push), ReportService
   v1/v2-legacy/v3, UserManagerService + UserManagerNotify (push),
-  PresenceService v1 + PresenceListener v1 (push),
+  PresenceService v1 + PresenceListener v1 (push), DiagService,
+  PublicationListener (receive-only, no publication source), VoiceService
+  (no voice provider configured),
   Resources (`GetTitleIcons` only; `GetContentHandle` unimplemented),
   ChallengeNotify/AccountNotify (logged/ignored).
-- **Known, not implemented:** 13 services — club (service + listener) and
-  the 11 desktop-only services (channel v2 x4, sns x2, voice,
-  recent_players x2, diag, publication_listener).
+- **Known, not implemented:** 10 services — club (service + listener) and
+  the 8 remaining desktop-only services (channel v2 x4, sns x2,
+  recent_players x2).
 - **No constant:** none since E1 (all 46 BGS service hashes have constants;
   `report.v2.ReportService` `0x3A4218FB` and the 12 desktop-only ones were
   added in PLAN §E1). Gap detail in

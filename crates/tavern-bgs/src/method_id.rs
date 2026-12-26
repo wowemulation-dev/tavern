@@ -158,6 +158,24 @@ pub mod whisper_listener {
     pub const ON_TYPING_INDICATOR: u32 = 6;
 }
 
+/// DiagService (0xB96F5297) — desktop app (G6).
+pub mod diag {
+    pub const GET_VAR: u32 = 1;
+    pub const SET_VAR: u32 = 2;
+    pub const QUERY: u32 = 3;
+}
+
+/// PublicationListener (0x9E8758D9) — desktop push (S→C), G6.
+pub mod publication_listener {
+    pub const ON_PUBLICATION_RECEIVED: u32 = 1;
+}
+
+/// VoiceService (0x4FBC6B97) — desktop app (G6).
+pub mod voice {
+    pub const CREATE_LOGIN_CREDENTIALS: u32 = 1;
+    pub const CREATE_CHANNEL_STT_TOKEN: u32 = 2;
+}
+
 /// UserManagerService (0x3E19268A) — v1 game client (G0-G2).
 pub mod user_manager {
     pub const SUBSCRIBE: u32 = 1;

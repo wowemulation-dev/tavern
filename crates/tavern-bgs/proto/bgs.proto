@@ -2444,3 +2444,112 @@ message StateChangedNotification {
   repeated PresenceState state = 2;
   optional uint32 subscriber_program = 3;
 }
+
+// --- Diag v1 (desktop app, G6) ---
+//
+// DiagService (0xB96F5297): GetVar 1 / SetVar 2 / Query 3.
+// Query request/response are suffixed V3 because presence v2/v1 own the
+// earlier QueryRequest/QueryResponse names.
+message GetVarRequest {
+  required string name = 1;
+}
+
+message GetVarResponse {
+  required string value = 1;
+}
+
+message SetVarRequest {
+  required string name = 1;
+  required string value = 2;
+}
+
+message QueryRequestV3 {
+  required string name = 1;
+  repeated string args = 2;
+}
+
+message Row {
+  repeated string values = 1;
+}
+
+message QueryResponseV3 {
+  required string name = 1;
+  repeated string columns = 2;
+  repeated Row rows = 3;
+}
+
+// --- Publication v2 listener (desktop app, G6) ---
+//
+// PublicationListener (0x9E8758D9): OnPublicationReceived 1 (S→C).
+// Filter is FilterV2 (the notification v2 Filter owns the bare name) and
+// SubscribeResult is SubscribeResultV2 (presence v1 owns the bare name).
+message Target {
+  optional string topic_name = 1;
+  optional string identity = 2;
+}
+
+message FilterV2 {
+  optional uint32 title_id = 1;
+}
+
+message SubscribeOptions {
+}
+
+message SubscribeResultV2 {
+  optional Target target = 1;
+  optional uint32 status = 2;
+}
+
+message Article {
+  optional Target target = 1;
+  repeated AttributeV2 attribute = 2;
+  optional uint64 creation_time_ms = 3;
+}
+
+message PublicationReceivedNotification {
+  repeated Article articles = 1;
+}
+
+// --- Voice v3 (desktop app, G6) ---
+//
+// VoiceService (0x4FBC6B97): CreateLoginCredentials 1 /
+// CreateChannelSttToken 2.
+enum VoiceJoinType {
+  VOICE_JOIN_NORMAL = 0;
+  VOICE_JOIN_MUTED = 1;
+}
+
+enum VoiceMuteReason {
+  VOICE_MUTE_REASON_NONE = 0;
+  VOICE_MUTE_REASON_PARENTAL_CONTROL_LISTEN_ONLY = 1;
+  VOICE_MUTE_REASON_REQUESTED = 2;
+  VOICE_MUTE_REASON_SQUELCHED = 3;
+}
+
+enum VoiceProviderVersion {
+  VOICE_PROVIDER_V4 = 0;
+  VOICE_PROVIDER_V5 = 1;
+}
+
+message VoiceCredentials {
+  optional string voice_account_id = 1;
+  optional string token = 2;
+  optional string url = 3;
+  optional uint32 join_type = 4;
+  optional uint32 mute_reason = 5;
+}
+
+message CreateLoginCredentialsRequest {
+}
+
+message CreateLoginCredentialsResponse {
+  optional VoiceCredentials credentials = 1;
+}
+
+message CreateChannelSttTokenRequest {
+  optional string channel_uri = 1;
+}
+
+message CreateChannelSttTokenResponse {
+  optional string token = 1;
+}

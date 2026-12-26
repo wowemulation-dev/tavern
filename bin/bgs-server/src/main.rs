@@ -31,26 +31,28 @@ use tavern_bgs::{
     BatchUnsubscribeRequestV2, BlockListState, BlockPlayerRequest, BlockPlayerRequestV2,
     BlockedPlayer, BlockedPlayerAddedNotification, BlockedPlayerAddedNotificationV2,
     BlockedPlayerRemovedNotification, BlockedPlayerRemovedNotificationV2, BlockedPlayerV2,
-    ClearRecentPlayersRequest, ConnectRequest, ConnectResponse, CreateFriendshipRequest,
-    CreateLabelRequest, CreateLabelResponse, CreateSessionRequest, CreateSessionResponse,
-    DeclineInvitationRequest, DestroySessionRequest, DisconnectNotification, EntityId, EventOrder,
-    ExternalChallengeNotification, Field, FieldKey, FieldOperation, Friend,
-    FriendAddedNotification, FriendNotification, FriendOfFriend, FriendOfFriendV2,
-    FriendRemovedNotification, FriendStateAssignment, FriendV2, GameAccountHandle,
-    GameAccountHandleV2, GameAccountList, GameAccountState, GameLevelInfo, GameSessionInfo,
-    GameStatus, GameTimeInfo, GenerateAuthTokenResponse, GetAccountStateResponse,
+    ClearRecentPlayersRequest, ConnectRequest, ConnectResponse, CreateChannelSttTokenRequest,
+    CreateChannelSttTokenResponse, CreateFriendshipRequest, CreateLabelRequest,
+    CreateLabelResponse, CreateLoginCredentialsRequest, CreateLoginCredentialsResponse,
+    CreateSessionRequest, CreateSessionResponse, DeclineInvitationRequest, DestroySessionRequest,
+    DisconnectNotification, EntityId, EventOrder, ExternalChallengeNotification, Field, FieldKey,
+    FieldOperation, Friend, FriendAddedNotification, FriendNotification, FriendOfFriend,
+    FriendOfFriendV2, FriendRemovedNotification, FriendStateAssignment, FriendV2,
+    GameAccountHandle, GameAccountHandleV2, GameAccountList, GameAccountState, GameLevelInfo,
+    GameSessionInfo, GameStatus, GameTimeInfo, GenerateAuthTokenResponse, GetAccountStateResponse,
     GetFriendListRequest, GetFriendListResponse, GetFriendsResponse, GetGameAccountStateResponse,
     GetGameSessionInfoResponse, GetGameTimeRemainingInfoResponse, GetLabelsResponse,
     GetLicensesResponse, GetReceivedInvitationsResponse, GetSentInvitationsResponse,
-    GetStateRequest, GetStateResponse, GetWhisperHistoryRequest, GetWhisperHistoryResponse, Header,
-    Identity, IgnoreInvitationRequest, IgnoreInvitationRequestV2, InvitationNotification,
-    IsFriendRequest, IsFriendResponse, Label, LabelAssignment, LabelCreatedNotification,
-    LabelRemovedNotification, LabelUpdatedNotification, LogonCompleteNotification,
-    LogonQueueUpdateRequest, LogonRecord, LogonRequest, LogonRequestV2, LogonResult, MessageId,
-    MessageOrigin, Notification, NotificationReceivedNotification, OperationType, OwnershipRequest,
-    PassExternalBlockListRequest, PresenceField, PresenceFieldKey, PresenceFieldState,
-    PresenceState, PresenceStateUpdatedNotification, ProcessId, QueryRequest, QueryRequestV2,
-    QueryResponse, QueryResponseV2, ReceivedInvitation, ReceivedInvitationAddedNotificationV2,
+    GetStateRequest, GetStateResponse, GetVarRequest, GetVarResponse, GetWhisperHistoryRequest,
+    GetWhisperHistoryResponse, Header, Identity, IgnoreInvitationRequest,
+    IgnoreInvitationRequestV2, InvitationNotification, IsFriendRequest, IsFriendResponse, Label,
+    LabelAssignment, LabelCreatedNotification, LabelRemovedNotification, LabelUpdatedNotification,
+    LogonCompleteNotification, LogonQueueUpdateRequest, LogonRecord, LogonRequest, LogonRequestV2,
+    LogonResult, MessageId, MessageOrigin, Notification, NotificationReceivedNotification,
+    OperationType, OwnershipRequest, PassExternalBlockListRequest, PresenceField, PresenceFieldKey,
+    PresenceFieldState, PresenceState, PresenceStateUpdatedNotification, ProcessId, QueryRequest,
+    QueryRequestV2, QueryRequestV3, QueryResponse, QueryResponseV2, QueryResponseV3,
+    ReceivedInvitation, ReceivedInvitationAddedNotificationV2,
     ReceivedInvitationRemovedNotificationV2, ReceivedInvitationV2, RecentPlayer,
     RecentPlayersAddedNotification, RecentPlayersRemovedNotification, RemoveFriendRequest,
     RemoveFriendRequestV2, RemoveLabelRequest, RemovedFriendAssignment,
@@ -61,8 +63,8 @@ use tavern_bgs::{
     SentInvitationAddedNotification, SentInvitationAddedNotificationV2,
     SentInvitationRemovedNotification, SentInvitationRemovedNotificationV2, SentInvitationV2,
     SessionCreatedNotification, SessionDestroyedNotification, SessionId, SessionKey,
-    SessionVariables, SetTypingIndicatorRequest, StateChangedNotification, SubmitReportRequest,
-    SubmitReportRequestV2, SubmitReportRequestV3, SubscribeNotification,
+    SessionVariables, SetTypingIndicatorRequest, SetVarRequest, StateChangedNotification,
+    SubmitReportRequest, SubmitReportRequestV2, SubmitReportRequestV3, SubscribeNotification,
     SubscribeNotificationRequest, SubscribeRequestV4, SubscribeResponse, SubscribeResponseV2,
     SubscribeResponseV3, SubscribeResponseV4, TitleTag, TypingIndicatorNotification,
     UnblockPlayerAssignment, UnblockPlayerRequest, UnblockPlayerRequestV2, UnsubscribeRequestV4,
@@ -310,6 +312,8 @@ pub struct BgsState {
     pub presence_v1_fields: dashmap::DashMap<u64, PresenceV1FieldMap>,
     /// Presence v1 subscriptions: session id → (account id, subscribed entity lows).
     pub presence_v1_subscriptions: dashmap::DashMap<String, (u64, Vec<u64>)>,
+    /// DiagService variables: name → value.
+    pub diag_vars: dashmap::DashMap<String, String>,
     /// World-server address handed to clients via `Param_ServerAddresses`
     /// in the `Command_RealmJoinRequest_v1` response (env `REALM_ADDRESS`,
     /// `REALM_PORT`). The realm server itself is an external integration;
@@ -598,6 +602,22 @@ pub async fn dispatch_frame(
         service_hash::REPORT_SERVICE_V2 => {
             handle_report_v3_service(state, session, header, method_id, body).await
         }
+        // Diag — desktop app (G6).
+        service_hash::DIAG_SERVICE_V2 => {
+            handle_diag_service(state, session, header, method_id, body).await
+        }
+        // PublicationListener — desktop push service (S→C only).
+        service_hash::PUBLICATION_LISTENER_V2 => {
+            info!(
+                session_id = %session.id,
+                method_id, "PublicationListener (S→C, ignoring)"
+            );
+            Ok(Vec::new())
+        }
+        // Voice — desktop app (G6).
+        service_hash::VOICE_SERVICE_V2 => {
+            handle_voice_service(state, session, header, method_id, body).await
+        }
         // BlockList — v2 game client and desktop (G3-G6).
         service_hash::BLOCK_LIST_SERVICE_V2 => {
             handle_block_list_service(state, session, header, method_id, body).await
@@ -680,11 +700,8 @@ pub async fn dispatch_frame(
         | service_hash::CHANNEL_MEMBERSHIP_LISTENER_V2
         | service_hash::SOCIAL_NETWORK_SERVICE_V2
         | service_hash::SOCIAL_NETWORK_LISTENER_V2
-        | service_hash::VOICE_SERVICE_V2
         | service_hash::RECENT_PLAYERS_SERVICE_V2
-        | service_hash::RECENT_PLAYERS_LISTENER_V2
-        | service_hash::DIAG_SERVICE_V2
-        | service_hash::PUBLICATION_LISTENER_V2 => {
+        | service_hash::RECENT_PLAYERS_LISTENER_V2 => {
             info!(
                 session_id = %session.id,
                 method_id, service_hash, "known v2 desktop service (not implemented)"
@@ -3064,6 +3081,7 @@ fn main() -> anyhow::Result<()> {
                 user_manager_subscriptions: dashmap::DashMap::new(),
                 presence_v1_fields: dashmap::DashMap::new(),
                 presence_v1_subscriptions: dashmap::DashMap::new(),
+                diag_vars: dashmap::DashMap::new(),
                 realm_ip: std::env::var("REALM_ADDRESS")
                     .unwrap_or_else(|_| "127.0.0.1".to_string()),
                 realm_port: std::env::var("REALM_PORT")
@@ -4813,6 +4831,147 @@ async fn handle_friends_v1_service(
     }
 }
 
+// --- Diag v1 (desktop app) ---
+
+/// DiagService dispatch (`0xB96F5297`, G6).
+///
+/// In-memory string variables; Query returns an empty result set (no
+/// diagnostic providers configured).
+async fn handle_diag_service(
+    state: &Arc<BgsState>,
+    session: &mut BgsSession,
+    header: &Header,
+    method_id: u32,
+    body: Option<&[u8]>,
+) -> anyhow::Result<Vec<Bytes>> {
+    if header.is_response.unwrap_or(false) {
+        return Ok(Vec::new());
+    }
+    let resp_header = Header {
+        service_id: header.service_id,
+        method_id: header.method_id,
+        token: header.token,
+        service_hash: header.service_hash,
+        is_response: Some(true),
+        status: Some(0),
+        ..Default::default()
+    };
+    match method_id {
+        method_id::diag::GET_VAR => {
+            let req = if let Some(b) = body {
+                GetVarRequest::decode(b)?
+            } else {
+                GetVarRequest::default()
+            };
+            let value = state
+                .diag_vars
+                .get(&req.name)
+                .map(|v| v.value().clone())
+                .unwrap_or_default();
+            let resp = GetVarResponse { value };
+            Ok(vec![serialize_frame(
+                &resp_header,
+                Some(&resp.encode_to_vec()),
+            )?])
+        }
+        method_id::diag::SET_VAR => {
+            let req = if let Some(b) = body {
+                SetVarRequest::decode(b)?
+            } else {
+                SetVarRequest::default()
+            };
+            state.diag_vars.insert(req.name, req.value);
+            Ok(vec![serialize_frame(&resp_header, None)?])
+        }
+        method_id::diag::QUERY => {
+            let req = if let Some(b) = body {
+                QueryRequestV3::decode(b)?
+            } else {
+                QueryRequestV3::default()
+            };
+            let resp = QueryResponseV3 {
+                name: req.name,
+                columns: Vec::new(),
+                rows: Vec::new(),
+            };
+            Ok(vec![serialize_frame(
+                &resp_header,
+                Some(&resp.encode_to_vec()),
+            )?])
+        }
+        _ => {
+            info!(session_id = %session.id, method_id, "unknown diag method");
+            Ok(Vec::new())
+        }
+    }
+}
+
+// --- Voice v3 (desktop app) ---
+
+/// VoiceService dispatch (`0x4FBC6B97`, G6).
+///
+/// No voice provider (Vivox) is configured: both methods return empty
+/// response messages (no credentials / no STT token).
+async fn handle_voice_service(
+    _state: &Arc<BgsState>,
+    session: &mut BgsSession,
+    header: &Header,
+    method_id: u32,
+    body: Option<&[u8]>,
+) -> anyhow::Result<Vec<Bytes>> {
+    if header.is_response.unwrap_or(false) {
+        return Ok(Vec::new());
+    }
+    let resp_header = Header {
+        service_id: header.service_id,
+        method_id: header.method_id,
+        token: header.token,
+        service_hash: header.service_hash,
+        is_response: Some(true),
+        status: Some(0),
+        ..Default::default()
+    };
+    match method_id {
+        method_id::voice::CREATE_LOGIN_CREDENTIALS => {
+            let _req = if let Some(b) = body {
+                CreateLoginCredentialsRequest::decode(b)?
+            } else {
+                CreateLoginCredentialsRequest::default()
+            };
+            info!(
+                session_id = %session.id,
+                "Voice CreateLoginCredentials (no voice provider configured)"
+            );
+            let resp = CreateLoginCredentialsResponse::default();
+            Ok(vec![serialize_frame(
+                &resp_header,
+                Some(&resp.encode_to_vec()),
+            )?])
+        }
+        method_id::voice::CREATE_CHANNEL_STT_TOKEN => {
+            let req = if let Some(b) = body {
+                CreateChannelSttTokenRequest::decode(b)?
+            } else {
+                CreateChannelSttTokenRequest::default()
+            };
+            info!(
+                session_id = %session.id,
+                channel_uri = ?req.channel_uri,
+                "Voice CreateChannelSttToken (no STT provider configured)"
+            );
+            let resp = CreateChannelSttTokenResponse::default();
+            Ok(vec![serialize_frame(
+                &resp_header,
+                Some(&resp.encode_to_vec()),
+            )?])
+        }
+        _ => {
+            info!(session_id = %session.id, method_id, "unknown voice method");
+            Ok(Vec::new())
+        }
+    }
+}
+
 // --- Presence v1 (v1 game client) ---
 
 /// PresenceListener v1 push frame (`0x890AB85F`, S→C).
@@ -6320,6 +6479,7 @@ mod tests {
             user_manager_subscriptions: dashmap::DashMap::new(),
             presence_v1_fields: dashmap::DashMap::new(),
             presence_v1_subscriptions: dashmap::DashMap::new(),
+            diag_vars: dashmap::DashMap::new(),
             realm_ip: "127.0.0.1".to_string(),
             realm_port: 8085,
             web_login_base_url: "http://127.0.0.1:8080".to_string(),
@@ -8311,5 +8471,129 @@ mod tests {
         .unwrap();
         // Only A's own OnStateChanged frame (returned) exists; B's channel is empty.
         assert!(b_rx.try_recv().is_err());
+    }
+    /// Diag GetVar/SetVar/Query, Voice acknowledgements, and the
+    /// PublicationListener hash ignored on inbound frames.
+    #[tokio::test]
+    async fn diag_voice_and_publication_flow() {
+        let state = session_test_state();
+        let mut session = BgsSession::new("sess-d".to_string(), Transport::WebSocket);
+        session._account_id = Some(42);
+        let diag_header = |method: u32| Header {
+            service_id: 1,
+            method_id: Some(method),
+            token: 0,
+            service_hash: Some(service_hash::DIAG_SERVICE_V2),
+            is_response: Some(false),
+            ..Default::default()
+        };
+        let req = SetVarRequest {
+            name: "x".to_string(),
+            value: "42".to_string(),
+        };
+        let frames = handle_diag_service(
+            &state,
+            &mut session,
+            &diag_header(method_id::diag::SET_VAR),
+            method_id::diag::SET_VAR,
+            Some(&req.encode_to_vec()),
+        )
+        .await
+        .unwrap();
+        assert_eq!(frames.len(), 1);
+        assert_eq!(state.diag_vars.get("x").unwrap().value(), "42");
+
+        let req = GetVarRequest {
+            name: "x".to_string(),
+        };
+        let frames = handle_diag_service(
+            &state,
+            &mut session,
+            &diag_header(method_id::diag::GET_VAR),
+            method_id::diag::GET_VAR,
+            Some(&req.encode_to_vec()),
+        )
+        .await
+        .unwrap();
+        let mut buf = BytesMut::from(frames[0].as_ref());
+        let parsed = parse_frame(&mut buf).unwrap().unwrap();
+        let resp = GetVarResponse::decode(parsed.body.unwrap()).unwrap();
+        assert_eq!(resp.value, "42");
+
+        let req = QueryRequestV3 {
+            name: "status".to_string(),
+            args: vec![],
+        };
+        let frames = handle_diag_service(
+            &state,
+            &mut session,
+            &diag_header(method_id::diag::QUERY),
+            method_id::diag::QUERY,
+            Some(&req.encode_to_vec()),
+        )
+        .await
+        .unwrap();
+        let mut buf = BytesMut::from(frames[0].as_ref());
+        let parsed = parse_frame(&mut buf).unwrap().unwrap();
+        let resp = QueryResponseV3::decode(parsed.body.unwrap()).unwrap();
+        assert_eq!(resp.name, "status");
+        assert!(resp.columns.is_empty());
+        assert!(resp.rows.is_empty());
+
+        let voice_header = |method: u32| Header {
+            service_id: 1,
+            method_id: Some(method),
+            token: 0,
+            service_hash: Some(service_hash::VOICE_SERVICE_V2),
+            is_response: Some(false),
+            ..Default::default()
+        };
+        let frames = handle_voice_service(
+            &state,
+            &mut session,
+            &voice_header(method_id::voice::CREATE_LOGIN_CREDENTIALS),
+            method_id::voice::CREATE_LOGIN_CREDENTIALS,
+            Some(&CreateLoginCredentialsRequest::default().encode_to_vec()),
+        )
+        .await
+        .unwrap();
+        assert_eq!(frames.len(), 1);
+        let mut buf = BytesMut::from(frames[0].as_ref());
+        let parsed = parse_frame(&mut buf).unwrap().unwrap();
+        let resp = CreateLoginCredentialsResponse::decode(parsed.body.unwrap_or_default())
+            .unwrap_or_default();
+        assert!(resp.credentials.is_none());
+
+        let req = CreateChannelSttTokenRequest {
+            channel_uri: Some("channel://x".to_string()),
+        };
+        let frames = handle_voice_service(
+            &state,
+            &mut session,
+            &voice_header(method_id::voice::CREATE_CHANNEL_STT_TOKEN),
+            method_id::voice::CREATE_CHANNEL_STT_TOKEN,
+            Some(&req.encode_to_vec()),
+        )
+        .await
+        .unwrap();
+        assert_eq!(frames.len(), 1);
+        let mut buf = BytesMut::from(frames[0].as_ref());
+        let parsed = parse_frame(&mut buf).unwrap().unwrap();
+        let resp = CreateChannelSttTokenResponse::decode(parsed.body.unwrap_or_default())
+            .unwrap_or_default();
+        assert!(resp.token.is_none());
+
+        let pub_header = Header {
+            service_id: 1,
+            method_id: Some(method_id::publication_listener::ON_PUBLICATION_RECEIVED),
+            token: 0,
+            service_hash: Some(service_hash::PUBLICATION_LISTENER_V2),
+            is_response: Some(false),
+            ..Default::default()
+        };
+        let frames = dispatch_frame(&state, &mut session, &pub_header, None)
+            .await
+            .unwrap();
+        assert!(frames.is_empty());
     }
 }
