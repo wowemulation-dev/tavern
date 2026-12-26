@@ -3,6 +3,23 @@
 This document is the full verified process for testing Tavern: from a fresh
 database through the web interface and simulated game-client interactions.
 
+## Test Layers
+
+Pick the layer that matches the change. Gates and unit tests need nothing
+running; the layers below them need progressively more of the stack.
+
+| Layer | Covers | How | Needs |
+|---|---|---|---|
+| Quality gates | fmt, clippy, check, deny, docs | §8 | nothing |
+| Rust unit tests | frame codec, dispatch, proto shapes, realm tuples, SRP vectors | §8 (nextest) | nothing — no live DB |
+| Synthetic e2e | account web, OAuth, BGS v1 logon → realm join, enforcement | §3–§7 | podman DB + three servers |
+| Load / burst | login throughput, queue behavior | §6.2 (`load-test/`) | running servers |
+| Fuzz | malformed-input panics and 500s | `python3 dev/fuzz.py --server http://127.0.0.1:8081` | running servers |
+| SRP oracle | golden-vector cross-check for the Rust SRP tests | `python3 dev/srp_oracle.py` | nothing |
+| Real client, 1.13.x | full login chain against a patched client | [`client-testing.md`](client-testing.md) | wine + wow-patcher |
+| Real client, v2 + captures | 1.15.9 / 1.60.1 / desktop dialects | [`client-testing.md`](client-testing.md) §9 + management `v2-capture-run.md` | capture rig (planned) |
+| Realm traffic | post-join world packets | tiamat (separate repo) | a capture session |
+
 ## 0. Prerequisites
 
 - `podman` (Postgres 16 container)
@@ -28,12 +45,12 @@ podman ps --filter name=tavern-db --format "{{.Names}} {{.Status}}"
 ```bash
 DATABASE_URL=postgres://tavern:tavern@localhost:5432/tavern \
   cargo sqlx migrate run --source crates/tavern-db/migrations
-This applies all migrations (currently 26): accounts, oauth, credentials,
+This applies all migrations (currently 27): accounts, oauth, credentials,
 game accounts, bgs sessions, catalog (licenses/products/rules), countries,
 privacy settings, account connections, communication preferences, locales,
 email-verification tokens, countries alpha-2, game-account license
-binding, mandatory birth dates, ToS acceptance, BGS session keys, and
-v2 auth tokens.
+binding, mandatory birth dates, ToS acceptance, BGS session keys, v2 auth
+tokens, and the v2 token-kind split (challenge/cached, migration 0027).
 ### 1.2 Seed Data
 
 ```bash
@@ -329,6 +346,12 @@ The load-test client currently exercises the v1 game-client dialect
 (1.13.2 live-verified). v2 game-client and desktop flows are tracked in
 [`PLAN.md`](../PLAN.md) §D1.
 
+**Known-broken**: the `restore` flow sends a v1 `SessionId` body to hash
+`0x7E9859A3` — a descriptor name no examined client uses. It matches
+neither the 1.13.2 client (no session service descriptor) nor the bna
+desktop `RestoreSessionRequest`. Rebuild it against the real dialect
+shape or drop it (PLAN §D1); until then, skip `--flow restore`.
+
 All under `load-test/`, run via `uv`:
 
 ```bash
@@ -393,6 +416,48 @@ python3 dev/srp_auth_client.py --server http://127.0.0.1:8080 \
   --email admin@bnet.local --password 123456
 ```
 
+### 6.5 v2 flows — current coverage
+
+What is testable today, and how:
+
+- **Rust unit tests (no DB)**: queue frame shapes per dialect
+  (`queue_update_frame_v2_shape`, `queue_update_frame_v1_shape`,
+  `queue_end_frames_are_nodata_per_dialect`), v2 payload-list extraction
+  (`extract_command_v2_searches_both_lists`), the realm tuple table
+  (`realm_version_maps_builds`, including the four live installs), and
+  the v2 social hash vectors (`social_service_v2_hashes`).
+- **v2 auth token model (PLAN §A1)**: DB-dependent — no automated test
+  yet (the unit-test environment has no live Postgres). Manual recipe
+  against a running stack:
+
+  ```bash
+  # After a v2 logon + web login + VerifyAuthToken (or a cached-token
+  # logon), inspect the token rows:
+  podman exec tavern-db psql -U tavern -d tavern -c \
+    "SELECT kind,
+            session_id IS NOT NULL AS bound,
+            account_id IS NOT NULL AS assigned,
+            used,
+            revoked_at IS NOT NULL AS revoked,
+            expires_at
+     FROM v2_auth_tokens ORDER BY created_at DESC LIMIT 5;"
+  ```
+
+  Reading the columns: `challenge` rows are unassigned until the web
+  login binds them, and `used` flips to `t` when `VerifyAuthToken`
+  consumes one (single-use). `cached` rows are assigned at mint
+  (`GenerateAuthToken`), stay `used = f` (multi-use until expiry), and
+  carry `revoked_at` once revoked. A `challenge` row whose `bound` is
+  `f` after a completed web login means the token never rode a path
+  that binds it — check which login path completed (PLAN §A2 lists the
+  bound and unbound paths).
+- **Synthetic v2 client**: gap — `bgs-client.py` is v1-only (PLAN §D1).
+  Until it grows v2 flows, v2 e2e verification is manual (the psql
+  recipe above) or real-client ([`client-testing.md`](client-testing.md)
+  §9).
+- **Desktop session flows (PLAN §B)**: not implemented; nothing to test
+  yet.
+
 ## 7. Containerized Run
 
 The same flow runs against podman containers instead of local binaries.
@@ -411,21 +476,39 @@ never left the container. It now takes the SMTP settings from
 
 ## 8. QA Gates
 
+The Rust gates (they match `.github/workflows/ci.yml` and AGENTS.md; the
+pre-push hook runs the deny check):
+
 ```bash
-# Lint
-cargo clippy --workspace --all-targets -- -D warnings
+cargo fmt --all -- --check
+cargo clippy --workspace --all-targets
+cargo check --workspace --all-targets
+cargo deny check
+RUSTFLAGS="-D warnings" cargo nextest run --profile ci --workspace
+RUSTFLAGS="-D warnings" cargo nextest run --profile ci --no-default-features --workspace
+cargo doc --workspace --no-deps --document-private-items
+```
 
-# Tests (requires the DB running and seeded)
-DATABASE_URL=postgres://tavern:tavern@localhost:5432/tavern \
-  cargo test --workspace
+Notes:
 
+- The unit/integration tests need **no live database** — tavern-db uses
+  the raw query API with the sqlx offline cache, so `cargo nextest` runs
+  green with no `DATABASE_URL`. Database-dependent behavior is covered by
+  the synthetic e2e layers (§3–§7), not by the test suite.
+- CI runs the test matrix on MSRV 1.98 and stable; `rust-toolchain.toml`
+  pins 1.98 locally.
+- Coverage (`cargo llvm-cov nextest`) is CI-only and non-blocking.
+
+Python and docs gates:
+
+```bash
 # Python lint
 ruff check --config load-test/pyproject.toml dev/*.py load-test/*.py
 
 # Docs lint (line length 100, atx headers, dash bullets).
 # docs/test-accounts.sql is a SQL seed file, not Markdown — excluded via
-# .mado.toml.
-mado docs/ README.md
+# .mado.toml. mado 0.4+ requires the `check` subcommand.
+mado check docs/ README.md PLAN.md
 ```
 
-All four must pass with zero failures before committing.
+All gates must pass with zero failures before committing.

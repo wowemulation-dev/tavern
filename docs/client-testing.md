@@ -18,6 +18,11 @@ The synthetic test flow (no real client) lives in
   TCP/TLS 1119 listener and banner but different RPCs and auth flow; its
   capture procedure is in `management/src/reverse-engineering/wow-classic/
   v2-capture-run.md` and its implementation work in [`PLAN.md`](../PLAN.md).
+- **Live installs**: the 1.13.2 harness is built from
+  `~/Downloads/battle.net/wow_classic/1.13.2.31650.windows-win64` (§4.2);
+  the harness prefix itself is not currently present and is rebuilt per §4.
+  The four modern (v2-dialect) installs live in a separate wine prefix —
+  inventory and run plan in §9.
 - **In scope**: client login (in-client HTTPS+JSON), BGS v1 logon, realm
   list, and the realm-join handoff (`Command_RealmJoinRequest_v1` →
   `Param_ServerAddresses` + `Param_JoinSecret` + `Param_RealmJoinTicket` +
@@ -428,3 +433,77 @@ Status after the 2026-09-10 run (see 5.2): items 1-3 are settled.
 pkill -x account-server; pkill -x bgs-server
 bash dev/db.sh down    # optional; the volume is retained
 ```
+
+## 9. v2 Client Runs (planned — capture-blocked)
+
+The v2 dialects (game clients 1.15.9+, 1.60.1.x, 5.5.4+; desktop app bna
+2.50.6) share the TCP/TLS 1119 listener and banner but use different RPCs
+and the auth-token flow. Implementation status and gaps:
+[`PLAN.md`](../PLAN.md) §A/§B. Capture procedure:
+`management/src/reverse-engineering/wow-classic/v2-capture-run.md`.
+
+### 9.1 Install inventory (verified 2026-12-26)
+
+The modern installs live in the wow-classic wine prefix:
+`~/.wine-prefixes/wow-classic/drive_c/Program Files (x86)/World of Warcraft/`.
+
+| Directory | Client | Install | Executable |
+|---|---|---|---|
+| `_classic_era_` | WoW Classic Era | 1.15.9.71313 | `WowClassic.exe` |
+| `_anniversary_` | WoW Burning Crusade Anniversary | 2.5.6.71321 | `WowClassic.exe` |
+| `_classic_` | WoW Classic MoP | 5.5.4.71317 | `WowClassic.exe` |
+| `_forever_` | WoW Forever | 1.60.1.71619 | `Wow.exe` |
+
+Build numbers are readable from the binaries (embedded version strings):
+
+```bash
+BASE="$HOME/.wine-prefixes/wow-classic/drive_c/Program Files (x86)/World of Warcraft"
+strings -a "$BASE/_forever_/Wow.exe" \
+  | grep -oE '^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]{4,5}$' | sort -u
+```
+
+The installs auto-update — re-read the versions before each run; the
+table above is a snapshot, not a contract. Tavern's realm tuple table
+covers all four builds (`realm_version_maps_builds`).
+
+Spare installers, not currently installed:
+`~/Downloads/battle.net/wow_classic/` (1.13.2.31650 through 5.5.3.66290 —
+the 1.13.x harness source of §4.2) and `~/Downloads/battle.net/wow_classic_era/`
+(era-line installers 1.13.7.38704 through 1.15.8.64272).
+
+### 9.2 Run order (PLAN §D2)
+
+1. **Synthetic v2 client** over WebSocket (and TCP), asserting exact
+   frame bytes for the §A1–§A5 flows. Not built yet (PLAN §D1).
+2. **Real 1.13.2 client** — the unchanged baseline (§2–§5 above); must
+   keep passing after every v2 change. Harness prefix: rebuild per §4.
+3. **Real 1.15.9 client** (`_classic_era_`) — first v2 build; confirms
+   the dialect boundary and the browser leg / post-TLS framing.
+4. **Real 1.60.1 Forever client** (`_forever_`) — full login → realm
+   list → realm-join handoff over raw TCP 1119; capture per
+   `v2-capture-run.md`.
+5. **Real bna 2.50.6 desktop client** — logon + session flow over
+   WebSocket (requires PLAN §B first).
+6. **Descriptor extraction** for the live Forever build and 5.5.4.70032 —
+   confirm the v2 service/method sets and realm tuples.
+
+The live builds (71313/71619/71317) are newer than the descriptor-verified
+ones (69722/70245/70032); each run confirms the dialect facts on the build
+that will actually play.
+
+### 9.3 Capture checklist (per run)
+
+- [ ] Re-read the install build (§9.1) and record it in the run notes.
+- [ ] BGS-side frames: record LogonRequestV2, the OnExternalChallenge
+      payload (exact URL and parameter names), the browser requests it
+      triggers, the token presentation (VerifyAuthToken vs direct
+      OnLogonComplete), and LogonCompleteNotification. Protobuf BGS
+      decoding needs the decoder that does not exist yet (PLAN §C4) —
+      record hex and lengths until then.
+- [ ] Post-TLS framing on 1119 for v2 (banner + multiplexing unverified).
+- [ ] Realm-side traffic (post-join): `tiamat detect` on the pcap. Build
+      profiles for the live builds are pending; the ymir reference path
+      is closed (tiamat `docs/adding-a-build.md`).
+- [ ] Save pcaps and client logs (`Logs/Client.log`) beside the run
+      notes; feed findings back into PLAN §A1/§A2 and management
+      `bgs-dialects.md`.

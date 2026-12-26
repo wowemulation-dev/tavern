@@ -440,7 +440,11 @@ never fires.
 - Add Rust tests for v2 `LogonRequestV2` decode, `OnExternalChallenge`
   encoding, `VerifyAuthToken`, `GenerateAuthToken`, cached-token logon,
   `LogonCompleteNotification`/`LogonRecord`, `ProcessTask`, v2 queue
-  notifications, and v2 AccountService methods.
+  notifications, and v2 AccountService methods. Landed so far: queue
+  notification frame shapes, `ProcessTask` payload extraction, realm
+  tuples, social hashes (`315a34c`). The token-flow tests are DB-dependent
+  — they need either a testcontainers-style Postgres or the synthetic v2
+  client below; the manual psql recipe is in `docs/testing.md` §6.5.
 - Extend `load-test/bgs-client.py` with v2 game-client and desktop flows.
   The load-test client is still v1-only and its restore flow sends a v1
   `SessionId` body to the removed `0x7E9859A3` hash. That matches neither the
@@ -449,8 +453,11 @@ never fires.
   under `SESSION_SERVICE_V2` (`0x7B37D770`). Rebuild restore against the
   actual dialect shape (or drop it if no client exercises it) and add the v2
   listener/methods.
-- Extend `docs/testing.md` and `docs/client-testing.md` with the v2 flow
-  assertions and the capture checklist.
+- ~~Extend `docs/testing.md` and `docs/client-testing.md` with the v2 flow
+  assertions and the capture checklist.~~ **Done 2026-12-26**: testing.md
+  gained a test-layers index, §6.5 v2 coverage (incl. the manual token
+  inspection recipe), and the corrected QA gates; client-testing.md gained
+  §9 (live-install inventory, D2 run order, capture checklist).
 
 ### D2. Live captures
 
@@ -460,13 +467,19 @@ In order:
    Each step asserts the exact frame bytes.
 2. **Real 1.13.2 client**: unchanged baseline; must keep passing.
 3. **Real 1.15.9 client**: first v2 build; confirms the dialect boundary at
-   1.15.9.69722 and the browser leg / post-TLS framing.
+   1.15.9.69722 and the browser leg / post-TLS framing. The installed
+   `_classic_era_` build is 1.15.9.71313.
 4. **Real 1.60.1 (Forever) client**: full login -> realm list -> realm join
    handoff over raw TCP 1119; verify the v2 logon frames, token flow, and
-   `ProcessTask`. Capture per `v2-capture-run.md`.
+   `ProcessTask`. Capture per `v2-capture-run.md`. The installed
+   `_forever_` build is 1.60.1.71619.
 5. **Real bna 2.50.6 desktop client**: logon + session flow over WebSocket.
-6. **1.60.1.71619** (pinned Forever target) and **5.5.4.70032**: confirm the
-   same v2 service/method set and realm tuples.
+6. **1.60.1.71619** (the installed Forever build) and **5.5.4.70032**:
+   confirm the same v2 service/method set and realm tuples.
+
+The installed builds (71313/71619/71317) are newer than the
+descriptor-verified ones (69722/70245/70032); inventory, run order, and
+the capture checklist live in `docs/client-testing.md` §9.
 
 ### D3. Documentation refresh
 
