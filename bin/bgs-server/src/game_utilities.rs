@@ -366,12 +366,13 @@ fn to_variant_v2(value: AttrValue) -> VariantV2 {
 
 /// Version tuple for the advertised realm, per client build.
 ///
-/// Exact tuples for descriptor-verified builds: the build map
-/// (`management/.../build-map/classic-build-map.csv`) and the
-/// protobuf-decompiler output directory names. Unknown builds log a warning
-/// and fall back: v1 keeps the 1.13.2 tuple (the v1 wire dialect is
-/// identical across 1.13.0-1.15.8); v2 never receives a 1.13.2 tuple — an
-/// unknown v2 build is assumed to be the current Forever line (1.60.1).
+/// Exact tuples for verified builds: the build map
+/// (`management/.../build-map/classic-build-map.csv`), the
+/// protobuf-decompiler output directory names, and the version string of
+/// the live `_forever_` install (71619). Unknown builds log a warning and
+/// fall back: v1 keeps the 1.13.2 tuple (the v1 wire dialect is identical
+/// across 1.13.0-1.15.8); v2 never receives a 1.13.2 tuple — an unknown v2
+/// build is assumed to be the current Forever line (1.60.1).
 fn realm_version(build: Option<i32>, dialect: Dialect) -> (u32, u32, u32, u32) {
     let Some(build) = build else {
         warn!("realm list without client build — serving the 1.13.2 tuple");
@@ -402,7 +403,9 @@ fn realm_version(build: Option<i32>, dialect: Dialect) -> (u32, u32, u32, u32) {
         66290 => (5, 5, 3, b),
         // v2 game client line (1.15.9+, 1.60.1.x, 5.5.4+).
         69722 => (1, 15, 9, b),
-        70009 | 70170 | 70245 | 70707 => (1, 60, 1, b),
+        // 71619 is the live `_forever_` install build (version string read
+        // from Wow.exe on 2026-12-23; descriptors not extracted yet).
+        70009 | 70170 | 70245 | 70707 | 71619 => (1, 60, 1, b),
         70032 => (5, 5, 4, b),
         _ => {
             warn!(build, "unknown client build — deriving realm tuple");
@@ -550,6 +553,11 @@ mod tests {
         assert_eq!(
             realm_version(Some(70245), Dialect::V2Game),
             (1, 60, 1, 70245)
+        );
+        // Live `_forever_` install build (Wow.exe version string, 2026-12-23).
+        assert_eq!(
+            realm_version(Some(71619), Dialect::V2Game),
+            (1, 60, 1, 71619)
         );
         assert_eq!(
             realm_version(Some(70032), Dialect::V2Game),
