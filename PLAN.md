@@ -85,6 +85,7 @@ rest of §C4 landed 2026-12-26 — WPP decoder `97d4288bc`, doc split
 | `43b0d66` | E3 item 4 (club_membership): ClubMembership v1 — 40-message closure + 4 club enums; ClubMembershipService handlers 1-7 with empty state/no club backend; ClubMembershipListener inbound ignored; known-v1 arm removed; tests; 129 tests; 440 tavern messages (315 client simple names remaining) |
 | `74cd9bc` | E3 item 4 (channel v2): ChannelService/Listener + ChannelMembershipService/Listener — 73 new messages (82-message closure) + RoleState/ChannelRemovedReason/PrivacyLevelV2 enums; empty channel/membership responses, listener inbound ignored, known-desktop arm removed; all 46 BGS services implemented; tests; 130 tests; 513 tavern messages (260 client simple names remaining) |
 | `f02144e` | E3 item 5: method-level gaps closed — ConnectionService Bind (2)/Encrypt (6) responses, Resources GetContentHandle (1) with ContentHandleRequest + empty ContentHandle, explicit v1 AccountService Subscribe/Unsubscribe NoData arms; tests; 131 tests; 515 tavern messages (258 client simple names remaining) |
+| `339bf55` | E5: Nydus web API paths, BGS key-fingerprint bundle, telemetry `/data`+`/collect`, entitlement `GetOwnedLicenseIds` (Bearer JWT, scope, account_licenses), GeoIP headers, CN-host routing, CN OAuth issuer discovery test; endpoint tests; 137 tests |
 
 The December fixes are descriptor-verified and unit-tested, not
 capture-verified; the v2 paths remain unverified against a real client.
