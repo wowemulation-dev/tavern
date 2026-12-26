@@ -368,11 +368,13 @@ fn to_variant_v2(value: AttrValue) -> VariantV2 {
 ///
 /// Exact tuples for verified builds: the build map
 /// (`management/.../build-map/classic-build-map.csv`), the
-/// protobuf-decompiler output directory names, and the version string of
-/// the live `_forever_` install (71619). Unknown builds log a warning and
-/// fall back: v1 keeps the 1.13.2 tuple (the v1 wire dialect is identical
-/// across 1.13.0-1.15.8); v2 never receives a 1.13.2 tuple — an unknown v2
-/// build is assumed to be the current Forever line (1.60.1).
+/// protobuf-decompiler output directory names, and the version strings of
+/// the four live installs in `~/.wine-prefixes/wow-classic/` (read
+/// 2026-12-26: 1.15.9.71313, 2.5.6.71321, 5.5.4.71317, 1.60.1.71619).
+/// Unknown builds log a warning and fall back: v1 keeps the 1.13.2 tuple
+/// (the v1 wire dialect is identical across 1.13.0-1.15.8); v2 never
+/// receives a 1.13.2 tuple — an unknown v2 build is assumed to be the
+/// current Forever line (1.60.1).
 fn realm_version(build: Option<i32>, dialect: Dialect) -> (u32, u32, u32, u32) {
     let Some(build) = build else {
         warn!("realm list without client build — serving the 1.13.2 tuple");
@@ -398,15 +400,20 @@ fn realm_version(build: Option<i32>, dialect: Dialect) -> (u32, u32, u32, u32) {
         55515 => (1, 15, 3, b),
         64272 => (1, 15, 8, b),
         42328 => (2, 5, 3, b),
+        // 71321: live `_anniversary_` install (BC Anniversary), read from
+        // WowClassic.exe on 2026-12-26.
+        71321 => (2, 5, 6, b),
         53788 => (3, 4, 3, b),
         60895 => (4, 4, 2, b),
         66290 => (5, 5, 3, b),
+        // 71317: live `_classic_` install (MoP Classic), same source.
+        70032 | 71317 => (5, 5, 4, b),
         // v2 game client line (1.15.9+, 1.60.1.x, 5.5.4+).
-        69722 => (1, 15, 9, b),
+        // 71313: live `_classic_era_` install (Classic Era), same source.
+        69722 | 71313 => (1, 15, 9, b),
         // 71619 is the live `_forever_` install build (version string read
         // from Wow.exe on 2026-12-23; descriptors not extracted yet).
         70009 | 70170 | 70245 | 70707 | 71619 => (1, 60, 1, b),
-        70032 => (5, 5, 4, b),
         _ => {
             warn!(build, "unknown client build — deriving realm tuple");
             if dialect.is_v2() {
@@ -541,6 +548,20 @@ mod tests {
         assert_eq!(
             realm_version(Some(42328), Dialect::V1Game),
             (2, 5, 3, 42328)
+        );
+        // Live installs read 2026-12-26: all four hit exact tuples.
+        // 1.15.9 and 5.5.4 are v2 builds (the v2 boundary is 1.15.9).
+        assert_eq!(
+            realm_version(Some(71313), Dialect::V2Game),
+            (1, 15, 9, 71313)
+        );
+        assert_eq!(
+            realm_version(Some(71321), Dialect::V1Game),
+            (2, 5, 6, 71321)
+        );
+        assert_eq!(
+            realm_version(Some(71317), Dialect::V2Game),
+            (5, 5, 4, 71317)
         );
         assert_eq!(
             realm_version(Some(66290), Dialect::V1Game),
