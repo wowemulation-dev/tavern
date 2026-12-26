@@ -1,0 +1,237 @@
+# Branch RE Verification (2026-12-26)
+
+**Scope:** every client-protocol change on `feature/bgs-v2-dialect` (46 commits
+against `main` at `6f91586`), verified against client descriptor extraction,
+plus a per-branch service coverage check of the four live wine-prefix installs
+(`_classic_`, `_classic_era_`, `_anniversary_`, `_forever_`).
+
+**Result:** all branch-added protocol tables verify against the client
+descriptors. One branch claim was wrong and is corrected here: **2.5.6.71321
+(`_anniversary_`) is a v2 client, not v1** (finding F1). The remaining
+findings are pre-existing or intentional model deltas.
+
+Reproduce: `cd load-test && uv run python ../dev/verify_bgs_protos.py`
+(expects `protoc` and the protobuf-decompiler output directory; override with
+`PROTOBUF_DECOMPILER_OUTPUT` / `PROTOBUF_INCLUDE`).
+
+## Method
+
+1. Extract `FileDescriptorProto` blobs from the four live installs with
+   `protobuf-decompiler` (libprotobuf 6.30.1) and merge with the 28 existing
+   per-build outputs under `protobuf-decompiler/output/`:
+  - live installs: `_classic_era_/WowClassic.exe` 1.15.9.71313 (121 protos),
+    `_anniversary_/WowClassic.exe` 2.5.6.71321 (121 protos),
+    `_classic_/WowClassic.exe` 5.5.4.71317 (124 protos),
+    `_forever_/Wow.exe` 1.60.1.71619 (137 protos)
+  - the 71619 re-extraction from the installed binary matches the recorded
+    `output/1.60.1.71619.windows-win64/` tree byte-for-byte except the
+    source-name line in each file header (137 × 2 lines)
+  - desktop family: `battle.net-16125` (bna 2.50.6, 32 services)
+2. Compile every build's `bgs/**/*.proto` tree and
+   `crates/tavern-bgs/proto/bgs.proto` with `protoc` (libprotoc 37.1) to a
+   `FileDescriptorSet`.
+3. Compare: descriptor-name FNV-1a hashes, rpc names and method ids,
+   message field numbers/labels/types/oneof membership, per-build method
+   sets, realm version tuples, dialect markers, service coverage.
+
+Live-install hashes (SHA-256, read 2026-12-26):
+
+| Branch dir | Build | Executable | SHA-256 |
+| --- | --- | --- | --- |
+| `_classic_era_` | 1.15.9.71313 | `WowClassic.exe` | `948493c35ed2636f5fdb7b09517ba875ffc1b93da294903946b73b291b064b00` |
+| `_anniversary_` | 2.5.6.71321 | `WowClassic.exe` | `c13133660e95283011e057f74f75d8c14f4f85a3505eed364b1a2313c7f1a63e` |
+| `_classic_` | 5.5.4.71317 | `WowClassic.exe` | `007a9762356bee003cf08568be4cc90cba7c3c38272c0cd3eb26ee5a439d41ac` |
+| `_forever_` | 1.60.1.71619 | `Wow.exe` | `5cda28855d7bed2f5668f3b40e2c201aa4a725b764b2f3f16189a2316c9fcb59` |
+
+## 1. Service hashes
+
+All **33** named constants in `crates/tavern-bgs/src/service_hash.rs` verify:
+`fnv1a_32(descriptor_name)` equals the constant and the service exists in the
+examined clients. The two aliases (`CONNECTION_SERVICE`, `ACCOUNT_SERVICE`)
+reuse a verified value. The six constants removed in this branch
+(`0x7F55071D`, `0x55776BBA`, `0xA64D6CAC`, `0x98F9BD46`, `0x7E9859A3`,
+`0xBC27D188`) match no service in any examined client or the bna routing
+table.
+
+Shared-hash note: `0x65446991` (ConnectionService), `0xECBE75BA` (Resources),
+`0x94B94786`/`0x2B34597B` (ClubMembership) are the same descriptor in every
+dialect; `0x62DA0891` is the v1 AccountService **and** the desktop bna
+AccountService, not the v2 game-client AccountService (`0x22DC2464`), which
+is routed separately.
+
+## 2. Method IDs
+
+All branch-added constants in `method_id.rs` match a client rpc by name and
+id: v2 AuthenticationService 1/2/3, AuthenticationListener 1/2/3/4, v2
+AccountService 1/99/101/103-108/201/203, Resources 1/2, SessionService 1-6,
+SessionListener 1/2/4/5/6, GameUtilities 1/3/9/10/11/12 (v1) and 1/2 (v2).
+68 constants total: 65 exact matches, 2 name aliases (`GENERATE_TOKEN` ->
+`GenerateSSOToken`, `VERIFY_CREDENTIALS` -> `VerifyWebCredentials`), 1 known
+pre-existing gap (F2).
+
+Per-build method sets from the descriptors confirm the documented drift:
+
+| Claim | Verified |
+| --- | --- |
+| v1 AuthenticationServer 1..8 in 1.13.2-1.14.3; 1.14.4+ drops 2-6 (keeps 1,7,8) | 22 v1 builds |
+| v1 AuthenticationClient 1.14.4+ keeps 4,5,10,11,12,13 (drops 1,2,6,14) | 22 v1 builds |
+| v1 GameUtilities 1.14.0+ drops 3,9 and adds 11,12 | all v1 builds >= 1.14.0 |
+| v1 AccountService 15 in 1.13.2-1.14.3 only; 45/46 from 1.14.4 | 22 v1 builds |
+| Resources GetTitleIcons (2) from 1.14.4; 1.13.2-1.14.3 have 1 only | 22 v1 builds |
+| v2 AccountService 99 exists only in 1.60.1.70245/70707/71619 | 10 v2 game builds |
+| v2 GameUtilities has exactly 2 methods (ProcessTask 1, GetAllValuesForAttribute 2) | all v2 game builds |
+| v2 FriendsService labels (4 methods) + FriendsListener 3 methods from 70245+ | 70245/70707/71619 |
+| LogonRequest phone_number=16 from 1.14.0, auth_platform=17 from 1.14.4, no field 18 anywhere | all 32 game builds |
+
+## 3. Message shapes
+
+The branch changes 104 messages vs `main`: 98 added (the v2 message family,
+AccountService 99/103-108, desktop SessionService, GetTitleIcons, queue
+types) and 6 changed (`CreateSessionRequest`, `GameSessionInfo`,
+`GetGameTimeRemainingInfoResponse`, `LogonRequest`, `SessionId`,
+`SessionVariables`).
+
+- **100 of 104** match at least one client build exactly on field number,
+  label, type, and oneof membership, including every newly added message.
+- **4 have documented deltas** (field numbers and wire types still agree;
+  no incompatible change):
+  - `GameSessionInfo` (changed): omits deprecated `start_time = 3`; fields
+    4-11 match 1.14.4+ clients (1.13.2-1.14.3 carry 3-9 only).
+  - `GameTimeRemainingInfo` (added): omits deprecated
+    `seconds_remaining_until_kick = 4`; fields 1-3 match all builds.
+  - `IgrId` (added): omits deprecated `game_account = 1`; oneof
+    `external_id = 2`, `uuid = 3` matches 1.14.0+ clients.
+  - `LogonOptions` (added): `email = 10` and `phone_number = 11` are in a
+    client `oneof additional_id`; tavern models them as plain optionals (same
+    numbers, types, and wire).
+- `AccountInfoV2` matches 1.15.9.69722 through 5.5.4 and 2.5.6; 1.60.1.70245
+  through 71619 add field 15 `age_verification` (`AgeVerification`), left
+  unmodelled by design (PLAN §A4).
+- The messages removed in this branch (`LogonResponse3`, `SessionOptions`,
+  `UpdateSessionRequest`) appear in no client build.
+- The v1 response messages reused for v2 (`GetSignedAccountStateResponse`,
+  `GetAuthorizedDataResponse`) are field-identical in v1 and v2 clients; the
+  v1/v2 **request** shapes differ (v1 `account = 1` / `entity_id, tag,
+  privileged_network` vs v2 empty / `tag = 1`) and Tavern does not decode
+  them.
+
+## 4. Realm tuples
+
+`realm_version()` has 32 entries; all 32 match the client's own version
+string (decompiler output directory names, and the four live installs'
+version strings read from the binaries): 1.13.2-1.15.9, 1.60.1.70009-71619,
+2.5.3/2.5.6, 3.4.3, 4.4.2, 5.5.3/5.5.4. No build in the table lacks a
+decompiler tree, and no decompiler tree is absent from the table.
+
+## 5. Dialect boundary — finding F1
+
+Across the 32 game builds the descriptor marker is unambiguous:
+
+- **22 v1 builds** (`0x0DECFC01` AuthenticationServer present, no
+  `0xC02F8216`): 1.13.2-1.15.8, 2.5.3.42328, 3.4.3.53788, 4.4.2.60895,
+  5.5.3.66290.
+- **10 v2 game builds + 2 desktop** (`0xC02F8216`, no `0x0DECFC01`):
+  1.15.9.69722/71313, 1.60.1.70009/70170/70245/70707/71619,
+  **2.5.6.71321**, 5.5.4.70032/71317, bna 2.50.6.
+
+**F1: 2.5.6.71321 (`_anniversary_`) is a v2 client.** Its descriptors carry
+the full v2 game-client service set (AuthenticationService `0xC02F8216`,
+AuthenticationListener `0x9DA8116B`, AccountService `0x22DC2464`,
+GameUtilities `0x5DBB51C2`) and no v1 auth service. `CHANGELOG.md` called it
+"BC Anniversary, v1" and the `realm_version` comment placed it in the v1
+block; both are corrected, and the `realm_version` test now asserts
+`Dialect::V2Game` for 71321. 2.5.3 is v1; 2.5.4/2.5.5 have no extracted
+descriptors and stay unverified. Runtime dialect detection is unchanged
+(hash-based — a 2.5.6 client sets `Dialect::V2Game` on its auth hash).
+
+## 6. Per-branch service coverage
+
+All four live branches expose the same 18 services (1.15.9.71313,
+2.5.6.71321, 5.5.4.71317 are identical service/method sets; 1.60.1.71619
+adds AccountService 99, FriendsService labels +4, FriendsListener +3). All
+18 have a constant in `service_hash.rs`.
+
+| Service (hash) | Methods | Tavern status |
+| --- | --- | --- |
+| ConnectionService `0x65446991` | 7 | handlers for 1,3,5,7; sends 4 (push); no handler for 2 Bind, 6 Encrypt |
+| AuthenticationService v2 `0xC02F8216` | 3 | implemented (Logon, VerifyAuthToken, GenerateAuthToken) |
+| AuthenticationListener v2 `0x9DA8116B` | 4 | server pushes implemented |
+| GameUtilities v2 `0x5DBB51C2` | 2 | implemented (ProcessTask, GetAllValuesForAttribute) |
+| AccountService v2 `0x22DC2464` | 10/11 | implemented (all in 71313/71321/71317; 99 added in 71619) |
+| Resources `0xECBE75BA` | 2 | GetTitleIcons (2) handled; GetContentHandle (1) unimplemented |
+| ClubMembershipService `0x94B94786` | 7 | known, logged (not implemented) |
+| ClubMembershipListener `0x2B34597B` | 8 | known, logged (not implemented) |
+| FriendsService v2 `0x5869BE8C` | 14 (18) | known, logged (not implemented) |
+| FriendsListener v2 `0xDBC01A89` | 7 (10) | known, logged (not implemented) |
+| PresenceService v2 `0x138D200C` | 4 | known, logged (not implemented) |
+| PresenceListener v2 `0xF4729709` | 2 | known, logged (not implemented) |
+| WhisperService v2 `0xFEE1AA14` | 7 | known, logged (not implemented) |
+| WhisperListener v2 `0x62615E21` | 6 | known, logged (not implemented) |
+| NotificationService v2 `0xF8E1EB98` | 1 | known, logged (not implemented) |
+| BlockListService `0x8E8F5FB0` | 7 | known, logged (not implemented) |
+| BlockListListener `0xB5DD8A75` | 2 | known, logged (not implemented) |
+| ReportService v3 `0xC341E463` | 1 | known, logged (not implemented) |
+
+Gaps found by the coverage check:
+
+- **No missing service constant in the four live branches.**
+- **v1 game builds**: `bnet.protocol.report.v2.ReportService` `0x3A4218FB`
+  (1 method, SubmitReport) exists in all 22 v1 builds and has **no Tavern
+  constant** — it logs as "unknown service" instead of "known v1 service".
+- **Desktop bna 2.50.6**: 12 services have no Tavern constant —
+  `bnet.protocol.channel.v2.ChannelService` `0x798D39D1` (23 methods),
+  `ChannelListener` `0x1AE52686` (11), `channel.v2.membership.
+  ChannelMembershipService` `0x7E525E99` (3), `ChannelMembershipListener`
+  `0x018007BE` (4), `sns.v2.SocialNetworkService` `0x4D9BC79B` (4),
+  `SocialNetworkListener` `0x4E04F430` (1), `voice.v3.VoiceService`
+  `0x4FBC6B97` (2), `recent_players.v1.RecentPlayersService` `0xDD1CE7C2`
+  (5), `RecentPlayersListener` `0xC20832AF` (2), `diag.DiagService`
+  `0xB96F5297` (3), `publication.v2.PublicationListener` `0x9E8758D9` (1),
+  `notification.v2.NotificationListener` `0x2362BECD` (1).
+- Method-level gaps inside implemented services: ConnectionService Bind (2)
+  and Encrypt (6); Resources GetContentHandle (1); v1 AccountService
+  Subscribe (25)/Unsubscribe (26) are stubs (wire-identical to NoData);
+  everything else in the shipped handlers is covered.
+
+None of the unhandled services is required for login, realm list, or realm
+join; they are the social/chat/club/desktop features tracked as
+"not implemented".
+
+## 7. Findings ledger
+
+| ID | Finding | Status |
+| --- | --- | --- |
+| F1 | 2.5.6.71321 is v2, not v1 | fixed in this pass (docs, comments, test) |
+| F2 | `authentication.LOGON_UPDATE = 10` is not an AuthenticationServer rpc; the client's id 10 is `AuthenticationClient.OnLogonUpdate` (listener) | pre-existing on `main`; dead no-op arm, not a branch change |
+| F3 | `LogonOptions` email/phone_number are a client `oneof additional_id`; tavern has plain optionals | wire-compatible; optional tightening |
+| F4 | `GameSessionInfo`, `GameTimeRemainingInfo`, `IgrId` omit client deprecated fields | intentional; documented in `bgs.proto` |
+| F5 | `AccountInfoV2` omits `age_verification` (15) added in 1.60.1.70245+ | documented in PLAN §A4 (field left unset) |
+| F6 | `LogonQueueUpdateRequest` client fields are `required`, tavern has `optional` | pre-existing on `main`; wire-compatible for decoding |
+| F7 | `docs/bgs-protocol-versions.md` "Implementation status (2026-12-26)" still describes the pre-fix gaps | docs drift; refresh in a follow-up |
+| F8 | Pre-existing message diffs (ErrorInfo, ObjectAddress, AccountLevelInfo, AccountState, GetAccountStateResponse, GetGameAccountStateResponse, PrivacyInfo) | pre-existing on `main`, untouched by the branch |
+
+## 8. Changes not verifiable from client descriptors
+
+These branch commits are server/account/tooling changes; they are covered by
+the `docs/testing.md` full run (2026-12-26) rather than client RE:
+
+- `66d8fdc` v2 auth token model (challenge/cached), `e2379bb` web-login token
+  binding, `dbb07de` battle tag + v2 session row at logon, `31209f3` AccountInfo
+  population, `a344b06` email-verification ticket session-gate fix,
+  `bee23dd` load-test seed repair, `291290c` synthetic client flows.
+- Dependency/CI/tooling commits (`cee2d83`, `18b4421`, `5646956`, `3645c2d`,
+  `17f863d`, `e96d2aa`, `f4d75e3`, `8517a51`, `74bdf30`, `ecdc7ce`).
+- Documentation commits (`ac76cc1`, `d38076e`, `b76a685`, `e3eb912`,
+  `dfd2caa`, `fe16562`, `e7c0f8b`, `e473c78`, `9f9850d`, `660eb0e`,
+  `4f3bcf4`, `cea2094`, `f8764bc`, `4abde57`, `2252b15`, `386a289`,
+  `1cd2dd8`, `7947cd0`).
+
+## 9. Recent test-run evidence (same day)
+
+The full `docs/testing.md` run on 2026-12-26 passed: 27 migrations, seed, all
+servers, browser SRP login (in-app browser, 5 pages, zero console errors),
+OAuth, all seven BGS client flows (v1 logon/full/character, v2 logon/full,
+desktop, desktoprestore), enforcement (banned/suspended/no-time),
+authenticator, queue, 200-client burst, fuzz 200/200, SRP oracle, and the
+full gate suite (112 tests x2 configs, fmt, clippy, deny, doc, ruff, mado).
+It found and fixed `a344b06` (email ticket) and `bee23dd` (load-test seed).
