@@ -26,8 +26,9 @@ the session services, the account hash, the transport, and the Phoenix
 app-level RPCs. One v2 proto module serves both.
 
 Descriptor-level facts are verified for 1.15.9.69722, 1.60.1.70009/70245/70707,
-and 5.5.4.70032. The pinned current Forever target is 1.60.1.71619; its
-descriptors are not extracted yet. 1.60.1.70245 and 70707 add `AccountService.
+5.5.4.70032, and the pinned Forever target 1.60.1.71619 (extracted
+2026-12-26, byte-identical to 70245 for every service tavern implements).
+1.60.1.70245 and 70707 add `AccountService.
 GetAuthorizedData` (99) and friends labels compared with 1.15.9; build
 70009 does not carry those additions.
 
@@ -46,8 +47,11 @@ Rust unit tests plus the `v2logon`/`v2full`/`desktop`/`desktoprestore`
 flows, live-verified against the local stack 2026-12-26). The structural
 gaps found in the 2026-12-26 review (§A-§C) have landed; what remains is
 capture-dependent detail (§A1 token format, §A2 challenge URL, §A3 queue
-admission, §D live captures — postponed) and §C4 (WPP/management
-coordination — the WowPacketParser repo is not on this machine).
+admission, §D live captures — postponed) and the §C4 leftover (the
+`V1_60_1_69876` table is binary-verified for its 0x46 SMSG space; the
+non-0x46 channels and the V12 handler fallback stay open — see C4; the
+rest of §C4 landed 2026-12-26 — WPP decoder `97d4288bc`, doc split
+`3b8f5d77`).
 
 ## Landed (December 2026, second pass)
 
@@ -65,6 +69,7 @@ coordination — the WowPacketParser repo is not on this machine).
 | `dbb07de` | D1 server fixes surfaced by the synthetic client: `complete_authentication` loads the account battle tag (LogonRecord/AccountInfo/bgs_sessions row all read `session.battle_tag`, and only the restore path set it) and persists the v2 restorable session row — the `bgs_sessions` insert previously lived only in the v1 GenerateSSOToken path, so `find_valid_by_session_key` had nothing to find and desktop restore always failed |
 | `291290c` | D1 load-test client: `bgs_pb2.py` regenerated (protobuf runtime 7.37.1), new flows `v2logon`/`v2full`/`desktop`/`desktoprestore` (challenge logon with the mirrored web-login leg, cached re-logon, SessionService + listener pushes, restore by issued key); broken v1 `restore` flow dropped — no v1 client has a session service |
 | `97d4288bc` (WPP fork) | C4: protobuf BGS frame decoder in WPP — `BgsFrameHandler` + descriptor-verified proto copy in `WowPacketParser.Proto`, `(service hash, method id)` map over the v1/v2/desktop services, `Header.is_response` request/response selection, hex fallback; `BattlenetHandler` routes Classic/MoP-Classic/Forever builds to it; 12 round-trip tests (suite 9478). Related: 71619 WPP registration pending in the RE-pass working tree; management 1.14.4/51829 doc split (`3b8f5d77`, local-only) |
+| `8380f1b6f` (WPP fork) | C4: 69876 table binary-verified for its 0x46 SMSG space — 721/721 `(name, value)` pairs match the decoded-70245 dispatch extraction exactly (value-based naming = independent cross-check); verification status and the unverified non-0x46/handler boundaries recorded in the module header comment |
 
 The December fixes are descriptor-verified and unit-tested, not
 capture-verified; the v2 paths remain unverified against a real client.
@@ -516,11 +521,22 @@ SelectGameAccount_DEPRECATED).
   sit in the working tree on top of the in-progress RE-generation pass and
   are deliberately uncommitted — they land with that pass.
 - `V1_60_1_69876` uses a guessed opcode table and handlers fall back to
-  `V12_0_0_65390`; binary-verify the 1.60.1 table. **Still open** — needs an
-  REA session over a 1.60.1 binary (jump-table extraction at the SMSG
-  dispatch, same method as the 1.14.4 pass). Practical value is low while
-  the live pin (71619) routes to the RE-derived 70245 table; the guess only
-  affects the earlier 1.60.1 builds (69876–70235).
+  `V12_0_0_65390`; binary-verify the 1.60.1 table. **Partially verified
+  2026-12-26** — no new REA session needed: the existing decoded-70245
+  dispatch extraction (management `1.60.1/70245/reference/`, 910 cases,
+  100% handler bindings, Eidolon bypassed via `deid_static`) was
+  cross-checked against the module. The **0x46 SMSG space (721 entries)
+  matches exactly** in both directions, and naming is value-based
+  (`gen_named.py`), so the match is independent confirmation; the 189
+  unnamed binary cases appear nowhere in the module (no false claims).
+  The 70245 and 69876 modules are identical on this set. **Still open**:
+  the ~1711 non-0x46 entries (CMSG 0x3E/0x3F/0x42/0x44/0x2D/0x2F, SMSG
+  0x4C/0x52/0x5F/0x65/0x66/0x68) have no RE coverage — channel structure
+  matches the v2 generation (1.15.9) but only ~19% value overlap — and
+  the `V12_0_0_65390` handler fallback is unverified at the handler level
+  (the RE case→builder map is the material for that check). Boundaries
+  recorded in the module header comment (WPP `8380f1b6f`) and the 70245
+  index cross-check note (management, local-only).
 - ~~Dedicated `V1_14_2_42597` and `V1_14_3_49821` modules are still needed.~~
   **Done**: both modules exist and are wired (`9d696369d` binary-verified
   42597 table, `4c22275f1` binary-aligned 49821 table); the plan item was
