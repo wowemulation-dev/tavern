@@ -323,6 +323,8 @@ def check_method_ids(builds):
         "report_v3": [0xC341E463],
         "user_manager": [0x3E19268A],
         "user_manager_notify": [0xBC872C22],
+        "club_membership": [0x94B94786],
+        "club_membership_listener": [0x2B34597B],
         "diag": [0xB96F5297],
         "publication_listener": [0x9E8758D9],
         "voice": [0x4FBC6B97],

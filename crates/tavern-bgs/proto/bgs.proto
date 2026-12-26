@@ -2683,3 +2683,268 @@ message RecentPlayersRemovedNotificationV2 {
   optional uint64 agent_account_id = 1;
   repeated RecentPlayerRemovedAssignment player = 2;
 }
+
+// --- Club membership v1 (all client generations, G0-G6) ---
+//
+// ClubMembershipService (0x94B94786) and ClubMembershipListener
+// (0x2B34597B). This is the transitive message closure of the service,
+// listener, and club types they reference (40 messages + 4 enums).
+// Shapes follow 1.60.1.71619 (G5) except MemberId, which keeps the
+// 1.15.8/bna superset (fields 1-3). Colliding request/response names use
+// V3/V5/V6 suffixes. Client package names changed from
+// bgs.protocol.club.v1.membership (G0-G3) to
+// bgs.protocol.club_membership.v1.client (G4-G6); wire fields match.
+enum PrivacyLevel {
+  PRIVACY_LEVEL_CLOSED = 0;
+  PRIVACY_LEVEL_OPEN_INVITATION = 1;
+  PRIVACY_LEVEL_OPEN_TICKET = 2;
+  PRIVACY_LEVEL_OPEN = 3;
+}
+
+enum VisibilityLevel {
+  VISIBILITY_LEVEL_PRIVATE = 0;
+  VISIBILITY_LEVEL_PUBLIC = 1;
+}
+
+enum ClubRemovedReason {
+  CLUB_REMOVED_REASON_NONE = 0;
+  CLUB_REMOVED_REASON_MEMBER_LEFT = 1;
+  CLUB_REMOVED_REASON_MEMBER_KICKED = 2;
+  CLUB_REMOVED_REASON_MEMBER_BANNED = 3;
+  CLUB_REMOVED_REASON_MEMBER_REMOVED_BY_SERVICE = 4;
+  CLUB_REMOVED_REASON_DESTROYED_BY_MEMBER = 5;
+  CLUB_REMOVED_REASON_DESTROYED_BY_SERVICE = 6;
+}
+
+enum InvitationRemovedReason {
+  INVITATION_REMOVED_REASON_ACCEPTED = 0;
+  INVITATION_REMOVED_REASON_DECLINED = 1;
+  INVITATION_REMOVED_REASON_REVOKED = 2;
+  INVITATION_REMOVED_REASON_IGNORED = 3;
+  INVITATION_REMOVED_REASON_EXPIRED = 4;
+  INVITATION_REMOVED_REASON_CANCELED = 5;
+}
+
+message TimeSeriesId {
+  optional uint64 epoch = 1;
+  optional uint64 position = 2;
+}
+
+message AvatarId {
+  optional uint32 id = 1;
+}
+
+message UniqueClubType {
+  optional fixed32 program = 1;
+  optional string name = 2;
+}
+
+message TagIdentifier {
+  optional uint32 id = 1;
+  optional uint32 type = 2;
+}
+
+message MemberId {
+  optional AccountId account_id_deprecated = 1;
+  optional uint64 unique_id = 2;
+  optional uint64 account_id = 3;
+}
+
+message MemberDescription {
+  optional MemberId id = 1;
+  optional string battle_tag = 2;
+}
+
+message ClubSlot {
+  optional uint32 role = 1;
+  optional uint64 default_stream_id = 2;
+}
+
+message MentionContent {
+  optional bool all = 1;
+  optional bool here = 2;
+  repeated MemberId member_id = 3;
+  repeated uint32 role = 4;
+}
+
+message ContentChain {
+  optional string content = 5;
+  repeated EmbedInfo embed = 6;
+  optional MentionContent mention = 7;
+  optional uint64 edit_time = 8;
+}
+
+message StreamMessage {
+  optional MessageId id = 3;
+  optional MemberDescription author = 4;
+  repeated ContentChain content_chain = 6;
+  optional MemberDescription destroyer = 15;
+  optional bool destroyed = 16;
+  optional uint64 destroy_time = 17;
+  optional uint32 author_external_network = 18;
+}
+
+message StreamMention {
+  optional uint64 club_id = 1;
+  optional uint64 stream_id = 2;
+  optional MessageId message_id = 3;
+  optional MemberDescription author = 4;
+  optional bool destroyed = 5;
+  optional TimeSeriesId mention_id = 6;
+  optional MemberId member_id = 7;
+  optional StreamMessage message = 8;
+  optional UniqueClubType club_type = 9;
+}
+
+message ClubDescription {
+  optional uint64 id = 1;
+  optional UniqueClubType type = 2;
+  optional string name = 3;
+  optional string description = 4;
+  optional AvatarId avatar = 5;
+  optional PrivacyLevel privacy_level = 6;
+  optional VisibilityLevel visibility_level = 7;
+  optional uint32 member_count = 8;
+  repeated MemberDescription leader = 9;
+  optional uint64 creation_time = 10;
+  optional string timezone = 11;
+  optional string locale = 12;
+  repeated TagIdentifier tag = 13;
+  optional uint64 modified_time_us = 14;
+}
+
+message ClubInvitation {
+  optional fixed64 id = 1;
+  optional MemberDescription inviter = 2;
+  optional MemberDescription invitee = 3;
+  optional ClubDescription club = 4;
+  optional ClubSlot slot = 5;
+  repeated AttributeV2 attribute = 6;
+  optional uint64 creation_time = 7;
+  optional uint64 expiration_time = 8;
+  optional MemberDescription suggester = 9;
+}
+
+message ClubMembershipDescription {
+  optional MemberId member_id = 1;
+  optional ClubDescription club = 2;
+}
+
+message ClubMembershipFilter {
+  optional MemberId member_id = 1;
+  optional UniqueClubType type = 2;
+}
+
+message ClubMembershipGetStateOptions {
+  repeated ClubMembershipFilter filter = 1;
+}
+
+message ClubMembershipSubscribeOptions {
+  repeated ClubMembershipFilter filter = 1;
+}
+
+message ClubPosition {
+  repeated uint64 club_id = 1 [packed = true];
+}
+
+message ClubSharedSettings {
+  optional ClubPosition club_position = 1;
+}
+
+message ClubSharedSettingsOptions {
+  optional ClubPosition club_position = 1;
+}
+
+message ClubSharedSettingsAssignment {
+  optional ClubPosition club_position = 1;
+}
+
+message ClubMembershipState {
+  repeated ClubMembershipDescription description = 1;
+  repeated ClubInvitation invitation = 2;
+  optional ClubSharedSettings setting = 3;
+  optional ViewMarker mention_view = 4;
+}
+
+message SubscribeRequestV5 {
+  optional ClubMembershipSubscribeOptions options = 2;
+}
+
+message SubscribeResponseV6 {
+  optional ClubMembershipState state = 1;
+}
+
+message UnsubscribeRequestV5 {
+}
+
+message GetStateRequestV3 {
+  optional ClubMembershipGetStateOptions options = 2;
+}
+
+message GetStateResponseV3 {
+  optional ClubMembershipState state = 1;
+}
+
+message UpdateClubSharedSettingsRequest {
+  optional ClubSharedSettingsOptions options = 2;
+}
+
+message GetStreamMentionsRequest {
+  optional GetEventOptions options = 2;
+  optional bool fetch_messages = 3;
+}
+
+message GetStreamMentionsResponse {
+  repeated StreamMention mention = 1;
+  optional uint64 continuation = 2;
+}
+
+message RemoveStreamMentionsRequest {
+  repeated TimeSeriesId mention_id = 2;
+}
+
+message AdvanceStreamMentionViewTimeRequest {
+}
+
+message ClubAddedNotification {
+  optional MemberId agent_id = 1;
+  optional ClubMembershipDescription membership = 3;
+}
+
+message ClubRemovedNotification {
+  optional MemberId agent_id = 1;
+  optional MemberId member_id = 3;
+  optional uint64 club_id = 4;
+  optional ClubRemovedReason reason = 5;
+}
+
+message ReceivedInvitationAddedNotification {
+  optional MemberId agent_id = 1;
+  optional ClubInvitation invitation = 3;
+}
+
+message ReceivedInvitationRemovedNotification {
+  optional MemberId agent_id = 1;
+  optional fixed64 invitation_id = 3;
+  optional InvitationRemovedReason reason = 4;
+}
+
+message SharedSettingsChangedNotification {
+  optional uint64 agent_id = 3;
+  optional ClubSharedSettingsAssignment assignment = 4;
+}
+
+message StreamMentionAddedNotification {
+  optional MemberId agent_id = 1;
+  optional StreamMention mention = 3;
+}
+
+message StreamMentionRemovedNotification {
+  optional TimeSeriesId mention_id = 3;
+  optional uint64 agent_id = 4;
+}
+
+message StreamMentionAdvanceViewTimeNotification {
+  optional uint64 view_time = 3;
+  optional uint64 agent_id = 4;
+}

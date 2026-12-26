@@ -223,6 +223,29 @@ pub mod user_manager_notify {
     pub const ON_RECENT_PLAYERS_REMOVED: u32 = 12;
 }
 
+/// ClubMembershipService (0x94B94786) — all client generations (G0-G6).
+pub mod club_membership {
+    pub const SUBSCRIBE: u32 = 1;
+    pub const UNSUBSCRIBE: u32 = 2;
+    pub const GET_STATE: u32 = 3;
+    pub const UPDATE_CLUB_SHARED_SETTINGS: u32 = 4;
+    pub const GET_STREAM_MENTIONS: u32 = 5;
+    pub const REMOVE_STREAM_MENTIONS: u32 = 6;
+    pub const ADVANCE_STREAM_MENTION_VIEW_TIME: u32 = 7;
+}
+
+/// ClubMembershipListener (0x2B34597B) — server pushes (S→C), G0-G6.
+pub mod club_membership_listener {
+    pub const ON_CLUB_ADDED: u32 = 1;
+    pub const ON_CLUB_REMOVED: u32 = 2;
+    pub const ON_RECEIVED_INVITATION_ADDED: u32 = 3;
+    pub const ON_RECEIVED_INVITATION_REMOVED: u32 = 4;
+    pub const ON_SHARED_SETTINGS_CHANGED: u32 = 5;
+    pub const ON_STREAM_MENTION_ADDED: u32 = 6;
+    pub const ON_STREAM_MENTION_REMOVED: u32 = 7;
+    pub const ON_STREAM_MENTION_ADVANCE_VIEW_TIME: u32 = 8;
+}
+
 /// ReportService v1 (0x7CAF61C9) — v1 game client (G0-G2).
 pub mod report_v1 {
     pub const SEND_REPORT: u32 = 1;

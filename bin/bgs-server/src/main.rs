@@ -32,36 +32,38 @@ use tavern_bgs::{
     BlockPlayerRequestV2, BlockedPlayer, BlockedPlayerAddedNotification,
     BlockedPlayerAddedNotificationV2, BlockedPlayerRemovedNotification,
     BlockedPlayerRemovedNotificationV2, BlockedPlayerV2, ClearRecentPlayersRequest,
-    ClearRecentPlayersRequestV2, ConnectRequest, ConnectResponse, CreateChannelSttTokenRequest,
-    CreateChannelSttTokenResponse, CreateFriendshipRequest, CreateLabelRequest,
-    CreateLabelResponse, CreateLoginCredentialsRequest, CreateLoginCredentialsResponse,
-    CreateSessionRequest, CreateSessionResponse, DeclineInvitationRequest, DestroySessionRequest,
-    DisconnectNotification, EntityId, EventOrder, ExternalChallengeNotification, Field, FieldKey,
-    FieldOperation, Friend, FriendAddedNotification, FriendNotification, FriendOfFriend,
-    FriendOfFriendV2, FriendRemovedNotification, FriendStateAssignment, FriendV2,
-    GameAccountHandle, GameAccountHandleV2, GameAccountList, GameAccountState, GameLevelInfo,
-    GameSessionInfo, GameStatus, GameTimeInfo, GenerateAuthTokenResponse, GetAccountStateResponse,
+    ClearRecentPlayersRequestV2, ClubMembershipState, ConnectRequest, ConnectResponse,
+    CreateChannelSttTokenRequest, CreateChannelSttTokenResponse, CreateFriendshipRequest,
+    CreateLabelRequest, CreateLabelResponse, CreateLoginCredentialsRequest,
+    CreateLoginCredentialsResponse, CreateSessionRequest, CreateSessionResponse,
+    DeclineInvitationRequest, DestroySessionRequest, DisconnectNotification, EntityId, EventOrder,
+    ExternalChallengeNotification, Field, FieldKey, FieldOperation, Friend,
+    FriendAddedNotification, FriendNotification, FriendOfFriend, FriendOfFriendV2,
+    FriendRemovedNotification, FriendStateAssignment, FriendV2, GameAccountHandle,
+    GameAccountHandleV2, GameAccountList, GameAccountState, GameLevelInfo, GameSessionInfo,
+    GameStatus, GameTimeInfo, GenerateAuthTokenResponse, GetAccountStateResponse,
     GetFacebookAccountLinkStatusRequest, GetFacebookAccountLinkStatusResponse,
     GetFacebookAuthCodeRequest, GetFacebookAuthCodeResponse, GetFacebookBnetFriendsRequest,
     GetFacebookSettingsRequest, GetFacebookSettingsResponse, GetFriendListRequest,
     GetFriendListResponse, GetFriendsResponse, GetGameAccountStateResponse,
     GetGameSessionInfoResponse, GetGameTimeRemainingInfoResponse, GetLabelsResponse,
     GetLicensesResponse, GetReceivedInvitationsResponse, GetSentInvitationsResponse,
-    GetStateRequest, GetStateRequestV2, GetStateResponse, GetStateResponseV2, GetVarRequest,
-    GetVarResponse, GetWhisperHistoryRequest, GetWhisperHistoryResponse, Header, Identity,
-    IgnoreInvitationRequest, IgnoreInvitationRequestV2, InvitationNotification, IsFriendRequest,
-    IsFriendResponse, Label, LabelAssignment, LabelCreatedNotification, LabelRemovedNotification,
-    LabelUpdatedNotification, LogonCompleteNotification, LogonQueueUpdateRequest, LogonRecord,
-    LogonRequest, LogonRequestV2, LogonResult, MessageId, MessageOrigin, Notification,
-    NotificationReceivedNotification, OperationType, OwnershipRequest,
-    PassExternalBlockListRequest, PresenceField, PresenceFieldKey, PresenceFieldState,
-    PresenceState, PresenceStateUpdatedNotification, ProcessId, QueryRequest, QueryRequestV2,
-    QueryRequestV3, QueryResponse, QueryResponseV2, QueryResponseV3, ReceivedInvitation,
-    ReceivedInvitationAddedNotificationV2, ReceivedInvitationRemovedNotificationV2,
-    ReceivedInvitationV2, RecentPlayer, RecentPlayerRemovedAssignment, RecentPlayerV2,
-    RecentPlayersAddedNotification, RecentPlayersAddedNotificationV2,
-    RecentPlayersRemovedNotification, RecentPlayersRemovedNotificationV2, RecentPlayersState,
-    RemoveFriendRequest, RemoveFriendRequestV2, RemoveLabelRequest, RemovedFriendAssignment,
+    GetStateRequest, GetStateRequestV2, GetStateResponse, GetStateResponseV2, GetStateResponseV3,
+    GetStreamMentionsResponse, GetVarRequest, GetVarResponse, GetWhisperHistoryRequest,
+    GetWhisperHistoryResponse, Header, Identity, IgnoreInvitationRequest,
+    IgnoreInvitationRequestV2, InvitationNotification, IsFriendRequest, IsFriendResponse, Label,
+    LabelAssignment, LabelCreatedNotification, LabelRemovedNotification, LabelUpdatedNotification,
+    LogonCompleteNotification, LogonQueueUpdateRequest, LogonRecord, LogonRequest, LogonRequestV2,
+    LogonResult, MessageId, MessageOrigin, Notification, NotificationReceivedNotification,
+    OperationType, OwnershipRequest, PassExternalBlockListRequest, PresenceField, PresenceFieldKey,
+    PresenceFieldState, PresenceState, PresenceStateUpdatedNotification, ProcessId, QueryRequest,
+    QueryRequestV2, QueryRequestV3, QueryResponse, QueryResponseV2, QueryResponseV3,
+    ReceivedInvitation, ReceivedInvitationAddedNotificationV2,
+    ReceivedInvitationRemovedNotificationV2, ReceivedInvitationV2, RecentPlayer,
+    RecentPlayerRemovedAssignment, RecentPlayerV2, RecentPlayersAddedNotification,
+    RecentPlayersAddedNotificationV2, RecentPlayersRemovedNotification,
+    RecentPlayersRemovedNotificationV2, RecentPlayersState, RemoveFriendRequest,
+    RemoveFriendRequestV2, RemoveLabelRequest, RemovedFriendAssignment,
     RemovedInvitationAssignment, RenameLabelRequest, ResolveAccountResponse, RestoreSessionRequest,
     RestoreSessionResponse, RevokeInvitationRequest, RevokeInvitationRequestV2,
     SendInvitationRequest, SendInvitationRequestV2, SendInvitationTarget, SendNotificationRequest,
@@ -72,7 +74,7 @@ use tavern_bgs::{
     SessionVariables, SetTypingIndicatorRequest, SetVarRequest, StateChangedNotification,
     SubmitReportRequest, SubmitReportRequestV2, SubmitReportRequestV3, SubscribeNotification,
     SubscribeNotificationRequest, SubscribeRequestV4, SubscribeResponse, SubscribeResponseV2,
-    SubscribeResponseV3, SubscribeResponseV4, SubscribeResponseV5, TitleTag,
+    SubscribeResponseV3, SubscribeResponseV4, SubscribeResponseV5, SubscribeResponseV6, TitleTag,
     TypingIndicatorNotification, UnblockPlayerAssignment, UnblockPlayerRequest,
     UnblockPlayerRequestV2, UnsubscribeRequestV4, UpdateFriendStateNotification,
     UpdateFriendStateNotificationV2, UpdateFriendStateRequest, UpdateFriendStateRequestV2,
@@ -555,25 +557,22 @@ pub async fn dispatch_frame(
             );
             Ok(Vec::new())
         }
-        // Known v1 services — not yet implemented, log and ignore.
-        //
-        // 1.14.0 changes: PresenceService lost Ownership(5) and
-        // SubscribeNotification(7). AccountService lost IsIgrAddress(15)
-        // and UpdateParentalControlsAndCAIS.
-        // GameUtilities lost GetPlayerVariables(3) and
-        // GetAchievementsFile(9); gained RegisterUtilities(11) and
-        // UnregisterUtilities(12).
-        service_hash::CLUB_MEMBERSHIP_SERVICE_V1 | service_hash::CLUB_MEMBERSHIP_LISTENER_V1 => {
-            info!(
-                session_id = %session.id,
-                method_id, service_hash, "known v1 service (not implemented)"
-            );
-            Ok(Vec::new())
-        }
         // Resources — v1 title icons (1.14.4+). GetTitleIcons (2) gets
         // a valid empty response; other methods keep the not-implemented
         // behavior.
         service_hash::RESOURCES_V1 => handle_resources_service(session, header, method_id).await,
+        // ClubMembership — all client generations (G0-G6).
+        service_hash::CLUB_MEMBERSHIP_SERVICE_V1 => {
+            handle_club_membership_service(state, session, header, method_id, body).await
+        }
+        // ClubMembershipListener — push service (S→C only).
+        service_hash::CLUB_MEMBERSHIP_LISTENER_V1 => {
+            info!(
+                session_id = %session.id,
+                method_id, "ClubMembershipListener (S→C, ignoring)"
+            );
+            Ok(Vec::new())
+        }
         // Presence — v1 game client (G0-G3).
         service_hash::PRESENCE_SERVICE_V1 => {
             handle_presence_v1_service(state, session, header, method_id, body).await
@@ -4864,6 +4863,75 @@ async fn handle_friends_v1_service(
     }
 }
 
+// --- ClubMembership v1 (all client generations) ---
+
+/// ClubMembershipService dispatch (`0x94B94786`, G0-G6).
+///
+/// No club backend is configured: Subscribe and GetState return an empty
+/// ClubMembershipState, GetStreamMentions returns no mentions, and the
+/// remaining methods acknowledge with NoData.
+async fn handle_club_membership_service(
+    _state: &Arc<BgsState>,
+    session: &mut BgsSession,
+    header: &Header,
+    method_id: u32,
+    body: Option<&[u8]>,
+) -> anyhow::Result<Vec<Bytes>> {
+    if header.is_response.unwrap_or(false) {
+        return Ok(Vec::new());
+    }
+    let resp_header = Header {
+        service_id: header.service_id,
+        method_id: header.method_id,
+        token: header.token,
+        service_hash: header.service_hash,
+        is_response: Some(true),
+        status: Some(0),
+        ..Default::default()
+    };
+    let _ = body;
+    match method_id {
+        method_id::club_membership::SUBSCRIBE => {
+            let resp = SubscribeResponseV6 {
+                state: Some(ClubMembershipState::default()),
+            };
+            Ok(vec![serialize_frame(
+                &resp_header,
+                Some(&resp.encode_to_vec()),
+            )?])
+        }
+        method_id::club_membership::GET_STATE => {
+            let resp = GetStateResponseV3 {
+                state: Some(ClubMembershipState::default()),
+            };
+            Ok(vec![serialize_frame(
+                &resp_header,
+                Some(&resp.encode_to_vec()),
+            )?])
+        }
+        method_id::club_membership::GET_STREAM_MENTIONS => {
+            let resp = GetStreamMentionsResponse::default();
+            Ok(vec![serialize_frame(
+                &resp_header,
+                Some(&resp.encode_to_vec()),
+            )?])
+        }
+        method_id::club_membership::UNSUBSCRIBE
+        | method_id::club_membership::UPDATE_CLUB_SHARED_SETTINGS
+        | method_id::club_membership::REMOVE_STREAM_MENTIONS
+        | method_id::club_membership::ADVANCE_STREAM_MENTION_VIEW_TIME => {
+            Ok(vec![serialize_frame(&resp_header, None)?])
+        }
+        _ => {
+            info!(
+                session_id = %session.id,
+                method_id, "unknown club_membership method"
+            );
+            Ok(Vec::new())
+        }
+    }
+}
+
 // --- SocialNetwork v2 (desktop app) ---
 
 /// SocialNetworkService v2 dispatch (`0x4D9BC79B`, G6).
@@ -9123,6 +9191,99 @@ mod tests {
             ..Default::default()
         };
         let frames = dispatch_frame(&state, &mut a, &inbound, None)
+            .await
+            .unwrap();
+        assert!(frames.is_empty());
+    }
+    /// ClubMembership: empty state acknowledgements for all methods and
+    /// inbound listener frames ignored.
+    #[tokio::test]
+    async fn club_membership_service_flow() {
+        let state = session_test_state();
+        let mut session = BgsSession::new("sess-club".to_string(), Transport::Tcp);
+        session._account_id = Some(42);
+        let club_header = |method: u32| Header {
+            service_id: 1,
+            method_id: Some(method),
+            token: 0,
+            service_hash: Some(service_hash::CLUB_MEMBERSHIP_SERVICE_V1),
+            is_response: Some(false),
+            ..Default::default()
+        };
+
+        let frames = handle_club_membership_service(
+            &state,
+            &mut session,
+            &club_header(method_id::club_membership::SUBSCRIBE),
+            method_id::club_membership::SUBSCRIBE,
+            None,
+        )
+        .await
+        .unwrap();
+        let mut buf = BytesMut::from(frames[0].as_ref());
+        let parsed = parse_frame(&mut buf).unwrap().unwrap();
+        let resp = SubscribeResponseV6::decode(parsed.body.unwrap_or_default()).unwrap_or_default();
+        assert!(resp.state.unwrap().description.is_empty());
+
+        let frames = handle_club_membership_service(
+            &state,
+            &mut session,
+            &club_header(method_id::club_membership::GET_STATE),
+            method_id::club_membership::GET_STATE,
+            Some(&tavern_bgs::GetStateRequestV3::default().encode_to_vec()),
+        )
+        .await
+        .unwrap();
+        let mut buf = BytesMut::from(frames[0].as_ref());
+        let parsed = parse_frame(&mut buf).unwrap().unwrap();
+        let resp = GetStateResponseV3::decode(parsed.body.unwrap_or_default()).unwrap_or_default();
+        assert!(resp.state.unwrap().invitation.is_empty());
+
+        let frames = handle_club_membership_service(
+            &state,
+            &mut session,
+            &club_header(method_id::club_membership::GET_STREAM_MENTIONS),
+            method_id::club_membership::GET_STREAM_MENTIONS,
+            None,
+        )
+        .await
+        .unwrap();
+        let mut buf = BytesMut::from(frames[0].as_ref());
+        let parsed = parse_frame(&mut buf).unwrap().unwrap();
+        let resp =
+            GetStreamMentionsResponse::decode(parsed.body.unwrap_or_default()).unwrap_or_default();
+        assert!(resp.mention.is_empty());
+
+        for method in [
+            method_id::club_membership::UNSUBSCRIBE,
+            method_id::club_membership::UPDATE_CLUB_SHARED_SETTINGS,
+            method_id::club_membership::REMOVE_STREAM_MENTIONS,
+            method_id::club_membership::ADVANCE_STREAM_MENTION_VIEW_TIME,
+        ] {
+            let frames = handle_club_membership_service(
+                &state,
+                &mut session,
+                &club_header(method),
+                method,
+                None,
+            )
+            .await
+            .unwrap();
+            assert_eq!(frames.len(), 1);
+            let mut buf = BytesMut::from(frames[0].as_ref());
+            let parsed = parse_frame(&mut buf).unwrap().unwrap();
+            assert!(parsed.body.is_none());
+        }
+
+        let listener = Header {
+            service_id: 1,
+            method_id: Some(method_id::club_membership_listener::ON_CLUB_ADDED),
+            token: 0,
+            service_hash: Some(service_hash::CLUB_MEMBERSHIP_LISTENER_V1),
+            is_response: Some(false),
+            ..Default::default()
+        };
+        let frames = dispatch_frame(&state, &mut session, &listener, None)
             .await
             .unwrap();
         assert!(frames.is_empty());
