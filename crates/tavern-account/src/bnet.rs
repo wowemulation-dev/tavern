@@ -196,9 +196,12 @@ pub async fn post_login(
 
         if has_2fa {
             let sid = uuid::Uuid::new_v4().to_string();
+            // No v2 token on this path yet — the challenge URL format is
+            // capture-unverified (PLAN.md A2); the slot exists so the
+            // token rides along once the real flow is known.
             state
                 .pending_authenticators
-                .insert(sid.clone(), pending.account_id);
+                .insert(sid.clone(), (pending.account_id, None));
             return Ok(build_authenticator_challenge(
                 pending.account_id,
                 &sid,
@@ -250,7 +253,10 @@ pub async fn post_login(
 
     if has_2fa {
         let sid = uuid::Uuid::new_v4().to_string();
-        state.pending_authenticators.insert(sid.clone(), account.id);
+        // No v2 token on this path yet (PLAN.md A2 — see the SRP path).
+        state
+            .pending_authenticators
+            .insert(sid.clone(), (account.id, None));
         return Ok(build_authenticator_challenge(
             account.id,
             &sid,

@@ -112,8 +112,10 @@ pub struct BgsSession {
     pub dialect: Option<Dialect>,
     /// Transport the session arrived over.
     pub transport: Transport,
-    /// v2: the auth token minted at `LogonRequestV2` and carried in the
-    /// `OnExternalChallenge` push. Consumed at `VerifyAuthToken`.
+    /// v2 auth token state: the challenge token minted at
+    /// `LogonRequestV2` (consumed at `VerifyAuthToken`) or the cached
+    /// token minted at `GenerateAuthToken` (presented at the next
+    /// logon). Both are persisted in `v2_auth_tokens` by kind.
     pub pending_auth_token: Option<String>,
     /// BGS session key (64 bytes) generated at VerifyWebCredentials. Sent
     /// back to the client as `Param_BnetSessionKey` in the realm-join
@@ -644,12 +646,22 @@ async fn handle_logon(
     body: Option<&[u8]>,
 ) -> anyhow::Result<Vec<Bytes>> {
     let dialect = session.dialect.unwrap_or(Dialect::V1Game);
+    // A1: a cached auth token presented in LogonOptions.auth_token
+    // (issued by GenerateAuthToken after a previous logon). Checked
+    // after metadata validation; a valid token completes the logon
+    // without an external challenge.
+    let mut v2_cached_token: Option<String> = None;
     let (platform, locale, build, allow_queue) = if dialect.is_v2() {
         let req = if let Some(b) = body {
             LogonRequestV2::decode(b)?
         } else {
             LogonRequestV2::default()
         };
+        v2_cached_token = req
+            .logon_options
+            .as_ref()
+            .and_then(|o| o.auth_token.as_ref())
+            .map(|b| String::from_utf8_lossy(b).to_string());
         info!(
             session_id = %session.id,
             title_id = ?req.title_id,
@@ -819,7 +831,34 @@ async fn handle_logon(
     // login URL. The account server binds the token to the account when
     // the web login completes; the client returns it via VerifyAuthToken.
     if dialect.is_v2() {
+        // A1: cached-token logon. A valid cached token (GenerateAuthToken
+        // after a previous logon) completes authentication without a
+        // challenge; an invalid, revoked, or expired one falls through
+        // to the challenge flow below.
+        if let Some(tok) = v2_cached_token.as_deref() {
+            if let Some(account_id) =
+                tavern_db::v2_auth_tokens::validate_cached(&state.db, tok).await?
+            {
+                info!(
+                    session_id = %session.id,
+                    account_id, "cached auth token accepted — completing logon"
+                );
+                if let Some(c) = AUTH_SUCCESS.get() {
+                    c.add(1, &[]);
+                }
+                return complete_authentication(state, session, account_id, header).await;
+            }
+            info!(
+                session_id = %session.id,
+                "cached auth token invalid, revoked, or expired — challenge flow"
+            );
+        }
+
+        // Challenge token: single-use, short-lived, session-bound.
+        // Persisted so VerifyAuthToken can enforce the session binding;
+        // the account server binds it to the account at web login (A1).
         let token = hex::encode(rand::random::<[u8; 16]>());
+        tavern_db::v2_auth_tokens::mint_challenge(&state.db, &token, &session.id).await?;
         session.pending_auth_token = Some(token.clone());
         let url = format!(
             "{}/client/login/external?externalChallenge=login&app=wow&authToken={}",
@@ -1321,11 +1360,13 @@ async fn complete_authentication(
     }
 }
 
-/// Handle `VerifyAuthToken` (v2 method 2): validate the auth token minted
-/// at `LogonRequestV2` and complete the authentication.
+/// Handle `VerifyAuthToken` (v2 method 2): validate the challenge token
+/// minted at `LogonRequestV2` and complete the authentication.
 ///
 /// The token was bound to an account by the account server when the web
-/// login completed. Consuming it here completes the BGS logon.
+/// login completed; consuming it here (single-use, session-consistent per
+/// PLAN.md A1) completes the BGS logon. Cached tokens are a separate
+/// kind and are validated at logon, not here.
 async fn handle_verify_auth_token(
     state: &Arc<BgsState>,
     session: &mut BgsSession,
@@ -1346,50 +1387,76 @@ async fn handle_verify_auth_token(
         .unwrap_or_default();
     info!(session_id = %session.id, "VerifyAuthToken");
 
-    // Consume the token against the v2_auth_tokens table.
-    let account_id = match tavern_db::v2_auth_tokens::consume(&state.db, &token).await? {
-        Some(id) => {
-            info!(session_id = %session.id, account_id = id, "token validated");
-            if let Some(c) = AUTH_SUCCESS.get() {
-                c.add(1, &[]);
+    // Consume the token against the v2_auth_tokens table. The session
+    // check rejects a challenge token minted for a different session
+    // (PLAN.md A1); session-unbound legacy rows stay consumable.
+    let account_id =
+        match tavern_db::v2_auth_tokens::consume(&state.db, &token, &session.id).await? {
+            Some(id) => {
+                info!(session_id = %session.id, account_id = id, "token validated");
+                if let Some(c) = AUTH_SUCCESS.get() {
+                    c.add(1, &[]);
+                }
+                id
             }
-            id
-        }
-        None => {
-            warn!(
-                session_id = %session.id,
-                "VerifyAuthToken: token not found, expired, or already used"
-            );
-            if let Some(c) = AUTH_FAILURE.get() {
-                c.add(1, &[]);
+            None => {
+                warn!(
+                    session_id = %session.id,
+                    "VerifyAuthToken: token not found, expired, or already used"
+                );
+                if let Some(c) = AUTH_FAILURE.get() {
+                    c.add(1, &[]);
+                }
+                let err_header = Header {
+                    service_id: header.service_id,
+                    method_id: header.method_id,
+                    token: header.token,
+                    service_hash: header.service_hash,
+                    is_response: Some(true),
+                    status: Some(1),
+                    ..Default::default()
+                };
+                let frame = serialize_frame(&err_header, None)?;
+                return Ok(vec![frame]);
             }
-            let err_header = Header {
-                service_id: header.service_id,
-                method_id: header.method_id,
-                token: header.token,
-                service_hash: header.service_hash,
-                is_response: Some(true),
-                status: Some(1),
-                ..Default::default()
-            };
-            let frame = serialize_frame(&err_header, None)?;
-            return Ok(vec![frame]);
-        }
-    };
+        };
 
     complete_authentication(state, session, account_id, header).await
 }
 
-/// Handle `GenerateAuthToken` (v2 method 3): re-issue a pending auth token
-/// for the session (used when the web login URL needs refreshing).
+/// Handle `GenerateAuthToken` (v2 method 3): mint a long-lived cached
+/// auth token for the authenticated account (PLAN.md A1). The client
+/// stores it and presents it in `LogonOptions.auth_token` at the next
+/// logon; a valid token completes the logon without an external
+/// challenge. Unauthenticated callers are rejected — a cached token is
+/// an account credential, not a session convenience.
 async fn handle_generate_auth_token(
-    _state: &Arc<BgsState>,
+    state: &Arc<BgsState>,
     session: &mut BgsSession,
     header: &Header,
     body: Option<&[u8]>,
 ) -> anyhow::Result<Vec<Bytes>> {
     let _ = body;
-    let token = hex::encode(rand::random::<[u8; 16]>());
+    let Some(account_id) = session._account_id else {
+        warn!(session_id = %session.id, "GenerateAuthToken: not authenticated");
+        let err_header = Header {
+            service_id: header.service_id,
+            method_id: header.method_id,
+            token: header.token,
+            service_hash: header.service_hash,
+            is_response: Some(true),
+            status: Some(1),
+            ..Default::default()
+        };
+        let frame = serialize_frame(&err_header, None)?;
+        return Ok(vec![frame]);
+    };
+
+    // 32 bytes of entropy: long-lived bearer credential, revocable via
+    // tavern_db::v2_auth_tokens::revoke / revoke_account.
+    let token = hex::encode(rand::random::<[u8; 32]>());
+    tavern_db::v2_auth_tokens::mint_cached(&state.db, &token, account_id as i64, &session.id)
+        .await?;
     session.pending_auth_token = Some(token.clone());
     let resp = GenerateAuthTokenResponse {
         auth_token: Some(token.into_bytes()),

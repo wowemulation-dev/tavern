@@ -153,9 +153,11 @@ async fn finish_client_login(
 
     if has_2fa {
         let session_id = uuid::Uuid::new_v4().to_string();
+        // Carry the v2 auth token through the authenticator gate (A2):
+        // the DONE response below binds it.
         state
             .pending_authenticators
-            .insert(session_id.clone(), account_id);
+            .insert(session_id.clone(), (account_id, auth_token));
         return Ok(build_authenticator_challenge(
             account_id,
             &session_id,
@@ -360,7 +362,7 @@ pub async fn post_client_authenticator(
     let session_id = extract_jsessionid(&headers)
         .ok_or_else(|| AccountError::BadRequest("missing JSESSIONID cookie".into()))?;
 
-    let (_, account_id) = state
+    let (_, (account_id, auth_token)) = state
         .pending_authenticators
         .remove(&session_id)
         .ok_or_else(|| AccountError::BadRequest("unknown or expired session".into()))?;
@@ -368,6 +370,16 @@ pub async fn post_client_authenticator(
     let login_ticket =
         crate::ticket::mint_login_ticket_with_region(&state.pool, account_id, &state.region)
             .await?;
+
+    // v2: bind the auth token carried through the authenticator gate
+    // (PLAN.md A2 — DONE binds the winning account). A missing token is
+    // a no-op (v1 in-client login).
+    if let Some(token) = auth_token {
+        tavern_db::v2_auth_tokens::bind(&state.pool, &token, account_id)
+            .await
+            .map_err(|e| AccountError::Internal(format!("v2 token bind failed: {e}")))?;
+        tracing::info!(account_id, "v2 auth token bound");
+    }
 
     tracing::info!(account_id, "authenticator code accepted");
 

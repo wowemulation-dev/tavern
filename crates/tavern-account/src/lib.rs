@@ -49,8 +49,11 @@ pub struct AppState {
     /// Pending SRP challenges, keyed by nonce.
     pub challenges: dashmap::DashMap<String, PendingChallenge>,
     pub bnet_sessions: dashmap::DashMap<String, crate::bnet::BnetSrpSession>,
-    /// Pending authenticator logins: session_id → account_id.
-    pub pending_authenticators: dashmap::DashMap<String, i64>,
+    /// Pending authenticator logins: session_id → (account_id, optional
+    /// v2 auth token). The token is bound when the authenticator step
+    /// completes the login (PLAN.md A2 — every early-return path must
+    /// carry it).
+    pub pending_authenticators: dashmap::DashMap<String, (i64, Option<String>)>,
     /// Pending ToS acceptances (LEGAL state): session_id → (account_id,
     /// optional v2 auth token). The token is bound when the ToS accept
     /// completes the login.
