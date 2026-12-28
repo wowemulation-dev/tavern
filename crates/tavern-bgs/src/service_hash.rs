@@ -24,9 +24,6 @@ pub fn fnv1a_32(data: &str) -> u32 {
 
 // ---- BGS v1 (WoW Classic 1.13.2 game client) ----
 
-/// `bnet.protocol.connection.ConnectionService` — same in v1 and v2.
-pub const CONNECTION_SERVICE_V1: u32 = 0x65446991;
-
 /// `bnet.protocol.authentication.AuthenticationServer` (not AuthenticationService).
 /// The 1.13.2 game client dispatches to the "Server" descriptor name.
 pub const AUTHENTICATION_SERVER_V1: u32 = 0x0DECFC01;
@@ -37,9 +34,6 @@ pub const AUTHENTICATION_CLIENT_V1: u32 = 0x71240E35;
 
 /// `bnet.protocol.game_utilities.GameUtilities` (not GameUtilitiesService).
 pub const GAME_UTILITIES_V1: u32 = 0x3FC1274D;
-
-/// `bnet.protocol.account.AccountService` — same in v1 and v2.
-pub const ACCOUNT_SERVICE_V1: u32 = 0x62DA0891;
 
 /// `bnet.protocol.account.AccountNotify` (not AccountListener).
 pub const ACCOUNT_NOTIFY_V1: u32 = 0x54DFDA17;
@@ -102,7 +96,9 @@ pub const NOTIFICATION_LISTENER_V1_LEGACY: u32 = 0xE1CB2EA8;
 
 // Shared aliases (identical descriptors in v1 and v2).
 
+/// `bnet.protocol.connection.ConnectionService` — same in v1 and v2.
 pub const CONNECTION_SERVICE: u32 = 0x65446991;
+/// `bnet.protocol.account.AccountService` — same in v1 and v2.
 pub const ACCOUNT_SERVICE: u32 = 0x62DA0891;
 
 // ---- BGS v2 (v2 game client: 1.15.9+, 1.60.1.x, 2.5.6+, 5.5.4+; desktop app) ----
