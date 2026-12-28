@@ -86,7 +86,8 @@ use tavern_bgs::{
     SentInvitationAddedNotification, SentInvitationAddedNotificationV2,
     SentInvitationRemovedNotification, SentInvitationRemovedNotificationV2, SentInvitationV2,
     SessionCreatedNotification, SessionDestroyedNotification, SessionId, SessionKey,
-    SessionVariables, SetAttributeRequest, SetMemberAttributeRequest, SetPrivacyLevelRequest,
+    SessionQueueEndNotification, SessionQueueUpdatedNotification, SessionVariables,
+    SetAttributeRequest, SetMemberAttributeRequest, SetPrivacyLevelRequest,
     SetTypingIndicatorRequest, SetTypingIndicatorRequestV2, SetVarRequest,
     SharedSettingsChangedNotification, StateChangedNotification, StreamMention,
     StreamMentionAdvanceViewTimeNotification, StreamMentionRemovedNotification,
@@ -272,19 +273,28 @@ pub struct ChannelInvitationRecord {
     pub invitation: ChannelInvitation,
 }
 
-/// Shared BGS server state.
-/// An entry in the login queue.
+/// An entry in the login or session queue.
 pub struct QueueEntry {
     push_tx: tokio::sync::mpsc::UnboundedSender<prost::bytes::Bytes>,
     /// Identifies the queued session so `complete_authentication` stores
     /// its `OnLogonComplete` frame in the right entry (not the first one
     /// with a free slot).
     session_id: String,
-    on_logon_complete: Option<prost::bytes::Bytes>,
     dialect: Dialect,
-    /// SSO token for RestoreSession dequeues (TODO: complete in dequeue_next).
-    #[allow(dead_code)]
-    sso_id: Option<Vec<u8>>,
+    /// `true` for a desktop session-queue entry (a queued `RestoreSession`),
+    /// which is notified through `SessionListener.OnSessionQueueUpdated` /
+    /// `OnSessionQueueEnd` (REA: bna `BattleNetSessions::RegisterServices`
+    /// registers session-queue lambdas on `0xBCA72135` methods 5/6). `false`
+    /// for a logon-queue entry, notified through the dialect's logon-queue
+    /// listener (`AuthenticationListener` v2 / `AuthenticationClient` v1).
+    session_queue: bool,
+    /// Pre-computed frame(s) delivered to the client on dequeue. A logon
+    /// entry carries its single `OnLogonComplete` push, stored later by
+    /// `complete_authentication`; a session-queue entry carries the
+    /// `RestoreSessionResponse` + `OnSessionCreated` frames computed when the
+    /// restore was queued. Empty while a logon client has not yet verified
+    /// credentials.
+    completion_frames: Vec<prost::bytes::Bytes>,
 }
 
 pub struct BgsState {
@@ -1282,9 +1292,9 @@ async fn handle_logon(
                 q.push_back(QueueEntry {
                     push_tx,
                     session_id: session.id.clone(),
-                    on_logon_complete: None,
-                    sso_id: None,
                     dialect: session.dialect.unwrap_or(Dialect::V1Game),
+                    session_queue: false,
+                    completion_frames: Vec::new(),
                 });
                 q.len()
             };
@@ -1437,25 +1447,59 @@ fn broadcast_boom(state: &Arc<BgsState>) {
     }
 }
 
-/// Dequeue the next login-queue entry: push the queue-end frame, then the
-/// stored `OnLogonComplete` if the client already verified credentials.
+/// Dequeue the next queue entry: push the queue-end frame for the entry's
+/// queue kind, then its stored completion frame(s). A logon entry's single
+/// `OnLogonComplete` push (if the client already verified credentials) rides
+/// the dialect logon-queue listener; a session-queue entry carries the
+/// pre-computed `RestoreSessionResponse` + `OnSessionCreated` frames on the
+/// SessionListener. Restores do not consume a login slot, so only logon
+/// admissions increment `active_logins`.
 fn dequeue_next(state: &Arc<BgsState>) {
     let entry = {
         let mut q = state.login_queue.lock().unwrap();
         q.pop_front()
     };
     if let Some(entry) = entry {
-        if let Ok(frame) = queue_end_frame(entry.dialect) {
+        let end_frame = if entry.session_queue {
+            session_queue_end_frame(0)
+        } else {
+            queue_end_frame(entry.dialect)
+        };
+        if let Ok(frame) = end_frame {
             let _ = entry.push_tx.send(frame);
         }
-        // Push OnLogonComplete if the client has already verified credentials.
-        if let Some(oc) = entry.on_logon_complete {
-            state
-                .active_logins
-                .fetch_add(1, std::sync::atomic::Ordering::AcqRel);
-            let _ = entry.push_tx.send(oc);
+        if !entry.completion_frames.is_empty() {
+            if !entry.session_queue {
+                state
+                    .active_logins
+                    .fetch_add(1, std::sync::atomic::Ordering::AcqRel);
+            }
+            for frame in entry.completion_frames {
+                let _ = entry.push_tx.send(frame);
+            }
         }
     }
+}
+
+/// `SessionListener.OnSessionQueueUpdated` (method 5) push for a queued
+/// desktop session request. `avg_creation_time_ms`/`queued_time_ms` have no
+/// Tavern source and stay unset.
+fn session_queue_update_frame(position: u32) -> anyhow::Result<Bytes> {
+    let note = SessionQueueUpdatedNotification {
+        position: Some(position),
+        avg_creation_time_ms: None,
+        queued_time_ms: None,
+    };
+    session_listener_frame(method_id::session_listener::ON_SESSION_QUEUE_UPDATED, &note)
+}
+
+/// `SessionListener.OnSessionQueueEnd` (method 6) push. `status` semantics
+/// are unproven (no capture); 0 is the neutral success value.
+fn session_queue_end_frame(status: u32) -> anyhow::Result<Bytes> {
+    let note = SessionQueueEndNotification {
+        status: Some(status),
+    };
+    session_listener_frame(method_id::session_listener::ON_SESSION_QUEUE_END, &note)
 }
 
 fn queue_push_params(dialect: Dialect) -> (u32, u32, u32) {
@@ -1542,8 +1586,13 @@ fn spawn_queue_ticker(state: Arc<BgsState>) {
             tick.tick().await;
             let q = state.login_queue.lock().unwrap();
             for (i, entry) in q.iter().enumerate() {
-                let frame =
-                    queue_update_frame(entry.dialect, (i + 1) as u32, ((i + 1) * 5) as u64, 10);
+                // Session-queue entries are notified on the SessionListener;
+                // logon entries on the dialect's logon-queue listener.
+                let frame = if entry.session_queue {
+                    session_queue_update_frame((i + 1) as u32)
+                } else {
+                    queue_update_frame(entry.dialect, (i + 1) as u32, ((i + 1) * 5) as u64, 10)
+                };
                 if let Ok(frame) = frame {
                     let _ = entry.push_tx.send(frame);
                 }
@@ -1863,7 +1912,7 @@ async fn complete_authentication(
             .iter_mut()
             .find(|e| e.session_id == session.id)
         {
-            q_entry.on_logon_complete = Some(on_complete_frame);
+            q_entry.completion_frames = vec![on_complete_frame];
         }
         info!(
             session_id = %session.id,
@@ -3145,42 +3194,9 @@ async fn handle_restore_session(
         return Ok(vec![frame]);
     };
 
-    // Login-queue enforcement applies before the session lookup, as in
-    // the logon path.
-    {
-        let active = state
-            .active_logins
-            .load(std::sync::atomic::Ordering::Acquire);
-        if active >= state.max_logins {
-            let push_tx = state
-                .push_channels
-                .get(&session.id)
-                .map(|r| r.value().clone())
-                .unwrap();
-            let position = {
-                let mut q = state.login_queue.lock().unwrap();
-                q.push_back(QueueEntry {
-                    push_tx,
-                    session_id: session.id.clone(),
-                    on_logon_complete: None,
-                    dialect: session.dialect.unwrap_or(Dialect::V2Desktop),
-                    sso_id: None,
-                });
-                q.len()
-            };
-            let frame = queue_update_frame(
-                session.dialect.unwrap_or(Dialect::V2Desktop),
-                position as u32,
-                (position * 5) as u64,
-                10,
-            )?;
-            let _ = state.push_channels.get(&session.id).map(|r| r.send(frame));
-            session.queued = true;
-            let resp = serialize_frame(&session_resp_header(header, 0), None)?;
-            return Ok(vec![resp]);
-        }
-    }
-
+    // Validate the restore credential first. A queued restore pre-computes
+    // its completion frames (which need the session row), and an invalid key
+    // must never be enqueued.
     let Some(row) = tavern_db::bgs_sessions::find_valid_by_session_key(&state.db, key).await?
     else {
         warn!(
@@ -3201,11 +3217,6 @@ async fn handle_restore_session(
     // Restored sessions keep the BGS session key so the realm-join
     // handoff can still serve Param_BnetSessionKey.
     session.session_key = row.session_key.as_deref().and_then(|k| k.try_into().ok());
-    info!(
-        session_id = %session.id,
-        account_id = row.account_id,
-        "session restored"
-    );
 
     let sid = build_session_id(session, req.identity.and_then(|i| i.game_account));
     let variables = SessionVariables {
@@ -3221,11 +3232,58 @@ async fn handle_restore_session(
         &session_resp_header(header, 0),
         Some(&response.encode_to_vec()),
     )?;
-    let created = session_listener_frame(
+    let created_frame = session_listener_frame(
         method_id::session_listener::ON_SESSION_CREATED,
         &session_created_notification(session, &sid),
     )?;
-    Ok(vec![resp_frame, created])
+
+    // Capacity gate. A queued desktop restore is notified through
+    // SessionListener.OnSessionQueueUpdated/End — REA: bna
+    // `BattleNetSessions::RegisterServices` registers session-queue lambdas
+    // on `0xBCA72135` methods 5/6 — not through the logon-queue listener.
+    // The completion (RestoreSessionResponse + OnSessionCreated) is
+    // pre-computed here and delivered on dequeue. No immediate RPC response
+    // is sent: the deferred RestoreSessionResponse is the single response to
+    // this request, so the client is never handed an empty one first.
+    let active = state
+        .active_logins
+        .load(std::sync::atomic::Ordering::Acquire);
+    if active >= state.max_logins {
+        let push_tx = state
+            .push_channels
+            .get(&session.id)
+            .map(|r| r.value().clone())
+            .unwrap();
+        let position = {
+            let mut q = state.login_queue.lock().unwrap();
+            q.push_back(QueueEntry {
+                push_tx,
+                session_id: session.id.clone(),
+                dialect: session.dialect.unwrap_or(Dialect::V2Desktop),
+                session_queue: true,
+                completion_frames: vec![resp_frame, created_frame],
+            });
+            q.len()
+        };
+        if let Ok(frame) = session_queue_update_frame(position as u32) {
+            let _ = state.push_channels.get(&session.id).map(|r| r.send(frame));
+        }
+        session.queued = true;
+        info!(
+            session_id = %session.id,
+            account_id = row.account_id,
+            position,
+            "session restore queued"
+        );
+        return Ok(vec![]);
+    }
+
+    info!(
+        session_id = %session.id,
+        account_id = row.account_id,
+        "session restored"
+    );
+    Ok(vec![resp_frame, created_frame])
 }
 
 async fn handle_destroy_session(
@@ -10439,6 +10497,245 @@ mod tests {
             Some(method_id::authentication_listener::ON_LOGON_QUEUE_END)
         );
         assert!(parsed.body.is_none());
+    }
+
+    /// Session-queue notifications ride SessionListener (0xBCA72135) methods
+    /// 5/6 — REA: bna `BattleNetSessions::RegisterServices` registers the
+    /// session-queue lambdas there, not on the logon-queue listener.
+    #[test]
+    fn session_queue_frames_use_session_listener() {
+        let upd = session_queue_update_frame(3).unwrap();
+        let mut buf = BytesMut::from(upd.as_ref());
+        let parsed = parse_frame(&mut buf).unwrap().unwrap();
+        assert_eq!(
+            parsed.header.service_hash,
+            Some(service_hash::SESSION_LISTENER_V2)
+        );
+        assert_eq!(
+            parsed.header.method_id,
+            Some(method_id::session_listener::ON_SESSION_QUEUE_UPDATED)
+        );
+        let note = SessionQueueUpdatedNotification::decode(parsed.body.unwrap()).unwrap();
+        assert_eq!(note.position, Some(3));
+        assert!(note.avg_creation_time_ms.is_none());
+        assert!(note.queued_time_ms.is_none());
+
+        let end = session_queue_end_frame(0).unwrap();
+        let mut buf = BytesMut::from(end.as_ref());
+        let parsed = parse_frame(&mut buf).unwrap().unwrap();
+        assert_eq!(
+            parsed.header.service_hash,
+            Some(service_hash::SESSION_LISTENER_V2)
+        );
+        assert_eq!(
+            parsed.header.method_id,
+            Some(method_id::session_listener::ON_SESSION_QUEUE_END)
+        );
+        let note = SessionQueueEndNotification::decode(parsed.body.unwrap()).unwrap();
+        assert_eq!(note.status, Some(0));
+    }
+
+    /// A dequeued session-queue entry delivers the SessionListener queue-end
+    /// followed by its precomputed completion frames. Restores do not
+    /// consume a login slot, so `active_logins` is untouched.
+    #[tokio::test]
+    async fn dequeue_session_queue_entry_sends_end_and_completion() {
+        let mut arc = session_test_state();
+        {
+            let s: &mut BgsState = Arc::get_mut(&mut arc).unwrap();
+            s.max_logins = 1;
+        }
+        let state = arc;
+        state
+            .active_logins
+            .store(1, std::sync::atomic::Ordering::Release);
+        let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
+        state.push_channels.insert("s1".to_string(), tx);
+        let marker_a = session_queue_update_frame(1).unwrap();
+        let marker_b = session_queue_update_frame(2).unwrap();
+        state.login_queue.lock().unwrap().push_back(QueueEntry {
+            push_tx: state.push_channels.get("s1").unwrap().value().clone(),
+            session_id: "s1".to_string(),
+            dialect: Dialect::V2Desktop,
+            session_queue: true,
+            completion_frames: vec![marker_a.clone(), marker_b.clone()],
+        });
+
+        dequeue_next(&state);
+
+        let end = rx.try_recv().expect("queue end frame");
+        let mut buf = BytesMut::from(end.as_ref());
+        let parsed = parse_frame(&mut buf).unwrap().unwrap();
+        assert_eq!(
+            parsed.header.service_hash,
+            Some(service_hash::SESSION_LISTENER_V2)
+        );
+        assert_eq!(
+            parsed.header.method_id,
+            Some(method_id::session_listener::ON_SESSION_QUEUE_END)
+        );
+        assert_eq!(rx.try_recv().unwrap(), marker_a);
+        assert_eq!(rx.try_recv().unwrap(), marker_b);
+        assert!(rx.try_recv().is_err());
+        assert_eq!(
+            state
+                .active_logins
+                .load(std::sync::atomic::Ordering::Acquire),
+            1
+        );
+    }
+
+    /// A queued desktop restore completes on dequeue: SessionListener queue
+    /// update on enqueue (no premature RPC response), then queue end +
+    /// RestoreSessionResponse + OnSessionCreated on dequeue. Requires a live
+    /// database.
+    #[tokio::test]
+    async fn queued_restore_completes_on_dequeue() {
+        let Some(url) = std::env::var("DATABASE_URL")
+            .ok()
+            .map(|s| s.trim().to_owned())
+            .filter(|s| !s.is_empty())
+        else {
+            eprintln!("skipping: DATABASE_URL not set");
+            return;
+        };
+        let pool = tavern_db::connect(&url).await.expect("connect");
+        tavern_db::run_migrations(&pool).await.expect("migrate");
+
+        let mut arc = session_test_state();
+        {
+            let s: &mut BgsState = Arc::get_mut(&mut arc).unwrap();
+            s.db = pool.clone();
+            s.max_logins = 1;
+        }
+        let state = arc;
+        state
+            .active_logins
+            .store(1, std::sync::atomic::Ordering::Release);
+
+        let (account_id,): (i64,) =
+            sqlx::query_as("INSERT INTO accounts (email) VALUES ($1) RETURNING id")
+                .bind(format!(
+                    "queue-restore-{}@example.com",
+                    uuid::Uuid::new_v4()
+                ))
+                .fetch_one(&pool)
+                .await
+                .expect("insert account");
+        let key = [7u8; 64];
+        tavern_db::bgs_sessions::insert(
+            &pool,
+            &[9u8; 16],
+            account_id,
+            "Queue#1",
+            Some(1),
+            Some("X86"),
+            Some("enUS"),
+            Some(&key),
+        )
+        .await
+        .expect("insert session");
+
+        let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
+        state.push_channels.insert("s1".to_string(), tx);
+        let mut session = BgsSession::new("s1".to_string(), Transport::WebSocket);
+        session.dialect = Some(Dialect::V2Desktop);
+
+        let req = RestoreSessionRequest {
+            identity: None,
+            session_key: Some(key.to_vec()),
+            options: None,
+            state_options: None,
+        };
+        let header = Header {
+            service_id: 1,
+            method_id: Some(method_id::session::RESTORE_SESSION),
+            token: 0,
+            service_hash: Some(service_hash::SESSION_SERVICE_V2),
+            is_response: Some(false),
+            ..Default::default()
+        };
+        let frames =
+            handle_restore_session(&state, &mut session, &header, Some(&req.encode_to_vec()))
+                .await
+                .unwrap();
+        // No premature RPC response: the deferred RestoreSessionResponse is
+        // the single response to this request, delivered on dequeue.
+        assert!(frames.is_empty());
+        assert!(session.queued);
+        assert!(session.authenticated);
+
+        // Enqueue notification: SessionListener.OnSessionQueueUpdated.
+        let upd = rx.try_recv().expect("queue update frame");
+        let mut buf = BytesMut::from(upd.as_ref());
+        let parsed = parse_frame(&mut buf).unwrap().unwrap();
+        assert_eq!(
+            parsed.header.service_hash,
+            Some(service_hash::SESSION_LISTENER_V2)
+        );
+        assert_eq!(
+            parsed.header.method_id,
+            Some(method_id::session_listener::ON_SESSION_QUEUE_UPDATED)
+        );
+        let note = SessionQueueUpdatedNotification::decode(parsed.body.unwrap()).unwrap();
+        assert_eq!(note.position, Some(1));
+
+        // The entry holds its precomputed completion frames.
+        {
+            let q = state.login_queue.lock().unwrap();
+            assert_eq!(q.len(), 1);
+            assert!(q[0].session_queue);
+            assert_eq!(q[0].completion_frames.len(), 2);
+        }
+
+        // A slot frees up: dequeue delivers queue end + response + created.
+        state
+            .active_logins
+            .store(0, std::sync::atomic::Ordering::Release);
+        dequeue_next(&state);
+
+        let end = rx.try_recv().expect("queue end frame");
+        let mut buf = BytesMut::from(end.as_ref());
+        let parsed = parse_frame(&mut buf).unwrap().unwrap();
+        assert_eq!(
+            parsed.header.service_hash,
+            Some(service_hash::SESSION_LISTENER_V2)
+        );
+        assert_eq!(
+            parsed.header.method_id,
+            Some(method_id::session_listener::ON_SESSION_QUEUE_END)
+        );
+
+        let resp = rx.try_recv().expect("RestoreSessionResponse");
+        let mut buf = BytesMut::from(resp.as_ref());
+        let parsed = parse_frame(&mut buf).unwrap().unwrap();
+        assert_eq!(parsed.header.is_response, Some(true));
+        assert_eq!(parsed.header.status, Some(0));
+        let rsp = RestoreSessionResponse::decode(parsed.body.unwrap()).unwrap();
+        let sid = rsp.session_id.expect("session id");
+        assert_eq!(sid.account_id, Some(account_id as u64));
+
+        let created = rx.try_recv().expect("OnSessionCreated");
+        let mut buf = BytesMut::from(created.as_ref());
+        let parsed = parse_frame(&mut buf).unwrap().unwrap();
+        assert_eq!(
+            parsed.header.service_hash,
+            Some(service_hash::SESSION_LISTENER_V2)
+        );
+        assert_eq!(
+            parsed.header.method_id,
+            Some(method_id::session_listener::ON_SESSION_CREATED)
+        );
+        let note = SessionCreatedNotification::decode(parsed.body.unwrap()).unwrap();
+        assert_eq!(note.session_key.unwrap().key.unwrap(), key.to_vec());
+        assert!(rx.try_recv().is_err());
+        // Restores do not consume a login slot.
+        assert_eq!(
+            state
+                .active_logins
+                .load(std::sync::atomic::Ordering::Acquire),
+            0
+        );
     }
 
     fn session_test_state() -> Arc<BgsState> {

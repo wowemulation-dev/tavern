@@ -5,6 +5,34 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2026-12-28] — Queued RestoreSession Completion (PLAN §B)
+
+### Fixed
+
+- A desktop `RestoreSession` at login capacity now completes. It was
+  enqueued on the logon queue and notified through the
+  `AuthenticationListener` logon-queue frames, but nothing ever finished
+  it: the dequeue path only sent a queue-end frame, so the session never
+  authenticated. REA evidence (bna 2.50.6 Windows `battle.net.dll`):
+  `BattleNetSessions::RegisterServices` registers session-queue lambdas
+  on `SessionListener` (`0xBCA72135` methods 5/6), separate from the
+  logon queue. Queued restores are now notified via
+  `SessionQueueUpdatedNotification`/`SessionQueueEndNotification` and
+  complete on dequeue with the deferred `RestoreSessionResponse` plus
+  `OnSessionCreated`; the session is validated before enqueueing, and no
+  empty premature response is sent.
+- The queue ticker pushes session-queue updates for session-queue
+  entries instead of logon-queue frames.
+
+### Changed
+
+- `QueueEntry` loses the dead `sso_id` field (a misnamed vestige:
+  `sso_id`/`sso_secret` are v1 `LogonResult` realm-join credentials,
+  fields 11/12 — the restore credential is `session_key`,
+  `RestoreSessionRequest` field 2). `on_logon_complete` generalizes to
+  `completion_frames` plus a `session_queue` kind flag; logon accounting
+  is unchanged (restores never consume a login slot).
+
 ## [2026-12-28] — Full BGS Service Coverage (PLAN §E)
 
 ### Added

@@ -366,7 +366,7 @@ The current Tavern protos (`SessionOptions`, keep-alive `SessionVariables`,
 | Realm list ticket / list / join | done (`ProcessClientRequest`) | done (`ProcessClientRequest`) | `ProcessTask` implemented (searches attribute + payload), capture-unverified (PLAN §A5) | n/a |
 | GameUtilities extras | n/a | Register/Unregister (11/12) keyed to v1; GetAllValuesForAttribute (10) handled | GetAllValuesForAttribute (2) handled | n/a |
 | Queue pushes | done (12/13) | done (12/13) | `LogonQueueUpdateNotification` (2) + NoData end (3) on dialect listener; admission policy capture-open (PLAN §A3) | n/a |
-| Desktop session service | n/a | n/a | n/a | complete `SessionService` 1-6 + listener 1/2/4/5/6 pushes on `0xBCA72135`; capture semantics open (PLAN §B) |
+| Desktop session service | n/a | n/a | n/a | complete `SessionService` 1-6; listener pushes 1/2 plus 5/6 for queued desktop restores (REA-verified: the bna session queue rides `SessionListener`, not the logon-queue listener); method 4 never emitted (no game-time source); capture semantics open (PLAN §B) |
 | Social / binary-only services | descriptor-backed v1 services + ClubMembership/ClubService/ClubListener (proven bindings); G0 social RPCs are world-connection-only (out of BGS scope) | descriptor-backed v1 services | all v2 game services implemented (friends/presence/whisper/notification/block list/report v3/account/auth) | all 36 bna services registered; channel v2 + club membership + ClubService/ClubListener in-memory backends; 53/56 ClubService proven, 3 unproven bindings ignored |
 
 The work list for all open items is [`PLAN.md`](../PLAN.md). Short version:

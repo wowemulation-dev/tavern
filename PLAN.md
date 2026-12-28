@@ -122,7 +122,7 @@ as the items below land.
 | Account state | 13/30-34 implemented, 33/34 wrappers fixed, 15/25/26/35/37/44 explicit NoData/empty responses, 45/46 implemented (1.14.4+), 99/101/103-108/201/203 not in v1 | 1/99/101/103-108/201/203 implemented, dispatch keyed on service hash, `GetSignedAccountStateResponse.token` unset (unproven; see A1/A4) | v1 hash `0x62DA0891` handled by v1 path |
 | Realm list / join | done (`ProcessClientRequest`); verified realm tuple table for 32 builds (all four live installs exact), warn-and-derive fallback | `ProcessTask` implemented (reads `attribute` and `payload`), shared command logic, capture-unverified | n/a |
 | GameUtilities other methods | 1.14+: Register/UnregisterUtilities keyed to v1 hash with 1.14.0 shapes (`UnregisterUtilities` is NO_RESPONSE); `GetAllValuesForAttribute` (10) handled, empty list | `GetAllValuesForAttribute` (2) handled, empty list | same |
-| Session service | n/a | n/a | create/restore/destroy + methods 4-6 implemented on bna 2.50.6 schemas; `OnSessionCreated`/`OnSessionDestroyed` pushes on `0xBCA72135`; clean destroy (D2 step 5) capture-pending |
+| Session service | n/a | n/a | create/restore/destroy + methods 4-6 implemented on bna 2.50.6 schemas; `OnSessionCreated`/`OnSessionDestroyed` pushes on `0xBCA72135`; queued restores notified via `OnSessionQueueUpdated`/`OnSessionQueueEnd` (5/6) and complete on dequeue (REA-verified session queue); clean destroy (D2 step 5) capture-pending |
 | Queue pushes | done (methods 12/13) | v2 shapes implemented (`LogonQueueUpdateNotification` on method 2, NoData end on method 3, dialect listener hash); admission policy undecided (no opt-in bit in `LogonRequestV2`), capture-unverified | same shared path |
 | BGS services (46 descriptor-backed; 50 total after §E7) | Presence/Friends/Report v1/v2-legacy/UserManager/ClubMembership v1 implemented (in-memory membership state/settings/mentions) | Presence/Friends/Whisper/Notification/BlockList/Report v3/ClubMembership implemented; legacy notification v1 SendNotification/OnNotificationReceived implemented; ClubService/ClubListener implemented at proven bindings | 32 descriptor-backed G6 services have handlers or push senders; channel v2 + club membership + ClubService/ClubListener have in-memory backends; three ClubService and three legacy v1 method bindings remain unproven/ignored (§E7; G0 social RPCs are world-connection-only and out of Tavern scope) |
 
@@ -478,8 +478,17 @@ Register method IDs and notification messages from `session_listener.proto`:
 implemented)" and returns empty.~~ **Landed 2026-12-26**: the pushes ride
 the response path (response frame + listener frame, same pattern as
 `OnLogonComplete`), and `SESSION_LISTENER_V2` has its own dispatch arm
-(mislabeled as a v1 service before). Methods 4-6 are registered but no
-server logic emits game-time warnings or session queues yet.
+(mislabeled as a v1 service before). **Landed 2026-12-28**: a queued
+desktop restore is notified through `OnSessionQueueUpdated`/
+`OnSessionQueueEnd` (methods 5/6) and completes on dequeue with the
+deferred `RestoreSessionResponse` + `OnSessionCreated` — REA evidence:
+bna `BattleNetSessions::RegisterServices` (`FUN_1033ff60`) registers
+session-queue lambdas for `SessionQueueUpdatedNotification`/
+`SessionQueueEndNotification` via `FUN_10995a20`'s dispatch table
+(`0xBCA72135` methods 5/6, routing keys `0xc0000005`/`0xc0000006`), so
+the desktop session queue is separate from the logon queue on
+`AuthenticationListener`. Method 4 (`OnSessionGameTimeWarning`) is still
+never emitted (no game-time source).
 
 Acceptance: bna 2.50.6 logs in, receives `LogonCompleteNotification`, creates
 or restores a session with the v2 shapes, receives `OnSessionCreated`, and
@@ -967,7 +976,9 @@ and storage per service before implementing.
   in-memory variables (Query has no providers). Remaining provider-less
   surfaces return empty/default state (voice credentials, Facebook
   settings, publication broadcasts). Session game-time/queue listener
-  pushes (methods 4/5/6) are already defined. Remaining desktop work is
+  pushes (methods 4/5/6): 5/6 now emit for queued desktop restores
+  (see §B); 4 (game-time warning) has no source and stays silent.
+  Remaining desktop work is
   behavioral depth, not service coverage.
 - `bna.rpc` internal services (18 services, integer service ids /
   `RpcMessage` envelope; management `bna-rpc-internal-services.md`) are
@@ -1174,6 +1185,25 @@ NotificationListener (0xE1CB2EA8): 1 OnNotificationReceived
   `session`, `billing.benefactor`, and a benefactor boolean; it logs
   `missing data in GetSessionState response` (with hasSession/hasBilling/
   hasBenefactor) or `non-zero GetSessionState response` when absent.
+  **Windows 2.50.6 REA (2026-12-28, `battle.net.dll` SHA-256
+  `4f4b3d53…`):** `FUN_10995a20` builds the SessionListener dispatch
+  table — OnSessionCreated (1/`0xc0000001`), OnSessionDestroyed (2),
+  OnSessionGameTimeWarning (4), OnSessionQueueUpdated (5/`0xc0000005`),
+  OnSessionQueueEnd (6/`0xc0000006`) — and `FUN_1033ff60`
+  (`BattleNetSessions::RegisterServices`) registers
+  `ListenOnBnetThread` lambdas for `SessionQueueUpdatedNotification`,
+  `SessionQueueEndNotification`, `SessionCreatedNotification`, and
+  `SessionDestroyedNotification` (e.g. `FUN_10950620` builds
+  `InboundUnidirectionalWithClientIdParser<SessionQueueEndNotification>`
+  for `0xbca72135`/6/`0xc0000006`). The desktop **session** queue is
+  therefore separate from the logon queue on `AuthenticationListener`:
+  a queued desktop session request is notified via SessionListener
+  methods 5/6, and completion rides the RPC response plus
+  `OnSessionCreated`. The binary also carries `RestoreSessionRequest`/
+  `RestoreSessionResponse` RTTI and the `RestoreSession` method string;
+  `sso_id`/`sso_secret` are v1 `LogonResult` realm-join credentials
+  (fields 11/12), not restore inputs — the restore credential is
+  `session_key` (`RestoreSessionRequest` field 2).
 - **Method usage (bna outbound `SendOnBnetThread` / inbound
   `ListenOnBnetThread` RTTI):**
   - ChannelService calls 8 of 23 methods: AcceptInvitation,
