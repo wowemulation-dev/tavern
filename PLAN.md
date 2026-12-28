@@ -1171,11 +1171,18 @@ NotificationListener (0xE1CB2EA8): 1 OnNotificationReceived
   1.15.8/1.15.9 binaries (which retain the account login/sso URLs and
   `ExternalChallengeNotification` handling). The exact 1.15.x challenge
   URL remains open.
-- **Session / B:** SessionService registers all six methods (1-6), but
-  bna 2.50.6/2.54.2 instantiate send paths only for CreateSession (1) and
-  GetSessionState (5); the macOS 2.50.6 binary also has `DestroySession`
-  (3), while RestoreSession (2), GetSignedSessionState (4), and
-  MarkSessionAlive (6) have no send path in the analyzed binaries.
+- **Session / B:** SessionService registers all six methods (1-6).
+  **Corrected 2026-12-28** (Windows `battle.net.dll` REA): the earlier
+  "no send path" claim was wrong — `FUN_109953a0`, called from
+  `BattleNetSessions::RegisterServices` (`FUN_1033ff60`) before the
+  listener table, builds outbound method descriptors for **all six**
+  methods on `0x7b37d770`: CreateSession `0x40000001`, RestoreSession
+  `0x40000002` (name bytes `0x5365726f74736552` + `0x6e6f` =
+  "RestoreSession"), DestroySession `0x40000003`, GetSignedSessionState
+  `0x40000004`, GetSessionState `0x40000005`, MarkSessionAlive
+  `0x40000006`. `ERROR_SESSION_KEY_EXPIRED` also exists in the client
+  error-name enum. Empirical corroboration: the desktop app survives
+  restarts with a live session, which requires a working restore path.
   SessionListener registers methods 1, 2, 5, 6 (OnSessionCreated,
   OnSessionDestroyed, OnSessionQueueUpdated, OnSessionQueueEnd); method 4
   (OnSessionGameTimeWarning) is not registered by bna 2.50.6. The
