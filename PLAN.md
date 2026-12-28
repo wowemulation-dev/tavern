@@ -93,7 +93,7 @@ doc split `3b8f5d77`).
 | `c0ff573` | E4 behavioral depth: in-memory ClubMembership backend — seeded clubs/members/invitations, shared settings, mention view/history, filter/order/limit, RemoveStreamMentions/AdvanceViewTime pushes, ClubMembershipListener on `0x2B34597B`, disconnect cleanup; membership flow test; 137 tests |
 | `d64de67` | E7 binary-only service registry: four REA-verified service hashes + FNV tests, method-id modules (ClubService 56, ClubListener 21, legacy NotificationService 4, legacy NotificationListener 1), known-not-implemented dispatch arms; verifier manual binary-only-service/method table (50 services: 46 implemented, 4 known-not-implemented, 0 failures); 139 tests |
 | `c6dfdf8` | E7 legacy notification v1 + binding audit: exact `NotificationV1`/`TargetV1` collision shapes (Subscription.target fixed to TargetV1), legacy SendNotification relay + OnNotificationReceived push on `0xE1CB2EA8`/`0x80000001`; unproven Subscribe/Unsubscribe/Publish omitted; ClubService 50/56 + ClubListener 21/21 bindings recorded; 140 tests; 742 messages (730 exact), 50 services (48 implemented, 2 known-not-implemented), verifier 0 failures |
-| `8092282` | E7 ClubService/ClubListener: 37 club.v1.client collision aliases from 1.60.1.71619 descriptors + 4 nested type-reference corrections; 50 proven ClubService methods with in-memory clubs/streams/messages/members/roles/states/invitations/suggestions/tickets/bans/settings and all 21 ClubListener pushes; six unproven bindings remain logged no-ops; disconnect cleanup; flow test; 141 tests; 779 messages (767 exact), 50/50 services dispatched, verifier 0 failures |
+| `8092282` | E7 ClubService/ClubListener: 37 club.v1.client collision aliases from 1.60.1.71619 descriptors + 4 nested type-reference corrections; 50 proven ClubService methods with in-memory clubs/streams/messages/members/roles/states/invitations/suggestions/tickets/bans/settings and 19/21 ClubListener pushes (OnUnsubscribe and OnStreamUnreadIndicator defined but never emitted); six unproven bindings remain logged no-ops; disconnect cleanup; flow test; 141 tests; 779 messages (767 exact), 50/50 services dispatched, verifier 0 failures |
 | `1ae03a5` | E7 macOS-bna ClubService getters: REA evidence (battle.net-core SHA-256 `66efaa15…`, file-string offsets) proved GetMember/GetSuggestion/GetStream request/response bindings; implemented the three handlers and extended the flow test; remaining unproven bindings are AddMember, GetInvitation, SetMessagePinned; 141 tests; verifier unchanged 50/50 services, 0 failures |
 | `c15b108` | E7 per-generation shape audit: resolved all 12 known message-shape deltas (ObjectAddress/ErrorInfo, LogonOptions/LogonQueueUpdateRequest, PrivacyInfo/AccountState/response tags, GameTimeRemainingInfo/GameSessionInfo/IgrId, G5 AccountLevelInfo) and added IdentityVerificationStatus/GameInfoPrivacy enums; verifier now 779/779 exact (0 non-exact), 50/50 services; G0 REA import blocker recorded (2700 s timeout/OOM); 141 tests |
 | `a371e65` | E7 negative-binding and G0 closure: bounded 1.13.2 disassembly proved G0 social wrappers hash package-qualified `bgs.protocol.*` names (ClubService `0xCBEDD5C7`, ClubListener `0x40BE3344`, NotificationService `0x53C8C253`, NotificationListener `0xC1490E58`, plus Friends/Presence/UserManager/ClubMembership/Report/Resources) and send them over the world/game connection opcode `0x36f4`, not the BGS logon connection; no G0 aliases added (out of scope), G0 hashes pinned in `service_hash.rs`; negative REA evidence recorded for AddMember/GetInvitation/SetMessagePinned and legacy v1 Subscribe/Unsubscribe/Publish; tests assert all six unproven bindings return no fabricated replies; 142 tests; verifier 50/50 services, 779/779 exact, 0 failures |
@@ -731,13 +731,15 @@ the capture checklist live in `docs/client-testing.md` §9.
 
 ## E. Full service coverage (all clients and desktop tools)
 
-**Status (2026-12-26): E1-E3, E5 endpoint stubs, and E6 verification
-gates landed.** E4 behavioral depth remains (all 32 desktop services have
-handlers). Source of truth:
+**Status (2026-12-28): E1-E7 landed; E4 behavioral depth landed for
+Channel v2, ClubMembership, and ClubService/ClubListener.** Source of
+truth:
 [`docs/bgs-service-map.md`](../docs/bgs-service-map.md) — 7 generations
-(35 descriptor trees), 46 BGS services, 992 package-qualified messages in
-the union (650 distinct BGS simple names); Tavern's `bgs.proto` has 740
-messages and covers 650/650 client BGS message names.
+(35 descriptor trees), 50 BGS services (46 descriptor-backed + 4
+binary-only), 992 package-qualified messages in the union (650 distinct
+BGS simple names); Tavern's `bgs.proto` has 779 messages and covers
+650/650 client BGS message names. Provider-less desktop surfaces (voice,
+social network, publication, diag query) return empty state.
 
 **Scope (2026-12-26):** only network services on Battle.net / Blizzard
 domains — `battle.net`, `blizzard.com`, and their Chinese domain variants
@@ -760,9 +762,10 @@ to:
 - agent (2.42.2.9922) — no BGS services; its remaining remote services are
   Nydus/telemetry (TACT/CDN is out of scope, cascette-rs).
 
-Coverage today: 46 BGS services implemented, 0 known-not-implemented, 0
-missing constants; E5 remote endpoint stubs (Nydus, entitlement, telemetry,
-CN hosts) landed — see §E5; store/shop remains optional.
+Coverage today: 50 BGS services implemented (46 descriptor-backed + 4
+binary-only), 0 known-not-implemented, 0 missing constants; E5 remote
+endpoint stubs (Nydus, entitlement, telemetry, CN hosts) landed — see §E5;
+store/shop remains optional.
 
 ### E1. Service registry — all 46 BGS service hashes — landed 2026-12-26
 
@@ -804,9 +807,8 @@ CN hosts) landed — see §E5; store/shop remains optional.
 
 ### E3. Game-client service implementations
 
-All 46 BGS services now have a handler or push sender. Remaining E3 work
-is item 5 (method-level gaps in implemented services); method tables are
-in `docs/bgs-service-map.md`. Suggested order:
+All 50 BGS services now have a handler or push sender. All five items
+landed 2026-12-26; method tables are in `docs/bgs-service-map.md`:
 
 1. ~~Presence v2 (`PresenceService`/`PresenceListener`, G4-G6) — required by
    the desktop/bna login state machine
@@ -1073,10 +1075,10 @@ decrypted binaries, not a full disassembly):
 
 | Service (descriptor_name) | Hash | Methods | Tavern status | Generations observed |
 | --- | --- | ---: | --- | --- |
-| `bnet.protocol.club.v1.ClubService` | `0xE273DE0E` | 56 | **missing** (hash, method ids, handler) | G1-G5 routing keys + G6 registered |
-| `bnet.protocol.club.v1.ClubListener` | `0x80909D73` | 21 | **missing** (hash, method ids, push sender) | G1-G5 routing keys + G6 registered |
-| `bnet.protocol.notification.NotificationService` | `0x0CBE3C43` | 4 | **missing** (hash, method ids, handler) | G1-G3 routing key (SendNotification 1) + G6 registered; absent G4-G5 |
-| `bnet.protocol.notification.NotificationListener` | `0xE1CB2EA8` | 1 | **missing** (hash, method id, push sender) | G1-G3 routing key (OnNotificationReceived 1) + G6 registered; absent G4-G5 |
+| `bnet.protocol.club.v1.ClubService` | `0xE273DE0E` | 56 | **implemented** — 53/56 bindings (50 Windows + 3 macOS); 3 unproven ignored | G1-G5 routing keys + G6 registered |
+| `bnet.protocol.club.v1.ClubListener` | `0x80909D73` | 21 | **implemented** — 19/21 pushes (OnUnsubscribe, OnStreamUnreadIndicator never emitted) | G1-G5 routing keys + G6 registered |
+| `bnet.protocol.notification.NotificationService` | `0x0CBE3C43` | 4 | **implemented** — SendNotification relay; 3 unproven ignored | G1-G3 routing key (SendNotification 1) + G6 registered; absent G4-G5 |
+| `bnet.protocol.notification.NotificationListener` | `0xE1CB2EA8` | 1 | **implemented** — OnNotificationReceived push | G1-G3 routing key (OnNotificationReceived 1) + G6 registered; absent G4-G5 |
 
 `ClubService`/`ClubListener` routing-key immediates are present in the
 decrypted 1.14.0, 1.14.4, 1.15.8, 1.15.9, 1.60.1, 2.5.3, 3.4.3, and
@@ -1306,7 +1308,9 @@ Work:
   implemented the 50 Windows-proven plus 3 macOS-proven ClubService
   bindings (53/56) with an in-memory club backend (clubs/streams/messages/
   members/roles/states/invitations/suggestions/tickets/bans/settings) and
-  all 21 ClubListener pushes; the three unproven bindings (AddMember,
+  19/21 ClubListener pushes (OnUnsubscribe and OnStreamUnreadIndicator are
+  defined but never emitted — no unsubscribe fanout and no
+  unread-indicator state); the three unproven bindings (AddMember,
   GetInvitation, SetMessagePinned) remain unimplemented and logged. Added
   37 V-suffixed club.v1.client collision aliases from the 1.60.1.71619
   descriptors (plus corrected four nested type references) so the handler

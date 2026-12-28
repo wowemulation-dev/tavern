@@ -5,6 +5,59 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2026-12-28] — Full BGS Service Coverage (PLAN §E)
+
+### Added
+
+- BGS service coverage expanded to **50 services**: the four binary-only
+  services REA found in the bna clients — ClubService `0xE273DE0E` (56
+  methods), ClubListener `0x80909D73` (21), legacy notification
+  NotificationService `0x0CBE3C43` (4), and NotificationListener
+  `0xE1CB2EA8` (1) — now have constants, method-id tables, dispatch arms,
+  and handlers.
+- ClubService/ClubListener in-memory backend: clubs, streams, messages,
+  members, roles, states, invitations, suggestions, tickets, bans, and
+  settings; 53/56 proven bindings implemented (50 Windows + 3 macOS
+  getters) and 19/21 ClubListener pushes emitted.
+- Legacy notification v1: `SendNotification` relay and
+  `OnNotificationReceived` push on `0xE1CB2EA8`/`0x80000001`.
+- Game-client social services with in-memory state and listener pushes:
+  Presence v1/v2, Friends v1/v2, Whisper v2, Notification v2, BlockList
+  v1, Report v1/v2-legacy/v3, UserManager v1, RecentPlayers v1,
+  ClubMembership, and Channel v2 + membership.
+- Desktop service parity: SessionService + SessionListener on the bna
+  2.50.6 schemas; Diag, Voice, SocialNetwork, and Publication handlers
+  (provider-less surfaces return empty state).
+- Remote tool endpoints: Nydus web API paths, telemetry `/data` +
+  `/collect`, entitlement `GetOwnedLicenseIds`, GeoIP headers, and CN-host
+  routing.
+- `bgs.proto` grown to 779 messages — 779/779 descriptor-exact and
+  covering 650/650 client BGS message names.
+- `dev/verify_bgs_protos.py` gates: message coverage, service dispatch
+  (50/50), realm tuples (32 builds), and per-build service inventory.
+
+### Changed
+
+- Presence `BatchSubscribe` now returns initial state: v2 rides the stored
+  `PresenceFieldState` entries in one `OnPresenceStateUpdated` frame
+  (accounts with no fields are omitted); v1 returns one `OnSubscribe`
+  snapshot covering every requested entity.
+- Friends v1/v2 share one social graph: friendship adds/removes mirror
+  across both per-dialect views, and attribute updates convert between v1
+  `Variant` and v2 `VariantV2`.
+- The four binary-only services moved from known-not-implemented to
+  implemented; the verifier now reports 50/50 services dispatched.
+
+### Fixed
+
+- Unproven method bindings (ClubService AddMember/GetInvitation/
+  SetMessagePinned; legacy notification Subscribe/Unsubscribe/Publish) are
+  ignored with a warning instead of returning fabricated replies; negative
+  tests assert they produce no frames.
+- G0 (1.13.2) social RPCs are documented as world-connection-only (opcode
+  `0x36f4`) and out of BGS-server scope; their package-qualified hashes are
+  pinned in a test so they cannot alias the BGS hashes.
+
 ## [2026-12-26] — Synthetic v2 Load-Test Client (PLAN §D1)
 
 ### Added

@@ -16,8 +16,9 @@ with `cd load-test && uv run python ../dev/verify_bgs_protos.py --service-map`.
 > The four hashes and method-id tables are registered in
 > `service_hash.rs`/`method_id.rs`. Legacy notification v1
 > `SendNotification`/`OnNotificationReceived` and the 53 proven
-> ClubService bindings (50 Windows + 3 macOS) plus all 21 ClubListener
-> pushes are implemented (PLAN §E7); three ClubService bindings
+> ClubService bindings (50 Windows + 3 macOS) plus 19/21 ClubListener
+> pushes are implemented (OnUnsubscribe and OnStreamUnreadIndicator are
+> defined but never emitted; PLAN §E7); three ClubService bindings
 > (AddMember, GetInvitation, SetMessagePinned) and legacy
 > Subscribe/Unsubscribe/Publish remain unproven and are ignored with a
 > warning (negative REA evidence recorded in PLAN §E7). The tables below
@@ -206,8 +207,9 @@ table (only code references to `.proto` names).
 
 ## Tavern coverage summary
 
-- **Implemented:** 46 services — ConnectionService, v1 AuthenticationServer +
-  AuthenticationClient (push), v2 AuthenticationService + AuthenticationListener
+- **Implemented:** 50 services (46 descriptor-backed + 4 binary-only) —
+  ConnectionService, v1 AuthenticationServer + AuthenticationClient
+  (push), v2 AuthenticationService + AuthenticationListener
   (push), v1/v2 GameUtilities, v1/v2 AccountService, SessionService +
   SessionListener (desktop), PresenceService v2 + PresenceListener v2 (push),
   FriendsService v1 + FriendsNotify v1 (push), FriendsService v2 +
@@ -226,16 +228,22 @@ table (only code references to `.proto` names).
   invitations, roles/suggestions, listener pushes),
   Resources (`GetTitleIcons` empty list and `GetContentHandle` empty
   `ContentHandle`),
+  ClubService + ClubListener (binary-only; in-memory club backend, 53/56
+  bindings, 19/21 pushes),
+  legacy notification NotificationService + NotificationListener
+  (binary-only; SendNotification relay + OnNotificationReceived push),
   ChallengeNotify/AccountNotify (logged/ignored).
 - **Known, not implemented:** no service-level stubs remain; method-level
   unproven bindings stay open and are ignored with a warning — three
   ClubService methods (AddMember, GetInvitation, SetMessagePinned) and
   legacy notification v1 Subscribe/Unsubscribe/Publish. Negative REA
   evidence for all six bindings is recorded in PLAN §E7; server tests
-  assert they produce no fabricated replies. Descriptor-backed 46
-  services and both binary-only services have handlers or push senders
-  (empty-state/no-backend services noted above). G0 social RPCs are
-  world-connection-only and not part of Tavern's BGS server.
+  assert they produce no fabricated replies. Two ClubListener pushes
+  (OnUnsubscribe, OnStreamUnreadIndicator) are defined but never emitted.
+  Descriptor-backed 46 services and all four binary-only services have
+  handlers or push senders (empty-state/no-backend services noted above).
+  G0 social RPCs are world-connection-only and not part of Tavern's BGS
+  server.
 - **No constant:** none — 50 BGS service hashes have constants (46
   descriptor-backed + 4 binary-only from REA); `report.v2.ReportService`
   `0x3A4218FB` and the 12 desktop-only ones were added in PLAN §E1. Gap

@@ -160,9 +160,9 @@ All four live branches expose the same 18 services (1.15.9.71313,
 adds AccountService 99, FriendsService labels +4, FriendsListener +3). All
 18 have a constant in `service_hash.rs`.
 
-Status refreshed 2026-12-26 after PLAN §E1-E6: all 46 BGS services have a
-constant and a handler or push sender (E4 behavioral depth continues for
-voice/social network/publication/diag).
+Status refreshed 2026-12-26 after PLAN §E1-E7: all 50 BGS services
+(46 descriptor-backed + 4 binary-only) have a constant and a handler or
+push sender (provider-less desktop surfaces stay empty-state).
 
 | Service (hash) | Methods | Tavern status |
 | --- | --- | --- |
@@ -291,7 +291,8 @@ methods), ClubListener `0x80909D73` (21), notification v1
 NotificationService `0x0CBE3C43` (4), and NotificationListener `0xE1CB2EA8`
 (1). Total BGS services are **50**; G6 bna registers **36 services / 251
 methods**. Tavern implements 53/56 ClubService bindings (50 Windows + 3
-macOS getters), all 21 ClubListener pushes, and legacy
+macOS getters), 19/21 ClubListener pushes (OnUnsubscribe and
+OnStreamUnreadIndicator are defined but never emitted), and legacy
 SendNotification/OnNotificationReceived. The three unproven ClubService
 bindings (AddMember 0x1d, GetInvitation 0x36, SetMessagePinned 0x99) and
 legacy Subscribe/Unsubscribe/Publish (6/7/8) stay ignored with warnings;
